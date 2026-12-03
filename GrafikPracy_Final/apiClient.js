@@ -161,3 +161,5 @@ export async function runTransaction(_db,fn){const pending=[];const tx={get:getD
 
 export async function apiGetGpsTrips(vehicleId){return (await api('/gps/'+encodeURIComponent(vehicleId)+'/trips')).trips;}
 export async function apiGetGpsTrip(vehicleId,tripId){return (await api('/gps/'+encodeURIComponent(vehicleId)+'/trips/'+encodeURIComponent(tripId))).trip;}
+
+export async function apiPatchGpsPoint(vehicleId,pointId,payload){return (await api('/gps/'+encodeURIComponent(vehicleId)+'/points/'+encodeURIComponent(pointId),{method:'PATCH',body:payload}));}
