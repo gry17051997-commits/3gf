@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Modal, Platform, ScrollView, Text, TouchableOpacity, View} from 'react-native';
+import {Modal, Platform, ScrollView, Text, TextInput, TouchableOpacity, View} from 'react-native';
 import {WebView} from 'react-native-webview';
-import {apiGetGpsTrips, apiGetGpsTrip} from './apiClient';
+import {apiGetGpsTrips, apiGetGpsTrip, apiPatchGpsPoint} from './apiClient';
 
 const MAPTILER_KEY = process.env.EXPO_PUBLIC_MAPTILER_KEY || '';
 
@@ -22,6 +22,8 @@ export default function TripHistoryPanel({vehicleId,initialTripId='',personColor
   const [trips, setTrips] = useState([]);
   const [selected, setSelected] = useState(null);
   const [selectedPoint, setSelectedPoint] = useState(null);
+  const [editPoint,setEditPoint]=useState(null);
+  const [editError,setEditError]=useState('');
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -90,7 +92,9 @@ export default function TripHistoryPanel({vehicleId,initialTripId='',personColor
     return true;
   });
   const colorForTrip=trip=>personColors[trip.driverKey]||'#94a3b8';
-  const tripsByDriver = filteredTrips.reduce((groups,trip)=>{const key=trip.driverKey||'UNASSIGNED';let group=groups.find(item=>item.key===key);if(!group){group={key,label:trip.driverName||'Nieprzypisany kierowca',trips:[]};groups.push(group);}group.trips.push(trip);return groups;},[]);\n  const card = {backgroundColor:'#141922',borderRadius:18,padding:14,marginBottom:10,borderWidth:1,borderColor:'#303a4a'};
+  const tripsByDriver = filteredTrips.reduce((groups,trip)=>{const key=trip.driverKey||'UNASSIGNED';let group=groups.find(item=>item.key===key);if(!group){group={key,label:trip.driverName||'Nieprzypisany kierowca',trips:[]};groups.push(group);}group.trips.push(trip);return groups;},[]);\n  const shiftSummary=filteredTrips.reduce((groups,trip)=>{const d=new Date(trip.startedAt);const minute=d.getHours()*60+d.getMinutes();const firstStart=Number(shiftTimes.firstStart??360),firstEnd=Number(shiftTimes.firstEnd??1080);const first=firstEnd>firstStart?(minute>=firstStart&&minute<firstEnd):(minute>=firstStart||minute<firstEnd);const key=(trip.driverKey||'UNASSIGNED')+'_'+d.toLocaleDateString('sv-SE')+'_'+(first?'I':'II');let g=groups.find(x=>x.key===key);if(!g){g={key,driver:trip.driverName||'Nieprzypisany',date:d.toLocaleDateString('pl-PL'),shift:first?'I':'II',count:0,distance:0,driving:0,stops:0,max:0};groups.push(g);}g.count++;g.distance+=Number(trip.distanceKm)||0;g.driving+=Number(trip.drivingSeconds)||0;g.stops+=Number(trip.stopSeconds)||0;g.max=Math.max(g.max,Number(trip.maxSpeedKmh)||0);return groups;},[]);
+  const savePointEdit=async()=>{try{setEditError('');await apiPatchGpsPoint(vehicleId,editPoint.id,{latitude:Number(editPoint.latitude),longitude:Number(editPoint.longitude),speedKmh:editPoint.speedKmh===''?null:Number(editPoint.speedKmh),accuracy:editPoint.accuracy===''?null:Number(editPoint.accuracy)});const detail=await apiGetGpsTrip(vehicleId,selected.id);setSelected(detail);setSelectedPoint(null);setEditPoint(null);const rows=await apiGetGpsTrips(vehicleId);setTrips(rows||[]);}catch(e){setEditError(String(e?.message||'Nie udało się zapisać korekty'));}};
+  const card = {backgroundColor:'#141922',borderRadius:18,padding:14,marginBottom:10,borderWidth:1,borderColor:'#303a4a'};
   const title = {color:'#fff',fontSize:16,fontWeight:'900',marginBottom:7};
   const sub = {color:'#aeb8c8',fontSize:12,marginTop:4};
   const row = {paddingVertical:10,borderBottomWidth:1,borderBottomColor:'#303a4a'};
@@ -114,6 +118,7 @@ export default function TripHistoryPanel({vehicleId,initialTripId='',personColor
       </ScrollView>
       <TextInput value={dateFilter} onChangeText={setDateFilter} placeholder="Data: RRRR-MM-DD" placeholderTextColor="#8290a4" style={{color:'#fff',borderWidth:1,borderColor:'#39465a',borderRadius:9,padding:10}} />
     </View>
+    {shiftSummary.map(summary=><View key={summary.key} style={{...card,marginTop:8,marginBottom:0}}><Text style={title}>PODSUMOWANIE ZMIANY · {summary.shift}</Text><Text style={sub}>{summary.driver} · {summary.date}</Text><Text style={{color:'#fff',fontWeight:'800'}}>{summary.count} tras · {summary.distance.toFixed(2)} km</Text><Text style={sub}>Jazda: {fmtDuration(summary.driving)} · postoje: {fmtDuration(summary.stops)} · maks.: {summary.max.toFixed(1)} km/h</Text></View>)}
     {filteredTrips.length ? tripsByDriver.map(group => <View key={group.key} style={{marginTop:8}}><Text style={{color:'#8fb6ff',fontWeight:'900',fontSize:14,marginBottom:5}}>KIEROWCA: {group.label.toUpperCase()}</Text>{group.trips.map(trip => <TouchableOpacity key={trip.id} style={[row,{borderLeftWidth:4,borderLeftColor:colorForTrip(trip),paddingLeft:10}]} disabled={loading} onPress={() => openTrip(trip)}>
       <Text style={{color:'#fff',fontWeight:'800'}}>{new Date(trip.startedAt).toLocaleDateString('pl-PL')} · {new Date(trip.startedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})} do {new Date(trip.endedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})}</Text>
       <Text style={{color:'#fff',fontSize:17,fontWeight:'900',marginTop:5}}>{Number(trip.distanceKm).toFixed(2)} km · {fmtDuration(trip.durationSeconds)}</Text>
@@ -154,10 +159,12 @@ export default function TripHistoryPanel({vehicleId,initialTripId='',personColor
             <Text style={{color:'#fff',fontSize:24,fontWeight:'900',marginTop:8}}>{selectedPoint.speedKmh == null ? 'Brak pomiaru prędkości' : Math.round(selectedPoint.speedKmh) + ' km/h'}</Text>
             <Text style={sub}>Dokładność GPS: ±{Math.round(selectedPoint.accuracy || 0)} m</Text>
             <Text style={sub}>Współrzędne: {Number(selectedPoint.latitude).toFixed(6)}, {Number(selectedPoint.longitude).toFixed(6)}</Text>
+            <TouchableOpacity style={button} onPress={()=>{setEditError('');setEditPoint({...selectedPoint, speedKmh:selectedPoint.speedKmh==null?'':String(selectedPoint.speedKmh),latitude:String(selectedPoint.latitude),longitude:String(selectedPoint.longitude),accuracy:String(selectedPoint.accuracy??'')});}}><Text style={buttonText}>EDYTUJ BŁĘDNY POMIAR</Text></TouchableOpacity>
           </> : null}
           <TouchableOpacity style={button} onPress={() => setSelectedPoint(null)}><Text style={buttonText}>WRÓĆ DO PRZEJAZDU</Text></TouchableOpacity>
         </View>
       </View>
     </Modal>
+    <Modal visible={!!editPoint} transparent animationType="slide" onRequestClose={()=>setEditPoint(null)}><View style={{flex:1,backgroundColor:'rgba(0,0,0,0.8)',justifyContent:'center',padding:20}}><View style={{backgroundColor:'#141922',padding:16,borderRadius:16}}><Text style={title}>KOREKTA POMIARU GPS</Text>{[['latitude','Szerokość geograficzna'],['longitude','Długość geograficzna'],['speedKmh','Prędkość km/h'],['accuracy','Dokładność GPS m']].map(([key,label])=><View key={key} style={{marginTop:9}}><Text style={sub}>{label}</Text><TextInput value={editPoint?.[key]??''} onChangeText={value=>setEditPoint(old=>({...old,[key]:value}))} keyboardType="decimal-pad" placeholderTextColor="#8290a4" style={{color:'#fff',borderWidth:1,borderColor:'#39465a',borderRadius:8,padding:10}} /></View>)}{editError?<Text style={{color:'#f59e0b',marginTop:8}}>{editError}</Text>:null}<TouchableOpacity style={button} onPress={savePointEdit}><Text style={buttonText}>ZAPISZ KOREKTĘ</Text></TouchableOpacity><TouchableOpacity style={button} onPress={()=>setEditPoint(null)}><Text style={buttonText}>ANULUJ</Text></TouchableOpacity></View></View></Modal>
   </View>;
 }
