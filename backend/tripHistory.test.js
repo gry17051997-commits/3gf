@@ -94,3 +94,33 @@ test('buildTrips includes a stop that continues through the last GPS sample', ()
   assert.equal(trip.stops[0].durationSeconds, 120);
   assert.equal(trip.stops[0].endedAt, '2026-10-17T08:03:00.000Z');
 });
+
+test('buildTrips groups by scheduled driver and splits when the driver changes', () => {
+  const rows = [
+    {...point(40,'2026-10-17T08:00:00Z',51,17,10),driver_key:'P'},
+    {...point(41,'2026-10-17T08:05:00Z',51.004,17.004,10),driver_key:'P'},
+    {...point(42,'2026-10-17T08:10:00Z',51.008,17.008,10),driver_key:'M'},
+    {...point(43,'2026-10-17T08:15:00Z',51.012,17.012,10),driver_key:'M'}
+  ];
+  const trips=buildTrips(rows);
+  assert.equal(trips.length,2);
+  assert.deepEqual(trips.map(t=>t.driverKey).sort(),['M','P']);
+});
+
+test('buildTrips excludes routes shorter than 500 metres', () => {
+  const rows=[
+    point(50,'2026-10-17T08:00:00Z',51,17,10),
+    point(51,'2026-10-17T08:00:30Z',51.001,17,10)
+  ];
+  assert.equal(buildTrips(rows).length,0);
+});
+
+test('buildTrips ignores GPS fixes with accuracy worse than 50 metres', () => {
+  const rows=[
+    point(60,'2026-10-17T08:00:00Z',51,17,10),
+    {...point(61,'2026-10-17T08:00:10Z',51.001,17.001,10),accuracy:90},
+    point(62,'2026-10-17T08:00:20Z',51.002,17.002,10)
+  ];
+  const trips=buildTrips(rows);
+  assert.equal(trips.length,0);
+});
