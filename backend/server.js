@@ -279,6 +279,14 @@ app.get('/api/gps/:vehicleId/trips/:tripId',auth,async(req,res)=>{
   if(!trip)return res.status(404).json({error:'TRIP_NOT_FOUND'});
   res.json({trip});
 });
+app.patch('/api/gps/:vehicleId/points/:pointId',auth,async(req,res)=>{
+  if(req.user.role!=='admin')return res.status(403).json({error:'ADMIN_REQUIRED'});
+  const b=req.body||{},lat=Number(b.latitude),lon=Number(b.longitude),speed=b.speedKmh==null?null:Number(b.speedKmh)/3.6,accuracy=b.accuracy==null?null:Number(b.accuracy);
+  if(!Number.isFinite(lat)||lat < -90||lat>90||!Number.isFinite(lon)||lon < -180||lon>180||(speed!=null&&(!Number.isFinite(speed)||speed<0||speed>100))||(accuracy!=null&&(!Number.isFinite(accuracy)||accuracy<0||accuracy>1000)))return res.status(400).json({error:'INVALID_GPS_CORRECTION'});
+  const r=await q('UPDATE gps_history SET latitude=$3,longitude=$4,speed=$5,accuracy=$6 WHERE vehicle_id=$1 AND id=$2 RETURNING id',[req.params.vehicleId,req.params.pointId,lat,lon,speed,accuracy]);
+  if(!r.rows[0])return res.status(404).json({error:'GPS_POINT_NOT_FOUND'});
+  res.json({ok:true,id:String(r.rows[0].id)});
+});
 app.get('/api/gps/:vehicleId/history',auth,async(req,res)=>{
   const r=await q("SELECT latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at,driver_key FROM gps_history WHERE vehicle_id=$1 AND observed_at>=NOW()-INTERVAL '7 days' ORDER BY observed_at DESC LIMIT 5000",[req.params.vehicleId]);
   res.json({history:r.rows});
