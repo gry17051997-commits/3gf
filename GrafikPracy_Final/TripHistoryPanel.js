@@ -60,7 +60,7 @@ export default function TripHistoryPanel({vehicleId,initialTripId=''}) {
   const openTrip = async trip => {
     try {
       setLoading(true); setError(''); setMatchedSegments([]); setMatchingStatus('Ślad pokazuje zapisane punkty GPS, bez zewnętrznego routingu.');
-      const detail = await apiGetGpsTrip(vehicleId, trip.id); setSelected(detail);
+      const detail = await apiGetGpsTrip(vehicleId, trip.id); setMatchedSegments(Array.isArray(detail.matchedSegments)?detail.matchedSegments:[]); setMatchingStatus(detail.matchedSegments?.length ? 'Ślad dopasowany do przebiegu dróg OpenStreetMap.' : 'Brak dopasowania drogowego, pokazano zapis GPS.'); setSelected(detail);
     } catch (e) { setError(String(e?.message || 'Nie udało się otworzyć trasy')); }
     finally { setLoading(false); }
   };
@@ -72,7 +72,7 @@ export default function TripHistoryPanel({vehicleId,initialTripId=''}) {
     openedInitialTrip.current=String(initialTripId);
     openTrip(trip);
   },[initialTripId,vehicleId,trips]);
-  const card = {backgroundColor:'#141922',borderRadius:18,padding:14,marginBottom:10,borderWidth:1,borderColor:'#303a4a'};
+  const tripsByDriver = trips.reduce((groups,trip)=>{const key=trip.driverKey||'UNASSIGNED';let group=groups.find(item=>item.key===key);if(!group){group={key,label:trip.driverName||'Nieprzypisany kierowca',trips:[]};groups.push(group);}group.trips.push(trip);return groups;},[]);\n  const card = {backgroundColor:'#141922',borderRadius:18,padding:14,marginBottom:10,borderWidth:1,borderColor:'#303a4a'};
   const title = {color:'#fff',fontSize:16,fontWeight:'900',marginBottom:7};
   const sub = {color:'#aeb8c8',fontSize:12,marginTop:4};
   const row = {paddingVertical:10,borderBottomWidth:1,borderBottomColor:'#303a4a'};
@@ -85,11 +85,11 @@ export default function TripHistoryPanel({vehicleId,initialTripId=''}) {
       <Text style={buttonText}>{refreshing ? 'ODŚWIEŻANIE…' : 'ODŚWIEŻ HISTORIĘ'}</Text>
     </TouchableOpacity>
     {error ? <Text style={[sub,{color:'#f0b35a'}]}>{error}</Text> : null}
-    {trips.length ? trips.map(trip => <TouchableOpacity key={trip.id} style={[row,{borderLeftWidth:4,borderLeftColor:paletteTripColor(trip.id),paddingLeft:10}]} disabled={loading} onPress={() => openTrip(trip)}>
+    {trips.length ? tripsByDriver.map(group => <View key={group.key} style={{marginTop:8}}><Text style={{color:'#8fb6ff',fontWeight:'900',fontSize:14,marginBottom:5}}>KIEROWCA: {group.label.toUpperCase()}</Text>{group.trips.map(trip => <TouchableOpacity key={trip.id} style={[row,{borderLeftWidth:4,borderLeftColor:paletteTripColor(trip.id),paddingLeft:10}]} disabled={loading} onPress={() => openTrip(trip)}>
       <Text style={{color:'#fff',fontWeight:'800'}}>{new Date(trip.startedAt).toLocaleDateString('pl-PL')} · {new Date(trip.startedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})} do {new Date(trip.endedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})}</Text>
       <Text style={{color:'#fff',fontSize:17,fontWeight:'900',marginTop:5}}>{Number(trip.distanceKm).toFixed(2)} km · {fmtDuration(trip.durationSeconds)}</Text>
       <Text style={sub}>Śr. {trip.averageSpeedKmh} km/h · maks. {trip.maxSpeedKmh} km/h · {trip.pointCount} punktów GPS ›</Text>
-    </TouchableOpacity>) : <Text style={sub}>Brak zarejestrowanych przejazdów z ostatnich 7 dni.</Text>}
+    </TouchableOpacity>)}</View>) : <Text style={sub}>Brak zarejestrowanych przejazdów z ostatnich 7 dni.</Text>}
     <Modal visible={!!selected} transparent animationType="slide" onRequestClose={() => setSelected(null)}>
       <View style={{flex:1,backgroundColor:'rgba(0,0,0,0.78)',justifyContent:'center',padding:12}}>
         <View style={{backgroundColor:'#141922',borderRadius:18,padding:14,maxHeight:'94%',borderWidth:1,borderColor:'#303a4a'}}>
