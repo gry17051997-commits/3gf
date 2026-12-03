@@ -274,10 +274,9 @@ app.get('/api/gps/:vehicleId/trips',auth,async(req,res)=>{
 });
 app.get('/api/gps/:vehicleId/trips/:tripId',auth,async(req,res)=>{
   const r=await q("SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at,driver_key FROM gps_history WHERE vehicle_id=$1 AND observed_at>=NOW()-INTERVAL '7 days' ORDER BY observed_at DESC LIMIT 60000",[req.params.vehicleId]);
-  const {buildTrips,matchTripToRoads}=await import('./tripHistory.js');
+  const {buildTrips}=await import('./tripHistory.js');
   const trip=buildTrips(r.rows,{vehicleId:req.params.vehicleId,includePoints:true}).find(x=>x.id===req.params.tripId);
   if(!trip)return res.status(404).json({error:'TRIP_NOT_FOUND'});
-  trip.matchedSegments=await matchTripToRoads(trip.points);
   res.json({trip});
 });
 app.get('/api/gps/:vehicleId/history',auth,async(req,res)=>{
