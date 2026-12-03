@@ -19,7 +19,7 @@ export const normalizeVehicleId=value=>String(value||'').trim().toUpperCase().re
 
 const localDateKey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const mondayKey=d=>{const x=new Date(d);const day=x.getDay();x.setDate(x.getDate()+(day===0?-6:1-day));return localDateKey(x);};
-const parseMinutes=value=>{const m=String(value||'').match(/^(\\d{1,2}):(\\d{2})$/);return m?Number(m[1])*60+Number(m[2]):null;};
+const parseMinutes=value=>{const m=String(value||'').match(/^(\d{1,2}):(\d{2})$/);return m?Number(m[1])*60+Number(m[2]):null;};
 const driverForObservedAt=(cfg,observedAt)=>{
   const schedule=cfg?.driverSchedule;
   if(!schedule?.weeks)return '';
@@ -153,7 +153,8 @@ async function saveLocationInternal(location){
     altitude:Number(c.altitude||0),
     speed:Number.isFinite(c.speed)?Number(c.speed):null,
     heading:Number.isFinite(c.heading)?Number(c.heading):null,
-    observedAt:Number(location.timestamp||now),\n    driverKey:driverForObservedAt(cfg,Number(location.timestamp||now))
+    observedAt:Number(location.timestamp||now),
+    driverKey:driverForObservedAt(cfg,Number(location.timestamp||now))
   };
 
   // Preserve FIFO order while offline; don't let new points leapfrog old ones.
