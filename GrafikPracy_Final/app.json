@@ -3,7 +3,7 @@
     "name": "3gf",
     "slug": "grafikpracy-3gf",
     "scheme": "grafikpracy3gf",
-    "version": "1.1.1",
+    "version": "1.1.2",
     "orientation": "portrait",
     "newArchEnabled": false,
     "userInterfaceStyle": "dark",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "pl.grafikpracy.threegf",
-      "versionCode": 14,
+      "versionCode": 15,
       "adaptiveIcon": {
         "foregroundImage": "./icon-512.png",
         "backgroundColor": "#11151c"
