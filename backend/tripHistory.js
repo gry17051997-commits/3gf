@@ -1,6 +1,6 @@
 const TRIP_GAP_MS = 30 * 60 * 1000;
 const MAX_SEGMENT_GAP_MS = 2 * 60 * 1000;
-const MIN_MOVING_SPEED_KMH = 5;
+const MIN_MOVING_SPEED_KMH = 5;\nconst MIN_TRIP_DISTANCE_METERS = 500;\nconst MAX_POINT_ACCURACY_METERS = 50;\nconst DRIVER_NAMES = { P: 'Paweł', M: 'Mateusz', L: 'Łukasz' };
 
 const asMillis = value => {
   const result = value instanceof Date ? value.getTime() : new Date(value).getTime();
@@ -32,13 +32,13 @@ function pointView(row) {
     accuracy: numeric(row.accuracy),
     altitude: numeric(row.altitude),
     speedKmh: speedKmh(row.speed),
-    heading: numeric(row.heading),
+    heading: numeric(row.heading),\n    driverKey: String(row.driver_key || row.driverKey || '').toUpperCase(),
     observedAt: new Date(row.observed_at).toISOString(),
     receivedAt: row.received_at ? new Date(row.received_at).toISOString() : null
   };
 }
 
-function summarizeTrip(rows, vehicleId, includePoints) {
+function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
   const points = rows.map(pointView);
   const first = points[0], last = points[points.length - 1];
   const startMs = asMillis(first.observedAt), endMs = asMillis(last.observedAt);
@@ -100,7 +100,7 @@ function summarizeTrip(rows, vehicleId, includePoints) {
     start: { latitude: first.latitude, longitude: first.longitude },
     end: { latitude: last.latitude, longitude: last.longitude },
     pointCount: points.length,
-    distanceKm: Number(distanceKm.toFixed(2)),
+    distanceKm: Number(distanceKm.toFixed(2)),\n    distanceMetersExact: Math.round(distance),
     durationSeconds: elapsedSeconds,
     drivingSeconds,
     stopSeconds: Math.max(0, elapsedSeconds - drivingSeconds),
@@ -191,4 +191,38 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
     .filter(group => group.length >= 2)
     .map(group => summarizeTrip(group, vehicleId, includePoints))
     .reverse();
+}
+
+// Road snapping through the public OSRM map-matching endpoint. If matching is
+// unavailable or confidence is poor, the caller keeps the original GPS trace.
+export async function matchTripToRoads(points) {
+  const valid=(Array.isArray(points)?points:[]).filter(p=>
+    Number.isFinite(Number(p.latitude))&&Number.isFinite(Number(p.longitude))
+    &&(p.accuracy==null||Number(p.accuracy)<=50)
+  );
+  if(valid.length<3)return [];
+  const output=[];
+  for(let offset=0;offset<valid.length;offset+=95){
+    const chunk=valid.slice(offset,offset+100);
+    if(chunk.length<3)continue;
+    const coords=chunk.map(p=>Number(p.longitude).toFixed(6)+','+Number(p.latitude).toFixed(6)).join(';');
+    const timestamps=chunk.map(p=>Math.floor(asMillis(p.observedAt)/1000)).join(';');
+    const radiuses=chunk.map(p=>Math.max(5,Math.min(50,Number(p.accuracy)||25))).join(';');
+    const url='https://router.project-osrm.org/match/v1/driving/'+coords+'?overview=full&geometries=geojson&gaps=split&tidy=true&timestamps='+timestamps+'&radiuses='+radiuses;
+    const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),9000);
+    try{
+      const response=await fetch(url,{signal:controller.signal,headers:{Accept:'application/json'}});
+      if(!response.ok)continue;
+      const data=await response.json();
+      for(const match of data.matchings||[]){
+        if(Number(match.confidence)<0.35)continue;
+        const line=(match.geometry?.coordinates||[]).map(pair=>[Number(pair[1]),Number(pair[0])]).filter(pair=>pair.every(Number.isFinite));
+        if(line.length>=2)output.push(line);
+      }
+    }catch(error){
+      // Keep GPS as fallback; map matching must never make trip history unavailable.
+    }finally{clearTimeout(timer);}
+    if(offset+100<valid.length)await new Promise(resolve=>setTimeout(resolve,150));
+  }
+  return output;
 }
