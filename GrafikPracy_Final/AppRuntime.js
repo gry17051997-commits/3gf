@@ -111,6 +111,26 @@ function generateWeek(rotation='P', warehouse='PNT B') {
   return w;
 }
 
+const APP_VERSION = require('./app.json').expo.version;
+const APP_UPDATE_CHECK_KEY = 'threegf-app-update-check-v1';
+const APP_UPDATE_CHECK_INTERVAL = 6 * 60 * 60 * 1000;
+function isNewerAppVersion(remote,current){
+ const parse=v=>String(v||'').replace(/^v/i,'').split('.').map(x=>Number.parseInt(x,10)||0);
+ const a=parse(remote),b=parse(current);
+ for(let i=0;i<Math.max(a.length,b.length);i++){const x=a[i]||0,y=b[i]||0;if(x>y)return true;if(x<y)return false;}
+ return false;
+}
+function AppUpdateBanner({update,onDismiss}){
+ if(!update)return null;
+ return <View style={{marginHorizontal:12,marginTop:8,marginBottom:8,padding:12,borderRadius:12,backgroundColor:'#24364b',borderWidth:1,borderColor:'#4f8cff'}}>
+  <Text style={{color:'#fff',fontWeight:'800',fontSize:14}}>Dostępna aktualizacja v{update.version}</Text>
+  <Text style={{color:'#d5e2f2',fontSize:12,marginTop:4}}>Pobierz APK. Po pobraniu otwórz plik i zatwierdź instalację w Androidzie.</Text>
+  <View style={{flexDirection:'row',alignItems:'center',marginTop:10}}>
+   <TouchableOpacity accessibilityRole="button" style={{backgroundColor:'#4f8cff',paddingVertical:9,paddingHorizontal:14,borderRadius:8,marginRight:8}} onPress={()=>Linking.openURL(update.url).catch(()=>Alert.alert('Aktualizacja','Nie udało się otworzyć pobierania APK.'))}><Text style={{color:'#fff',fontWeight:'800'}}>POBIERZ APK</Text></TouchableOpacity>
+   <TouchableOpacity accessibilityRole="button" style={{padding:9}} onPress={onDismiss}><Text style={{color:'#cbd5e1',fontWeight:'700'}}>Później</Text></TouchableOpacity>
+  </View>
+ </View>;
+}
 function ChatComposer({busy,onSend}) {
   const [text,setText]=useState('');
   const submit=async()=>{
@@ -153,6 +173,40 @@ function contrastText(hex) {
 export default function App() {
   const [ready,setReady] = useState(false);
   const [tab,setTab] = useState('grafik');
+  const [appUpdate,setAppUpdate] = useState(null);
+  const [updateCheckBusy,setUpdateCheckBusy] = useState(false);
+  const [updateCheckMessage,setUpdateCheckMessage] = useState('');
+  const checkForAppUpdateNow=async()=>{
+   if(Platform.OS!=='android')return;
+   setUpdateCheckBusy(true);setUpdateCheckMessage('');
+   try{
+    const response=await fetch('https://api.github.com/repos/gry17051997-commits/3gf/releases/latest',{headers:{Accept:'application/vnd.github+json'}});
+    if(!response.ok)throw new Error('HTTP '+response.status);
+    const release=await response.json(),version=String(release.tag_name||'').replace(/^v/i,'');
+    const apk=(release.assets||[]).find(x=>/\.apk$/i.test(x.name||''));
+    if(!version||!apk?.browser_download_url)throw new Error('Brak APK');
+    await AsyncStorage.setItem(APP_UPDATE_CHECK_KEY,String(Date.now()));
+    if(isNewerAppVersion(version,APP_VERSION)){setAppUpdate({version,url:apk.browser_download_url});setUpdateCheckMessage('Znaleziono aktualizację v'+version+'.');}
+    else{setAppUpdate(null);setUpdateCheckMessage('Masz najnowszą wersję aplikacji ('+APP_VERSION+').');}
+   }catch(e){setUpdateCheckMessage('Nie udało się sprawdzić aktualizacji. Spróbuj ponownie za chwilę.');}
+   finally{setUpdateCheckBusy(false);}
+  };
+  useEffect(()=>{
+   if(Platform.OS!=='android')return undefined;
+   let cancelled=false;
+   const check=async()=>{
+    try{
+     const last=Number(await AsyncStorage.getItem(APP_UPDATE_CHECK_KEY)||0);
+     if(last&&Date.now()-last<APP_UPDATE_CHECK_INTERVAL)return;
+     const response=await fetch('https://api.github.com/repos/gry17051997-commits/3gf/releases/latest',{headers:{Accept:'application/vnd.github+json'}});
+     if(!response.ok)return;
+     const release=await response.json(),version=String(release.tag_name||'').replace(/^v/i,'');
+     const apk=(release.assets||[]).find(x=>/\.apk$/i.test(x.name||''));
+     if(version&&apk?.browser_download_url){await AsyncStorage.setItem(APP_UPDATE_CHECK_KEY,String(Date.now()));if(!cancelled&&isNewerAppVersion(version,APP_VERSION))setAppUpdate({version,url:apk.browser_download_url});}
+    }catch(e){}
+   };
+   check();return()=>{cancelled=true;};
+  },[]);
   const [hours,setHours] = useState(10);
   const [rotation,setRotation] = useState('P');
   const [warehouse,setWarehouse] = useState('PNT B');
@@ -2508,7 +2562,14 @@ export default function App() {
 const settings = (
     <ScrollView style={S.content} contentContainerStyle={{paddingBottom:110}}>
       {header}
-
+      {Platform.OS==='android' && <>
+        <Text style={S.section}>Aktualizacje aplikacji</Text>
+        <TouchableOpacity disabled={updateCheckBusy} style={[S.option,updateCheckBusy&&{opacity:0.55}]} onPress={checkForAppUpdateNow}>
+          <Text style={S.optionText}>🔄 Sprawdź aktualizacje teraz</Text>
+          <Text style={S.muted}>{updateCheckBusy?'Sprawdzanie…':'v'+APP_VERSION}</Text>
+        </TouchableOpacity>
+        {!!updateCheckMessage && <Text style={S.helpLine}>{updateCheckMessage}</Text>}
+      </>}
       <View style={S.settingsHero}>
         <Text style={S.settingsEyebrow}>USTAWIENIA</Text>
         <Text style={S.settingsTitle}>Centrum sterowania</Text>
@@ -3195,6 +3256,7 @@ const settings = (
     <ImageBackground source={require('./icon-512.png')} resizeMode="cover" style={S.background}>
       <View style={S.scrim}>
         <SafeAreaView style={S.container}>
+          <AppUpdateBanner update={appUpdate} onDismiss={()=>setAppUpdate(null)}/>
           {cloudUpdated && <View style={S.cloudBanner}><Text style={S.cloudBannerText}>☁️ Grafik został zaktualizowany</Text></View>}
           {!!localStorageError && <View style={S.cloudBanner}><Text style={S.cloudBannerText}>⚠️ {localStorageError}</Text></View>}
           {CENTRAL_API_ENABLED && cloudUser && <View style={S.cloudStatus}>
