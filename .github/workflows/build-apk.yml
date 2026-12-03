@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - architecture/standalone-hybrid-3gf-2026-11-22
     paths:
       - "GrafikPracy_Final/**"
       - ".github/workflows/build-apk.yml"
