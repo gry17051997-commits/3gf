@@ -10,7 +10,7 @@ on:
       - ".github/workflows/build-apk.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -82,3 +82,19 @@ jobs:
           path: GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Read app version
+        id: app_version
+        run: echo "value=$(node -p 'require("./app.json").expo.version')" >> "$GITHUB_OUTPUT"
+
+      - name: Publish APK as latest GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.app_version.outputs.value }}
+          name: 3gf v${{ steps.app_version.outputs.value }}
+          body: "Oficjalna wersja APK aplikacji 3gf."
+          files: GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk
+          make_latest: true
+          overwrite_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
