@@ -87,13 +87,14 @@ export default function TripHistoryPanel({vehicleId,initialTripId='',personColor
       const minutes=d.getHours()*60+d.getMinutes();
       const firstStart=Number(shiftTimes.firstStart??360),firstEnd=Number(shiftTimes.firstEnd??1080);
       const isFirst=firstEnd>firstStart?(minutes>=firstStart&&minutes<firstEnd):(minutes>=firstStart||minutes<firstEnd);
-      if((shiftFilter==='first')!==isFirst)return false;
+      const assignedFirst=trip.shiftNumber!=null?Number(trip.shiftNumber)===1:isFirst;
+      if((shiftFilter==='first')!==assignedFirst)return false;
     }
     return true;
   });
-  const colorForTrip=trip=>personColors[trip.driverKey]||'#94a3b8';
+  const colorForTrip=trip=>trip.driverColor||personColors[trip.driverKey]||'#94a3b8';
   const tripsByDriver = filteredTrips.reduce((groups,trip)=>{const key=trip.driverKey||'UNASSIGNED';let group=groups.find(item=>item.key===key);if(!group){group={key,label:trip.driverName||'Nieprzypisany kierowca',trips:[]};groups.push(group);}group.trips.push(trip);return groups;},[]);
-  const shiftSummary=filteredTrips.reduce((groups,trip)=>{const d=new Date(trip.startedAt);const minute=d.getHours()*60+d.getMinutes();const firstStart=Number(shiftTimes.firstStart??360),firstEnd=Number(shiftTimes.firstEnd??1080);const first=firstEnd>firstStart?(minute>=firstStart&&minute<firstEnd):(minute>=firstStart||minute<firstEnd);const key=(trip.driverKey||'UNASSIGNED')+'_'+d.toLocaleDateString('sv-SE')+'_'+(first?'I':'II');let g=groups.find(x=>x.key===key);if(!g){g={key,driver:trip.driverName||'Nieprzypisany',date:d.toLocaleDateString('pl-PL'),shift:first?'I':'II',count:0,distance:0,driving:0,stops:0,max:0};groups.push(g);}g.count++;g.distance+=Number(trip.distanceKm)||0;g.driving+=Number(trip.drivingSeconds)||0;g.stops+=Number(trip.stopSeconds)||0;g.max=Math.max(g.max,Number(trip.maxSpeedKmh)||0);return groups;},[]);
+  const shiftSummary=filteredTrips.reduce((groups,trip)=>{const d=new Date(trip.startedAt);const shiftDate=trip.shiftDate||d.toLocaleDateString('sv-SE');const shiftNumber=Number(trip.shiftNumber)||(()=>{const minute=d.getHours()*60+d.getMinutes(),firstStart=Number(shiftTimes.firstStart??360),firstEnd=Number(shiftTimes.firstEnd??1080);return firstEnd>firstStart?(minute>=firstStart&&minute<firstEnd?1:2):(minute>=firstStart||minute<firstEnd?1:2);})();const first=shiftNumber===1;const key=(trip.driverKey||'UNASSIGNED')+'_'+shiftDate+'_'+shiftNumber;let g=groups.find(x=>x.key===key);if(!g){g={key,driver:trip.driverName||'Nieprzypisany',date:new Date(shiftDate+'T12:00:00').toLocaleDateString('pl-PL'),shift:first?'I':'II',count:0,distance:0,driving:0,stops:0,max:0};groups.push(g);}g.count++;g.distance+=Number(trip.distanceKm)||0;g.driving+=Number(trip.drivingSeconds)||0;g.stops+=Number(trip.stopSeconds)||0;g.max=Math.max(g.max,Number(trip.maxSpeedKmh)||0);return groups;},[]);
   const savePointEdit=async()=>{try{setEditError('');await apiPatchGpsPoint(vehicleId,editPoint.id,{latitude:Number(editPoint.latitude),longitude:Number(editPoint.longitude),speedKmh:editPoint.speedKmh===''?null:Number(editPoint.speedKmh),accuracy:editPoint.accuracy===''?null:Number(editPoint.accuracy)});const detail=await apiGetGpsTrip(vehicleId,selected.id);setSelected(detail);setSelectedPoint(null);setEditPoint(null);const rows=await apiGetGpsTrips(vehicleId);setTrips(rows||[]);}catch(e){setEditError(String(e?.message||'Nie udało się zapisać korekty'));}};
   const card = {backgroundColor:'#141922',borderRadius:18,padding:14,marginBottom:10,borderWidth:1,borderColor:'#303a4a'};
   const title = {color:'#fff',fontSize:16,fontWeight:'900',marginBottom:7};
@@ -111,10 +112,10 @@ export default function TripHistoryPanel({vehicleId,initialTripId='',personColor
     <View style={{marginTop:12,gap:8}}>
       <Text style={sub}>FILTRY HISTORII</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:7}}>
-        {['all','P','M','L','UNASSIGNED'].map(key=><TouchableOpacity key={key} onPress={()=>setDriverFilter(key)} style={{backgroundColor:driverFilter===key?'#315b91':'#303a4a',padding:9,borderRadius:9}}><Text style={{color:'#fff',fontWeight:'800'}}>{key==='all'?'Wszyscy':key==='UNASSIGNED'?'Nieprzypisany':({P:'Paweł',M:'Mateusz',L:'Łukasz'}[key])}</Text></TouchableOpacity>)}
+        {['all',...Array.from(new Set(trips.map(trip=>trip.driverKey||'UNASSIGNED')))].map(key=><TouchableOpacity key={key} onPress={()=>setDriverFilter(key)} style={{backgroundColor:driverFilter===key?'#315b91':'#303a4a',padding:9,borderRadius:9}}><Text style={{color:'#fff',fontWeight:'800'}}>{key==='all'?'Wszyscy':key==='UNASSIGNED'?'Nieprzypisany':(trips.find(trip=>(trip.driverKey||'UNASSIGNED')===key)?.driverName||({P:'Paweł',M:'Mateusz',L:'Łukasz'}[key]||key))}</Text></TouchableOpacity>)}
       </ScrollView>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:7}}>
-        {[['all','Dowolny okres'],['day','Dzisiaj'],['week','Ostatnie 7 dni']].map(([key,label])=><TouchableOpacity key={key} onPress={()=>setPeriodFilter(key)} style={{backgroundColor:periodFilter===key?'#315b91':'#303a4a',padding:9,borderRadius:9}}><Text style={{color:'#fff'}}>{label}</Text></TouchableOpacity>)}
+        {[['all','Wszystkie z 7 dni'],['day','Dzisiaj'],['week','Ostatnie 7 dni']].map(([key,label])=><TouchableOpacity key={key} onPress={()=>setPeriodFilter(key)} style={{backgroundColor:periodFilter===key?'#315b91':'#303a4a',padding:9,borderRadius:9}}><Text style={{color:'#fff'}}>{label}</Text></TouchableOpacity>)}
         {[['all','Każda zmiana'],['first','I zmiana'],['second','II zmiana']].map(([key,label])=><TouchableOpacity key={key} onPress={()=>setShiftFilter(key)} style={{backgroundColor:shiftFilter===key?'#315b91':'#303a4a',padding:9,borderRadius:9}}><Text style={{color:'#fff'}}>{label}</Text></TouchableOpacity>)}
       </ScrollView>
       <TextInput value={dateFilter} onChangeText={setDateFilter} placeholder="Data: RRRR-MM-DD" placeholderTextColor="#8290a4" style={{color:'#fff',borderWidth:1,borderColor:'#39465a',borderRadius:9,padding:10}} />
