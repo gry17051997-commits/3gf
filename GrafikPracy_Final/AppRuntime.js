@@ -2782,6 +2782,14 @@ const settings = (
   const locatorSettings = (
     <ScrollView style={S.content} contentContainerStyle={{paddingBottom:110}}>
       {header}
+      {Platform.OS==='android' && <>
+        <Text style={S.section}>Aktualizacje aplikacji</Text>
+        <TouchableOpacity disabled={updateCheckBusy} style={[S.option,updateCheckBusy&&{opacity:0.55}]} onPress={checkForAppUpdateNow}>
+          <Text style={S.optionText}>🔄 Sprawdź aktualizacje teraz</Text>
+          <Text style={S.muted}>{updateCheckBusy?'Sprawdzanie…':'v'+APP_VERSION}</Text>
+        </TouchableOpacity>
+        {!!updateCheckMessage && <Text style={S.helpLine}>{updateCheckMessage}</Text>}
+      </>}
       <View style={[S.settingsHero,{borderColor:'#315f9e'}]}>
         <Text style={S.settingsEyebrow}>LOKALIZATOR</Text>
         <Text style={S.settingsTitle}>📍 Nadajnik GPS</Text>
