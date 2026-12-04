@@ -31,5 +31,5 @@ jobs:
             "$APKANALYZER" manifest version-name "$apk"
             echo "Version code:"
             "$APKANALYZER" manifest version-code "$apk"
-            "$APKSIGNER" verify --print-certs "$apk" | grep -E 'Signer #1 certificate DN|Signer #1 certificate SHA-256 digest'
+            "$APKSIGNER" verify --print-certs "$apk" | grep -E 'V2 Signer: certificate DN|V2 Signer: certificate SHA-256 digest'
           done
