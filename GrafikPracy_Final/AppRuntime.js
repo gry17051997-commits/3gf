@@ -220,7 +220,7 @@ export default function App() {
     const apk=(release.assets||[]).find(x=>/\.apk$/i.test(x.name||''));
     if(!version||!apk?.browser_download_url)throw new Error('Brak APK');
     await AsyncStorage.setItem(APP_UPDATE_CHECK_KEY,String(Date.now()));
-    if(isNewerAppVersion(version,APP_VERSION)){setAppUpdate({version,url:apk.browser_download_url});setUpdateCheckMessage('Znaleziono aktualizację v'+version+'.');}
+    if(isNewerAppVersion(version,APP_VERSION)){setAppUpdate({version,url:apk.browser_download_url,notes:String(release.body||'').trim()});setUpdateCheckMessage('Znaleziono aktualizację v'+version+'.');}
     else{setAppUpdate(null);setUpdateCheckMessage('Masz najnowszą wersję aplikacji ('+APP_VERSION+').');}
    }catch(e){setUpdateCheckMessage('Nie udało się sprawdzić aktualizacji. Spróbuj ponownie za chwilę.');}
    finally{setUpdateCheckBusy(false);}
@@ -236,7 +236,7 @@ export default function App() {
      if(!response.ok)return;
      const release=await response.json(),version=String(release.tag_name||'').replace(/^v/i,'');
      const apk=(release.assets||[]).find(x=>/\.apk$/i.test(x.name||''));
-     if(version&&apk?.browser_download_url){await AsyncStorage.setItem(APP_UPDATE_CHECK_KEY,String(Date.now()));if(!cancelled&&isNewerAppVersion(version,APP_VERSION))setAppUpdate({version,url:apk.browser_download_url});}
+     if(version&&apk?.browser_download_url){await AsyncStorage.setItem(APP_UPDATE_CHECK_KEY,String(Date.now()));if(!cancelled&&isNewerAppVersion(version,APP_VERSION))setAppUpdate({version,url:apk.browser_download_url,notes:String(release.body||'').trim()});}
     }catch(e){}
    };
    check();return()=>{cancelled=true;};
@@ -2597,7 +2597,38 @@ export default function App() {
     </View></View></Modal>
   );
 
-const settings = (
+const updatesScreen = (
+    <ScrollView style={S.content} contentContainerStyle={{paddingBottom:110}}>
+      {header}
+      <View style={[S.settingsHero,{borderColor:'#4f8cff'}]}>
+        <Text style={S.settingsEyebrow}>CENTRUM AKTUALIZACJI</Text>
+        <Text style={S.settingsTitle}>Aktualizacje 3gf</Text>
+        <Text style={S.settingsSub}>Sprawdź wersję aplikacji, zobacz nowości i zainstaluj najnowsze wydanie bezpośrednio na telefonie.</Text>
+      </View>
+      <View style={S.option}>
+        <View style={{flex:1}}>
+          <Text style={S.optionText}>Zainstalowana wersja</Text>
+          <Text style={S.muted}>3gf v{APP_VERSION} · Android</Text>
+        </View>
+        <Text style={{color:'#75d69b',fontWeight:'900'}}>ZAINSTALOWANA</Text>
+      </View>
+      <TouchableOpacity disabled={updateCheckBusy || Platform.OS!=='android'} style={[S.generateFull,{marginTop:8,opacity:updateCheckBusy||Platform.OS!=='android'?0.55:1}]} onPress={checkForAppUpdateNow}>
+        <Text style={S.btnText}>{updateCheckBusy?'SPRAWDZANIE…':'🔄 SPRAWDŹ DOSTĘPNE AKTUALIZACJE'}</Text>
+      </TouchableOpacity>
+      {Platform.OS!=='android' && <Text style={S.helpLine}>Sprawdzanie i instalowanie aktualizacji jest dostępne w aplikacji Android.</Text>}
+      {!!updateCheckMessage && <Text style={S.helpLine}>{updateCheckMessage}</Text>}
+      {appUpdate ? <>
+        <Text style={S.section}>Dostępna nowa wersja</Text>
+        <AppUpdateBanner update={appUpdate} onDismiss={()=>setAppUpdate(null)}/>
+        {!!appUpdate.notes && <>
+          <Text style={S.section}>Co nowego w tej wersji</Text>
+          <View style={S.optionActive}><Text style={S.optionText}>{appUpdate.notes}</Text></View>
+        </>}
+      </> : <View style={[S.option,{marginTop:14}]}><Text style={S.optionText}>ℹ️ Po sprawdzeniu dostępności nowa wersja i opis zmian pojawią się tutaj.</Text></View>}
+    </ScrollView>
+  );
+
+  const settings = (
     <ScrollView style={S.content} contentContainerStyle={{paddingBottom:110}}>
       {header}
       {Platform.OS==='android' && <>
@@ -3302,7 +3333,7 @@ const settings = (
     <ImageBackground source={require('./icon-512.png')} resizeMode="cover" style={S.background}>
       <View style={S.scrim}>
         <SafeAreaView style={S.container}>
-          <AppUpdateBanner update={appUpdate} onDismiss={()=>setAppUpdate(null)}/>
+          {tab!=='updates' && <AppUpdateBanner update={appUpdate} onDismiss={()=>setAppUpdate(null)}/>}
           {cloudUpdated && <View style={S.cloudBanner}><Text style={S.cloudBannerText}>☁️ Grafik został zaktualizowany</Text></View>}
           {!!localStorageError && <View style={S.cloudBanner}><Text style={S.cloudBannerText}>⚠️ {localStorageError}</Text></View>}
           {CENTRAL_API_ENABLED && cloudUser && <View style={S.cloudStatus}>
@@ -3312,14 +3343,14 @@ const settings = (
           {Platform.OS==='web' && <View style={S.webNav}>
             {[
               ['teraz','🟢','Teraz'],...(cloudRole==='locator' ? [] : [['grafik','📅','Grafik']]),['auto','📍','Auto / GPS'],
-              ...(cloudRole==='locator' ? [] : [['summary','📊','Podsumowanie'],['chat','💬','Czat']]),['ustawienia','⚙️','Ustawienia']
+              ...(cloudRole==='locator' ? [] : [['summary','📊','Podsumowanie'],['chat','💬','Czat']]),['updates','⬇️','Aktualizacje'],['ustawienia','⚙️','Ustawienia']
             ].map(([key,icon,label])=>
               <TouchableOpacity key={key} accessibilityRole="button" accessibilityLabel={label} style={[S.webNavBtn,tab===key&&S.webNavActive]} onPress={()=>setTab(key)}>
                 <Text style={S.webNavIcon}>{icon}</Text><Text style={S.webNavText}>{label}</Text>
               </TouchableOpacity>
             )}
           </View>}
-          {tab==='grafik' ? schedule : tab==='teraz' ? <NowDashboard weeks={weeks} rotation={rotation} warehouse={warehouse} times={times} personColors={personColors} weekConfigs={weekConfigs} cloudUser={cloudUser} vehicleRegistration={vehicleRegistration}/> : tab==='auto' ? <LiveLocationDashboard vehicleRegistration={vehicleRegistration} warehouseGeo={warehouseGeo} reportHistory={reportHistory} onApplySuggestion={applyLocationSuggestion} cloudUser={cloudUser} personColors={personColors} times={times} isAdmin={cloudRole==='admin'}/> : tab==='summary' ? summary : tab==='chat' ? chat : cloudRole==='locator' ? locatorSettings : settings}
+          {tab==='grafik' ? schedule : tab==='teraz' ? <NowDashboard weeks={weeks} rotation={rotation} warehouse={warehouse} times={times} personColors={personColors} weekConfigs={weekConfigs} cloudUser={cloudUser} vehicleRegistration={vehicleRegistration}/> : tab==='auto' ? <LiveLocationDashboard vehicleRegistration={vehicleRegistration} warehouseGeo={warehouseGeo} reportHistory={reportHistory} onApplySuggestion={applyLocationSuggestion} cloudUser={cloudUser} personColors={personColors} times={times} isAdmin={cloudRole==='admin'}/> : tab==='summary' ? summary : tab==='chat' ? chat : tab==='updates' ? updatesScreen : tab==='ustawienia' ? (cloudRole==='locator' ? locatorSettings : settings) : cloudRole==='locator' ? locatorSettings : settings}
           {editModal}
           {colorModal}
           {helpModal}
@@ -3341,6 +3372,7 @@ const settings = (
                 ...(cloudRole==='locator' ? [] : [['grafik','📅','Grafik']]),
                 ['auto','📍','Auto'],
                 ...(cloudRole==='locator' ? [] : [['summary','📊','Suma'],['chat','💬','Czat']]),
+                ['updates','⬇️','Aktualiz.'],
                 ['ustawienia','⚙️','Ustaw.']
               ].map(([key,icon,label])=>(
                 <TouchableOpacity key={key} accessibilityRole="button" accessibilityLabel={label}
