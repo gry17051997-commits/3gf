@@ -20,8 +20,17 @@ jobs:
         run: |
           set -euo pipefail
           for version in 1.1.1 1.1.4; do
-            curl -fsSL "https://github.com/gry17051997-commits/3gf/releases/download/v${version}/app-release.apk" -o "/tmp/3gf-${version}.apk"
-            echo "=== 3gf ${version} ==="
+            apk="/tmp/3gf-${version}.apk"
+            curl -fsSL "https://github.com/gry17051997-commits/3gf/releases/download/v${version}/app-release.apk" -o "$apk"
+            echo "=== 3gf ${version}: APK details ==="
+            ls -lh "$apk"
+            unzip -l "$apk" | grep -E 'META-INF/.*\.(RSA|DSA|EC)$' || true
             APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort | tail -n 1)"
-            "$APKSIGNER" verify --print-certs "/tmp/3gf-${version}.apk" | grep -E 'Signer #1 certificate DN|Signer #1 certificate SHA-256 digest'
+            "$APKSIGNER" verify --verbose --print-certs "$apk" || true
+            mkdir -p "/tmp/cert-${version}"
+            unzip -oq "$apk" 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' -d "/tmp/cert-${version}" || true
+            cert="$(find "/tmp/cert-${version}" -type f | head -n 1)"
+            if [ -n "$cert" ]; then
+              keytool -printcert -file "$cert" | grep -E 'Owner:|Issuer:|SHA256:' || true
+            fi
           done
