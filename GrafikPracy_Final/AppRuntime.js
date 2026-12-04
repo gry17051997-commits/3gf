@@ -14,6 +14,7 @@ import {
   Platform,
   Dimensions,
   Linking,
+  NativeModules,
   AppState,
   Vibration
 } from 'react-native';
@@ -121,12 +122,45 @@ function isNewerAppVersion(remote,current){
  return false;
 }
 function AppUpdateBanner({update,onDismiss}){
+ const [busy,setBusy]=useState(false);
+ const [downloaded,setDownloaded]=useState(false);
+ const [status,setStatus]=useState('');
  if(!update)return null;
+ const download=async()=>{
+  if(!NativeModules.AppUpdater){Alert.alert('Aktualizacja','Moduł instalatora nie jest dostępny w tej wersji aplikacji.');return;}
+  setBusy(true);setStatus('Pobieranie aktualizacji...');
+  try{
+   await NativeModules.AppUpdater.downloadAndInstall(update.url);
+   setDownloaded(true);
+   setStatus('APK pobrany. Naciśnij „ZAINSTALUJ”, aby przejść do instalatora Androida.');
+  }catch(error){
+   setStatus(error?.message||'Nie udało się pobrać aktualizacji.');
+   Alert.alert('Aktualizacja',error?.message||'Nie udało się pobrać pliku APK.');
+  }finally{setBusy(false);}
+ };
+ const install=async()=>{
+  if(!NativeModules.AppUpdater){Alert.alert('Aktualizacja','Moduł instalatora nie jest dostępny.');return;}
+  setBusy(true);
+  try{
+   const result=await NativeModules.AppUpdater.installDownloaded();
+   if(result==='permission_required'){
+    setStatus('Włącz „Zezwalaj z tego źródła” dla 3gf w ustawieniach Androida. Wróć do aplikacji i ponownie naciśnij ZAINSTALUJ.');
+   }else{
+    setStatus('Otworzono instalator Androida. Zatwierdź aktualizację, aby zachować dane aplikacji.');
+   }
+  }catch(error){
+   setStatus(error?.message||'Nie udało się uruchomić instalatora.');
+   Alert.alert('Aktualizacja',error?.message||'Nie udało się uruchomić instalatora Androida.');
+  }finally{setBusy(false);}
+ };
  return <View style={{marginHorizontal:12,marginTop:8,marginBottom:8,padding:12,borderRadius:12,backgroundColor:'#24364b',borderWidth:1,borderColor:'#4f8cff'}}>
   <Text style={{color:'#fff',fontWeight:'800',fontSize:14}}>Dostępna aktualizacja v{update.version}</Text>
-  <Text style={{color:'#d5e2f2',fontSize:12,marginTop:4}}>Pobierz APK. Po pobraniu otwórz plik i zatwierdź instalację w Androidzie.</Text>
-  <View style={{flexDirection:'row',alignItems:'center',marginTop:10}}>
-   <TouchableOpacity accessibilityRole="button" style={{backgroundColor:'#4f8cff',paddingVertical:9,paddingHorizontal:14,borderRadius:8,marginRight:8}} onPress={()=>Linking.openURL(update.url).catch(()=>Alert.alert('Aktualizacja','Nie udało się otworzyć pobierania APK.'))}><Text style={{color:'#fff',fontWeight:'800'}}>POBIERZ APK</Text></TouchableOpacity>
+  <Text style={{color:'#d5e2f2',fontSize:12,marginTop:4}}>3gf pobierze plik APK, a następnie otworzy systemowy instalator Androida. Instalację trzeba zatwierdzić.</Text>
+  {!!status&&<Text style={{color:'#d5e2f2',fontSize:12,marginTop:8}}>{status}</Text>}
+  <View style={{flexDirection:'row',alignItems:'center',marginTop:10,flexWrap:'wrap'}}>
+   {!downloaded
+    ? <TouchableOpacity disabled={busy} accessibilityRole="button" style={{backgroundColor:'#4f8cff',paddingVertical:9,paddingHorizontal:14,borderRadius:8,marginRight:8,opacity:busy?0.6:1}} onPress={download}><Text style={{color:'#fff',fontWeight:'800'}}>{busy?'POBIERANIE…':'POBIERZ AKTUALIZACJĘ'}</Text></TouchableOpacity>
+    : <TouchableOpacity disabled={busy} accessibilityRole="button" style={{backgroundColor:'#22a06b',paddingVertical:9,paddingHorizontal:14,borderRadius:8,marginRight:8,opacity:busy?0.6:1}} onPress={install}><Text style={{color:'#fff',fontWeight:'800'}}>{busy?'CHWILA…':'ZAINSTALUJ'}</Text></TouchableOpacity>}
    <TouchableOpacity accessibilityRole="button" style={{padding:9}} onPress={onDismiss}><Text style={{color:'#cbd5e1',fontWeight:'700'}}>Później</Text></TouchableOpacity>
   </View>
  </View>;
