@@ -15,7 +15,7 @@ jobs:
   verify-keystore:
     runs-on: ubuntu-latest
     steps:
-      - name: Validate required secrets without exposing values
+      - name: Validate required secrets and print public certificate fingerprint
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -30,5 +30,6 @@ jobs:
           test -n "$KEY_PASSWORD"
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/3gf-upload.keystore"
           echo "Keystore file decoded."
-          keytool -list -v -keystore "$RUNNER_TEMP/3gf-upload.keystore" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null | grep -E '^(Alias name:|Entry type:|Certificate fingerprint \(SHA-256\):)'
+          keytool -list -v -keystore "$RUNNER_TEMP/3gf-upload.keystore" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null > "$RUNNER_TEMP/cert-info.txt"
+          grep -E '^(Alias name:|Entry type:|SHA256:)' "$RUNNER_TEMP/cert-info.txt"
           echo "Keystore validation completed."
