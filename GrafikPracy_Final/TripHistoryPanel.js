@@ -65,7 +65,7 @@ export default function TripHistoryPanel({vehicleId,initialTripId='',personColor
   const openTrip = async trip => {
     try {
       setLoading(true); setError(''); setMatchedSegments([]); setMatchingStatus('Rysunek oparty na dokładnych punktach GPS; słabe pomiary i nierealne skoki są pomijane.');
-      const detail = await apiGetGpsTrip(vehicleId, trip.id); setSelected(detail);
+      const detail = await apiGetGpsTrip(vehicleId, trip.id); setSelected(detail); setMatchedSegments(detail.matchedSegments||[]);
     } catch (e) { setError(String(e?.message || 'Nie udało się otworzyć trasy')); }
     finally { setLoading(false); }
   };
