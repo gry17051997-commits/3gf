@@ -160,6 +160,7 @@ export function onSnapshot(target,options,callback,errorCallback){
 export async function runTransaction(_db,fn){const pending=[];const tx={get:getDoc,update:(r,d)=>{const p=updateDoc(r,d);pending.push(p);return p;},set:(r,d)=>{const p=setDoc(r,d);pending.push(p);return p;}};const result=await fn(tx);await Promise.all(pending);return result;}
 
 export async function apiGetGpsTrips(vehicleId){return (await api('/gps/'+encodeURIComponent(vehicleId)+'/trips')).trips;}
+export async function apiClearGpsTripHistory(vehicleId){return await api('/gps/'+encodeURIComponent(vehicleId)+'/trips',{method:'DELETE'});}
 export async function apiGetGpsTrip(vehicleId,tripId){const data=await api('/gps/'+encodeURIComponent(vehicleId)+'/trips/'+encodeURIComponent(tripId)+'?matched=1');return {...data.trip,matchedSegments:data.matchedSegments||[],matched:!!data.matched};}
 
 export async function apiPatchGpsPoint(vehicleId,pointId,payload){return (await api('/gps/'+encodeURIComponent(vehicleId)+'/points/'+encodeURIComponent(pointId),{method:'PATCH',body:payload}));}
