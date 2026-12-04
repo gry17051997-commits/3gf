@@ -23,7 +23,9 @@ function withUpdaterPackage(config) {
     let source = mod.modResults.contents;
     const importLine = 'import pl.grafikpracy.updater.AppUpdaterPackage';
     if (!source.includes(importLine)) {
-      source = source.replace(/^(package [^\\n]+\\n)/m, '$1\\n' + importLine + '\\n');
+      const lineEnd = source.indexOf('\n');
+      if (lineEnd < 0) throw new Error('AppUpdater: brak deklaracji package w MainApplication.kt');
+      source = source.slice(0, lineEnd + 1) + '\n' + importLine + '\n' + source.slice(lineEnd + 1);
     }
     const marker = 'PackageList(this).packages.apply {';
     if (!source.includes('add(AppUpdaterPackage())')) {
