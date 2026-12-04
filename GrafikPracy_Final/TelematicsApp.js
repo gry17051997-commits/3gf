@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
-import {ActivityIndicator,AppState,Linking,Platform,SafeAreaView,ScrollView,Text,TextInput,TouchableOpacity,View} from 'react-native';
+import {ActivityIndicator,Alert,AppState,Linking,NativeModules,Platform,SafeAreaView,ScrollView,Text,TextInput,TouchableOpacity,View} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {WebView} from 'react-native-webview';
 import {apiLogin,apiLogout,apiMe,apiGetGps,apiGetMyGps} from './apiClient';
@@ -7,6 +7,14 @@ import {getLocationDeviceToken,setLocationDeviceToken,getVehicleLocationConfig,g
 import TripHistoryPanel from './TripHistoryPanel';
 
 const USER_CACHE_KEY='3gf-cached-user-v1';
+const APP_VERSION=require('./app.json').expo.version;
+const APP_UPDATE_CHECK_KEY='threegf-app-update-check-v1';
+function isNewerVersion(remote,current){
+ const parse=v=>String(v||'').replace(/^v/i,'').split('.').map(x=>Number.parseInt(x,10)||0);
+ const a=parse(remote),b=parse(current);
+ for(let i=0;i<Math.max(a.length,b.length);i++){const x=a[i]||0,y=b[i]||0;if(x>y)return true;if(x<y)return false;}
+ return false;
+}
 const MAPTILER_KEY=String(process.env.EXPO_PUBLIC_MAPTILER_KEY||'').trim();
 const TILE_URL=MAPTILER_KEY
   ? 'https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key='+MAPTILER_KEY
@@ -56,7 +64,60 @@ export default function TelematicsApp(){
   const [sessionRetry,setSessionRetry]=useState(false);
   const [retrySessionKey,setRetrySessionKey]=useState(0);
   const [mapReady,setMapReady]=useState(false);
+  const [tab,setTab]=useState('live');
+  const [appUpdate,setAppUpdate]=useState(null);
+  const [updateCheckBusy,setUpdateCheckBusy]=useState(false);
+  const [updateMessage,setUpdateMessage]=useState('');
+  const [updateDownloadBusy,setUpdateDownloadBusy]=useState(false);
+  const [updateDownloaded,setUpdateDownloaded]=useState(false);
+  const [updateInstallStatus,setUpdateInstallStatus]=useState('');
   const mapRef=useRef(null);
+
+  const checkForUpdates=useCallback(async()=>{
+    if(Platform.OS!=='android'){setUpdateMessage('Sprawdzanie aktualizacji jest dostępne w aplikacji Android.');return;}
+    setUpdateCheckBusy(true);setUpdateMessage('');
+    try{
+      const response=await fetch('https://api.github.com/repos/gry17051997-commits/3gf/releases/latest',{headers:{Accept:'application/vnd.github+json'}});
+      if(!response.ok)throw new Error('HTTP '+response.status);
+      const release=await response.json();
+      const version=String(release.tag_name||'').replace(/^v/i,'');
+      const apk=(release.assets||[]).find(x=>/\.apk$/i.test(x.name||''));
+      if(!version||!apk?.browser_download_url)throw new Error('Brak pliku APK w najnowszym wydaniu.');
+      await AsyncStorage.setItem(APP_UPDATE_CHECK_KEY,String(Date.now()));
+      if(isNewerVersion(version,APP_VERSION)){
+        setAppUpdate({version,url:apk.browser_download_url,notes:String(release.body||'').trim()});
+        setUpdateDownloaded(false);setUpdateInstallStatus('');
+        setUpdateMessage('Dostępna jest nowa wersja 3gf v'+version+'.');
+      }else{
+        setAppUpdate(null);setUpdateMessage('Masz najnowszą wersję aplikacji 3gf v'+APP_VERSION+'.');
+      }
+    }catch(e){setUpdateMessage('Nie udało się sprawdzić aktualizacji: '+String(e?.message||'błąd połączenia'));}
+    finally{setUpdateCheckBusy(false);}
+  },[]);
+  const downloadUpdate=async()=>{
+    if(!appUpdate?.url)return;
+    setUpdateDownloadBusy(true);setUpdateInstallStatus('Pobieranie aktualizacji…');
+    try{
+      if(!NativeModules.AppUpdater)throw new Error('Moduł instalatora nie jest dostępny. Otwieram pobieranie w przeglądarce.');
+      await NativeModules.AppUpdater.downloadAndInstall(appUpdate.url);
+      setUpdateDownloaded(true);setUpdateInstallStatus('APK pobrany. Naciśnij ZAINSTALUJ, aby otworzyć instalator Androida.');
+    }catch(e){
+      if(!NativeModules.AppUpdater){
+        try{await Linking.openURL(appUpdate.url);setUpdateInstallStatus('Otworzono pobieranie APK w przeglądarce. Po pobraniu otwórz plik, aby zainstalować aktualizację.');}
+        catch{setUpdateInstallStatus(String(e?.message||'Nie udało się pobrać aktualizacji.'));}
+      }else{
+        setUpdateInstallStatus(String(e?.message||'Nie udało się pobrać aktualizacji.'));
+        Alert.alert('Aktualizacja',String(e?.message||'Nie udało się pobrać APK.'));
+      }
+    }finally{setUpdateDownloadBusy(false);}
+  };
+  const installUpdate=async()=>{
+    if(!NativeModules.AppUpdater){setUpdateInstallStatus('Instalator aplikacji nie jest dostępny. Otwórz pobrany plik APK z powiadomienia lub folderu Pobrane.');return;}
+    try{
+      const result=await NativeModules.AppUpdater.installDownloaded();
+      setUpdateInstallStatus(result==='permission_required'?'Włącz „Zezwalaj z tego źródła” dla 3gf w ustawieniach Androida, wróć do aplikacji i ponownie naciśnij ZAINSTALUJ.':'Otworzono instalator Androida. Zatwierdź aktualizację, aby zachować dane.');
+    }catch(e){setUpdateInstallStatus(String(e?.message||'Nie udało się uruchomić instalatora.'));}
+  };
 
   const selectedVehicle=useMemo(()=>vehicles.find(v=>String(v.id)===String(selectedVehicleId))||vehicles[0]||null,[vehicles,selectedVehicleId]);
   const latitude=Number(selectedVehicle?.latitude);
@@ -248,6 +309,22 @@ export default function TelematicsApp(){
 
     {sessionRetry&&<View style={styles.card}><Text style={styles.warning}>TRYB OGRANICZONY · BRAK POŁĄCZENIA</Text><Text style={styles.muted}>Zapisany profil pozostaje dostępny. Po odzyskaniu internetu pobierz aktualną lokalizację i historię.</Text><TouchableOpacity style={[styles.button,styles.secondary]} onPress={()=>setRetrySessionKey(x=>x+1)}><Text style={styles.buttonText}>PONÓW POŁĄCZENIE</Text></TouchableOpacity></View>}
 
+    {tab==='updates' ? <View style={styles.card}>
+      <Text style={styles.title}>CENTRUM AKTUALIZACJI 3gf</Text>
+      <Text style={styles.text}>Zainstalowana wersja: 3gf v{APP_VERSION}</Text>
+      <Text style={styles.muted}>Sprawdź nowe wydanie, przeczytaj listę zmian i zainstaluj aktualizację bez odinstalowywania aplikacji.</Text>
+      <TouchableOpacity style={styles.button} disabled={updateCheckBusy} onPress={checkForUpdates}><Text style={styles.buttonText}>{updateCheckBusy?'SPRAWDZANIE…':'🔄 SPRAWDŹ AKTUALIZACJE'}</Text></TouchableOpacity>
+      {!!updateMessage&&<Text style={styles.muted}>{updateMessage}</Text>}
+      {appUpdate&&<>
+        <View style={[styles.card,{marginTop:12,marginBottom:0,borderColor:'#4b8cff'}]}>
+          <Text style={styles.title}>DOSTĘPNA WERSJA v{appUpdate.version}</Text>
+          {!!appUpdate.notes&&<Text style={styles.text}>{appUpdate.notes}</Text>}
+          <TouchableOpacity style={styles.button} disabled={updateDownloadBusy||updateDownloaded} onPress={downloadUpdate}><Text style={styles.buttonText}>{updateDownloadBusy?'POBIERANIE…':updateDownloaded?'APK POBRANY':'⬇️ POBIERZ AKTUALIZACJĘ'}</Text></TouchableOpacity>
+          {updateDownloaded&&<TouchableOpacity style={[styles.button,styles.secondary]} onPress={installUpdate}><Text style={styles.buttonText}>ZAINSTALUJ AKTUALIZACJĘ</Text></TouchableOpacity>}
+          {!!updateInstallStatus&&<Text style={styles.muted}>{updateInstallStatus}</Text>}
+        </View>
+      </>}
+    </View> : <>
     {user.role==='locator'&&<View style={styles.card}>
       <Text style={styles.title}>Urządzenie GPS</Text>
       <Text style={styles.text}>Wklej token urządzenia przypisany przez administratora do tego telefonu i pojazdu. Token urządzenia jest oddzielny od hasła konta.</Text>
@@ -278,7 +355,13 @@ export default function TelematicsApp(){
       <Text style={styles.muted}>W Androidzie śledzenie działa jako usługa lokalizacji z widocznym powiadomieniem. System może ograniczyć działanie po wymuszonym zatrzymaniu aplikacji.</Text>
     </View>
 
-    {selectedVehicle?.id?<TripHistoryPanel vehicleId={String(selectedVehicle.id)} initialTripId={initialTripVehicleId===String(selectedVehicle.id)?initialTripId:''}/>:null}
+    {selectedVehicle?.id?<TripHistoryPanel vehicleId={String(selectedVehicle.id)} initialTripId={initialTripVehicleId===String(selectedVehicle.id)?initialTripId:''} isAdmin={user.role==='admin'}/>:null}
     {!!error&&<Text style={styles.error}>{error}</Text>}
-  </ScrollView></SafeAreaView>;
+    </>}
+  </ScrollView>
+  <View style={{flexDirection:'row',backgroundColor:'#151c27',borderTopWidth:1,borderColor:'#293446',paddingHorizontal:10,paddingTop:7,paddingBottom:Platform.OS==='android'?8:6}}>
+    <TouchableOpacity accessibilityRole="button" onPress={()=>setTab('live')} style={{flex:1,alignItems:'center',paddingVertical:8,borderRadius:10,backgroundColor:tab==='live'?'#293f63':'transparent'}}><Text style={{color:'#fff',fontWeight:'900',fontSize:12}}>📍 GPS</Text></TouchableOpacity>
+    <TouchableOpacity accessibilityRole="button" onPress={()=>setTab('updates')} style={{flex:1,alignItems:'center',paddingVertical:8,borderRadius:10,backgroundColor:tab==='updates'?'#293f63':'transparent'}}><Text style={{color:'#fff',fontWeight:'900',fontSize:12}}>⬇️ Aktualizacje</Text></TouchableOpacity>
+  </View>
+  </SafeAreaView>;
 }
