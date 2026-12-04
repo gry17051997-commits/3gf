@@ -1,0 +1,34 @@
+name: Verify 3gf signing keystore
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - architecture/standalone-hybrid-3gf-2026-11-22
+    paths:
+      - ".github/workflows/verify-signing-key.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify-keystore:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate required secrets without exposing values
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64"
+          test -n "$KEYSTORE_PASSWORD"
+          test -n "$KEY_ALIAS"
+          test -n "$KEY_PASSWORD"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/3gf-upload.keystore"
+          echo "Keystore file decoded."
+          keytool -list -v -keystore "$RUNNER_TEMP/3gf-upload.keystore" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null | grep -E '^(Alias name:|Entry type:|Certificate fingerprint \(SHA-256\):)'
+          echo "Keystore validation completed."
