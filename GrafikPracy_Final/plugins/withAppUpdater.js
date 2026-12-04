@@ -32,7 +32,7 @@ function withUpdaterPackage(config) {
       if (!source.includes(marker)) {
         throw new Error('AppUpdater: nie znaleziono PackageList w MainApplication.kt');
       }
-      source = source.replace(marker, marker + '\\n        add(AppUpdaterPackage())');
+      source = source.replace(marker, marker + '\n        add(AppUpdaterPackage())');
     }
     mod.modResults.contents = source;
     return mod;
