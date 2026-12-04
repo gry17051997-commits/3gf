@@ -1,0 +1,27 @@
+name: Compare published 3gf APK certificates
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - architecture/standalone-hybrid-3gf-2026-11-22
+    paths:
+      - ".github/workflows/compare-release-certificates.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download published APKs and inspect public certificates
+        shell: bash
+        run: |
+          set -euo pipefail
+          for version in 1.1.1 1.1.4; do
+            curl -fsSL "https://github.com/gry17051997-commits/3gf/releases/download/v${version}/app-release.apk" -o "/tmp/3gf-${version}.apk"
+            echo "=== 3gf ${version} ==="
+            APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort | tail -n 1)"
+            "$APKSIGNER" verify --print-certs "/tmp/3gf-${version}.apk" | grep -E 'Signer #1 certificate DN|Signer #1 certificate SHA-256 digest'
+          done
