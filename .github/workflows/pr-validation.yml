@@ -4,7 +4,7 @@ name: PR Validation
 
 on:
   pull_request:
-    branches: ['main']
+    branches: ['main', 'architecture/**']
     paths:
       - 'GrafikPracy_Final/**'
       - '.github/workflows/**'
