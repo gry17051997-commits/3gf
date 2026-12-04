@@ -1,6 +1,9 @@
 const TRIP_GAP_MS = 30 * 60 * 1000;
 const MAX_SEGMENT_GAP_MS = 2 * 60 * 1000;
 const MIN_MOVING_SPEED_KMH = 5;
+const MIN_TRIP_DISTANCE_METERS = 500;
+const MAX_POINT_ACCURACY_METERS = 50;
+const DRIVER_NAMES = { P: 'Paweł', M: 'Mateusz', L: 'Łukasz' };
 
 const asMillis = value => {
   const result = value instanceof Date ? value.getTime() : new Date(value).getTime();
@@ -33,12 +36,13 @@ function pointView(row) {
     altitude: numeric(row.altitude),
     speedKmh: speedKmh(row.speed),
     heading: numeric(row.heading),
+    driverKey: String(row.driver_key || row.driverKey || '').toUpperCase(),
     observedAt: new Date(row.observed_at).toISOString(),
     receivedAt: row.received_at ? new Date(row.received_at).toISOString() : null
   };
 }
 
-function summarizeTrip(rows, vehicleId, includePoints) {
+function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
   const points = rows.map(pointView);
   const first = points[0], last = points[points.length - 1];
   const startMs = asMillis(first.observedAt), endMs = asMillis(last.observedAt);
@@ -95,12 +99,15 @@ function summarizeTrip(rows, vehicleId, includePoints) {
   const trip = {
     id: `trip-${first.id}`,
     vehicleId,
+    driverKey,
+    driverName: DRIVER_NAMES[driverKey] || 'Nieprzypisany',
     startedAt: first.observedAt,
     endedAt: last.observedAt,
     start: { latitude: first.latitude, longitude: first.longitude },
     end: { latitude: last.latitude, longitude: last.longitude },
     pointCount: points.length,
     distanceKm: Number(distanceKm.toFixed(2)),
+    distanceMetersExact: distance,
     durationSeconds: elapsedSeconds,
     drivingSeconds,
     stopSeconds: Math.max(0, elapsedSeconds - drivingSeconds),
@@ -121,7 +128,8 @@ function summarizeTrip(rows, vehicleId, includePoints) {
 export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs = TRIP_GAP_MS, stationarySplitMs = 12 * 60 * 1000 } = {}) {
   const valid = (Array.isArray(rows) ? rows : [])
     .filter(row => row && row.id != null && asMillis(row.observed_at) != null
-      && Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude)))
+      && Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude))
+      && (numeric(row.accuracy) == null || numeric(row.accuracy) <= MAX_POINT_ACCURACY_METERS))
     .slice()
     .sort((a, b) => asMillis(a.observed_at) - asMillis(b.observed_at) || Number(a.id) - Number(b.id));
 
@@ -136,6 +144,12 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
     : asMillis(stationary[stationary.length - 1].observed_at) - asMillis(stationary[0].observed_at);
 
   for (const row of valid) {
+    const rowDriver = String(row.driver_key || row.driverKey || '').toUpperCase();
+    const previousDriver = previous ? String(previous.driver_key || previous.driverKey || '').toUpperCase() : rowDriver;
+    if (previous && rowDriver !== previousDriver) {
+      if (stationary.length && stationaryDuration() < stationarySplitMs) current.push(...stationary);
+      flush(); current = [row]; previous = row; continue;
+    }
     const previousTime = previous ? asMillis(previous.observed_at) : null;
     const rowTime = asMillis(row.observed_at);
     const gap = previousTime == null ? 0 : rowTime - previousTime;
@@ -189,6 +203,9 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
   // Stable ordering and IDs make each trip selectable across refreshes.
   return groups
     .filter(group => group.length >= 2)
-    .map(group => summarizeTrip(group, vehicleId, includePoints))
+    .map(group => summarizeTrip(group, vehicleId, includePoints, String(group[0].driver_key || group[0].driverKey || '').toUpperCase()))
+    .filter(trip => trip.distanceMetersExact >= MIN_TRIP_DISTANCE_METERS)
+    .map(({distanceMetersExact,...trip})=>trip)
     .reverse();
 }
+

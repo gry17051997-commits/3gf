@@ -4,19 +4,50 @@ import * as Location from 'expo-location';
 import {Platform, AppState} from 'react-native';
 import {API_BASE_URL, apiPostGps} from './apiClient';
 
-export const LOCATION_TASK_NAME='grafik-pracy-vehicle-location-v2';
-export const LOCATION_CONFIG_KEY='grafik-pracy-location-config-v2';
-export const LOCATION_CURRENT_KEY='grafik-pracy-location-current-v2';
-export const LOCATION_DEVICE_TOKEN_KEY='grafik-pracy-location-device-token-v1';
-export const LOCATION_DIAGNOSTICS_KEY='grafik-pracy-location-diagnostics-v1';
+export const LOCATION_TASK_NAME='3gf-vehicle-location-v1';
+export const LOCATION_CONFIG_KEY='3gf-location-config-v1';
+export const LOCATION_CURRENT_KEY='3gf-location-current-v1';
+export const LOCATION_DEVICE_TOKEN_KEY='3gf-location-device-token-v1';
+export const LOCATION_DIAGNOSTICS_KEY='3gf-location-diagnostics-v1';
 const LOCATION_OPTIONS_VERSION=4;
 const STALE_THRESHOLD_MS = 2.5 * 60 * 1000; // 2.5 minuty
-const LOCATION_PENDING_QUEUE_KEY = 'grafik-pracy-location-pending-queue-v1';
+const LOCATION_PENDING_QUEUE_KEY = '3gf-location-pending-queue-v1';
 const MAX_PENDING_GPS_POINTS = 250;
 const MAX_GPS_QUEUE_FLUSH_PER_PASS = 20;
 
 export const normalizeVehicleId=value=>String(value||'').trim().toUpperCase().replace(/[^A-Z0-9ĄĆĘŁŃÓŚŹŻ]+/gi,'_').slice(0,40)||'SLUZBOWY';
 
+const localDateKey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const mondayKey=d=>{const x=new Date(d);const day=x.getDay();x.setDate(x.getDate()+(day===0?-6:1-day));return localDateKey(x);};
+const parseMinutes=value=>{const m=String(value||'').match(/^(\d{1,2}):(\d{2})$/);return m?Number(m[1])*60+Number(m[2]):null;};
+const driverForObservedAt=(cfg,observedAt)=>{
+  const schedule=cfg?.driverSchedule;
+  if(!schedule?.weeks)return '';
+  const pointDate=new Date(observedAt);
+  if(!Number.isFinite(pointDate.getTime()))return '';
+  for(let offset=0;offset<=1;offset++){
+    const dayDate=new Date(pointDate);dayDate.setDate(dayDate.getDate()-offset);
+    const weekKey=mondayKey(dayDate);
+    const monday=new Date(dayDate);const weekday=(monday.getDay()+6)%7;monday.setDate(monday.getDate()-weekday);
+    const dayIndex=Math.round((new Date(dayDate.getFullYear(),dayDate.getMonth(),dayDate.getDate())-new Date(monday.getFullYear(),monday.getMonth(),monday.getDate()))/86400000);
+    const week=schedule.weeks?.[weekKey];
+    const day=Array.isArray(week)?week[dayIndex]:null;
+    if(!day)continue;
+    const times=schedule.weekConfigs?.[weekKey]?.times||schedule.defaultTimes?.[schedule.weekConfigs?.[weekKey]?.hours||schedule.hours]||schedule.defaultTimes?.[schedule.hours]||{};
+    for(let si=0;si<2;si++){
+      const person=String(day.shifts?.[si]?.person||'').trim().toUpperCase();
+      if(!['P','M','L'].includes(person))continue;
+      const startMin=parseMinutes(si===0?times.s1:times.s2),endMin=parseMinutes(si===0?times.e1:times.e2);
+      if(startMin==null||endMin==null)continue;
+      const start=new Date(dayDate);start.setHours(Math.floor(startMin/60),startMin%60,0,0);
+      const end=new Date(start);end.setHours(Math.floor(endMin/60),endMin%60,0,0);
+      if(end<=start)end.setDate(end.getDate()+1);
+      const timestamp=pointDate.getTime();
+      if(timestamp>=start.getTime()&&timestamp<end.getTime())return person;
+    }
+  }
+  return '';
+};
 const getConfig=async()=>{try{const raw=await AsyncStorage.getItem(LOCATION_CONFIG_KEY);return raw?JSON.parse(raw):{};}catch{return{};}};
 export const getLocationDeviceToken=()=>AsyncStorage.getItem(LOCATION_DEVICE_TOKEN_KEY);
 export const getLocationDiagnostics=async()=>{try{const raw=await AsyncStorage.getItem(LOCATION_DIAGNOSTICS_KEY);return raw?JSON.parse(raw):{};}catch{return{};}};
@@ -100,8 +131,8 @@ const LOCATION_OPTIONS={
   pausesUpdatesAutomatically:false,
   showsBackgroundLocationIndicator:true,
   foregroundService:{
-    notificationTitle:'Grafik Pracy • GPS aktywny',
-    notificationBody:'Lokalizacja auta jest udostępniana również przy zablokowanym ekranie.',
+    notificationTitle:'3gf • GPS aktywny',
+    notificationBody:'3gf udostępnia lokalizację pojazdu również przy zablokowanym ekranie.',
     notificationColor:'#467ff1',
     killServiceOnDestroy:false
   }
@@ -122,7 +153,8 @@ async function saveLocationInternal(location){
     altitude:Number(c.altitude||0),
     speed:Number.isFinite(c.speed)?Number(c.speed):null,
     heading:Number.isFinite(c.heading)?Number(c.heading):null,
-    observedAt:Number(location.timestamp||now)
+    observedAt:Number(location.timestamp||now),
+    driverKey:driverForObservedAt(cfg,Number(location.timestamp||now))
   };
 
   // Preserve FIFO order while offline; don't let new points leapfrog old ones.
@@ -178,6 +210,13 @@ if(Platform.OS!=='web'&&!TaskManager.isTaskDefined(LOCATION_TASK_NAME)){
   });
 }
 
+export async function setLocationScheduleSnapshot(weeks,weekConfigs,defaultTimes,hours){
+  const old=await getConfig();
+  const safeWeeks=weeks&&typeof weeks==='object'?weeks:{};
+  const snapshot={weeks:safeWeeks,weekConfigs:weekConfigs&&typeof weekConfigs==='object'?weekConfigs:{},defaultTimes:defaultTimes&&typeof defaultTimes==='object'?defaultTimes:{},hours:Number(hours)||10,updatedAt:Date.now()};
+  await AsyncStorage.setItem(LOCATION_CONFIG_KEY,JSON.stringify({...old,driverSchedule:snapshot}));
+  return {ok:true,weekCount:Object.keys(safeWeeks).length};
+}
 export async function saveVehicleLocationAssignment(registration){
   const reg=String(registration||'').trim().toUpperCase();
   if(!reg)throw new Error('Brak numeru rejestracyjnego.');
@@ -192,7 +231,18 @@ export async function startVehicleLocationTracking({vehicleId,registration}={}){
   if(!API_BASE_URL)return {ok:false,reason:'api-not-configured'};
   const token=await getLocationDeviceToken();
   if(!token)return {ok:false,reason:'device-token-missing'};
-  const assignment=await getDeviceAssignment(token);
+  let assignment;
+  try{
+    assignment=await getDeviceAssignment(token);
+  }catch(e){
+    if(!String(e?.message||e).startsWith('GPS_ASSIGNMENT_NETWORK_ERROR'))throw e;
+    // Przy braku sieci pozwól wznowić śledzenie na ostatnim znanym przypisaniu.
+    // Po odzyskaniu połączenia serwer ponownie zweryfikuje token i pojazd.
+    const cached=await getConfig();
+    if(!cached?.vehicleId)throw e;
+    assignment={vehicleId:cached.vehicleId,registration:cached.registration||''};
+    await patchDiagnostics({lastAssignmentFallbackAt:Date.now(),lastAssignmentFallbackError:String(e?.message||e).slice(0,240)});
+  }
   if(!assignment?.vehicleId)return {ok:false,reason:'device-not-assigned'};
   // Centralne przypisanie z API jest jedynym źródłem prawdy.
   // Lokalnie zapisany numer auta może być nieaktualny po zmianie przypisania
