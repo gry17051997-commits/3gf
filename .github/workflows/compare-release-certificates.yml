@@ -15,22 +15,21 @@ jobs:
   compare:
     runs-on: ubuntu-latest
     steps:
-      - name: Download published APKs and inspect public certificates
+      - name: Download published APKs and inspect package and certificates
         shell: bash
         run: |
           set -euo pipefail
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort | tail -n 1)"
+          APKANALYZER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer | sort | tail -n 1)"
           for version in 1.1.1 1.1.4; do
             apk="/tmp/3gf-${version}.apk"
             curl -fsSL "https://github.com/gry17051997-commits/3gf/releases/download/v${version}/app-release.apk" -o "$apk"
-            echo "=== 3gf ${version}: APK details ==="
-            ls -lh "$apk"
-            unzip -l "$apk" | grep -E 'META-INF/.*\.(RSA|DSA|EC)$' || true
-            APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort | tail -n 1)"
-            "$APKSIGNER" verify --verbose --print-certs "$apk" || true
-            mkdir -p "/tmp/cert-${version}"
-            unzip -oq "$apk" 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' -d "/tmp/cert-${version}" || true
-            cert="$(find "/tmp/cert-${version}" -type f | head -n 1)"
-            if [ -n "$cert" ]; then
-              keytool -printcert -file "$cert" | grep -E 'Owner:|Issuer:|SHA256:' || true
-            fi
+            echo "=== 3gf ${version} ==="
+            echo "Application ID:"
+            "$APKANALYZER" manifest application-id "$apk"
+            echo "Version name:"
+            "$APKANALYZER" manifest version-name "$apk"
+            echo "Version code:"
+            "$APKANALYZER" manifest version-code "$apk"
+            "$APKSIGNER" verify --print-certs "$apk" | grep -E 'Signer #1 certificate DN|Signer #1 certificate SHA-256 digest'
           done
