@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Modal, Platform, ScrollView, Text, TextInput, TouchableOpacity, View} from 'react-native';
+import {Alert, Modal, Platform, ScrollView, Text, TextInput, TouchableOpacity, View} from 'react-native';
 import {WebView} from 'react-native-webview';
-import {apiGetGpsTrips, apiGetGpsTrip, apiPatchGpsPoint} from './apiClient';
+import {apiGetGpsTrips, apiGetGpsTrip, apiPatchGpsPoint, apiClearGpsTripHistory} from './apiClient';
 
 const MAPTILER_KEY = process.env.EXPO_PUBLIC_MAPTILER_KEY || '';
 
@@ -18,7 +18,7 @@ const tripMapHtml = (points, routeId = '', matchedSegments = [], assignedColor =
   return '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><style>html,body,#map{height:100%;width:100%;margin:0;background:#101722}.leaflet-container{height:100%;width:100%;background:#101722}</style></head><body><div id="map"></div><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>const points=' + data + ';const routeColor=' + JSON.stringify(routeColor) + ';const matched=' + JSON.stringify(matchedSegments || []) + ';const map=L.map("map").setView([51,16.8],7);let activeTileUrl=' + JSON.stringify(tileUrl) + ';let fallbackTiles=false;let tiles=L.tileLayer(activeTileUrl,{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(map);tiles.on("tileerror",function(){if(!fallbackTiles&&activeTileUrl.indexOf("api.maptiler.com")>=0){fallbackTiles=true;map.removeLayer(tiles);activeTileUrl="https://tile.openstreetmap.org/{z}/{x}/{y}.png";tiles=L.tileLayer(activeTileUrl,{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(map);}});const coords=points.map(p=>[+p.latitude,+p.longitude]);if(coords.length){const segments=[];let segment=[],previous=null;const meters=(a,b)=>{const rad=v=>v*Math.PI/180,dl=rad(b[1]-a[1]),dp=rad(b[0]-a[0]),h=Math.sin(dp/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dl/2)**2;return 6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(Math.max(0,1-h)));};points.forEach((p,i)=>{const coord=coords[i],time=Date.parse(p.observedAt);if(previous){const dt=time-previous.time;if(dt<=0||dt>120000||meters(previous.coord,coord)>2000||meters(previous.coord,coord)/(dt/1000)>55){if(segment.length>1)segments.push(segment);segment=[];} }if(!segment.length)segment.push(coord);else segment.push(coord);previous={coord,time};});if(segment.length>1)segments.push(segment);const drawSegments=matched.length?matched:segments;drawSegments.forEach(line=>L.polyline(line,{color:routeColor,weight:5,opacity:.95}).addTo(map));points.forEach(p=>L.circleMarker([p.latitude,p.longitude],{radius:5,color:"#fff",weight:2,fillColor:routeColor,fillOpacity:1}).bindPopup((p.speedKmh==null?"Brak prędkości":Math.round(p.speedKmh)+" km/h")+"<br>"+new Date(p.observedAt).toLocaleString("pl-PL")).on("click",function(){if(window.ReactNativeWebView){window.ReactNativeWebView.postMessage(JSON.stringify({type:"gpsPoint",point:p}));}}).addTo(map));L.circleMarker(coords[0],{radius:7,color:"#fff",fillColor:"#22c55e",fillOpacity:1}).bindPopup("START").addTo(map);L.circleMarker(coords[coords.length-1],{radius:7,color:"#fff",fillColor:"#ef4444",fillOpacity:1}).addTo(map);if(coords.length>1){map.fitBounds(coords,{padding:[18,18]});}}setTimeout(()=>{map.invalidateSize(true);},250);</script></body></html>';
 };
 
-export default function TripHistoryPanel({vehicleId,initialTripId='',personColors={P:'#4f8cff',M:'#8f6cff',L:'#35c98a'},shiftTimes={}}) {
+export default function TripHistoryPanel({vehicleId,initialTripId='',personColors={P:'#4f8cff',M:'#8f6cff',L:'#35c98a'},shiftTimes={},isAdmin=false}) {
   const [trips, setTrips] = useState([]);
   const [selected, setSelected] = useState(null);
   const [selectedPoint, setSelectedPoint] = useState(null);
@@ -61,6 +61,32 @@ export default function TripHistoryPanel({vehicleId,initialTripId='',personColor
     try { const rows = await apiGetGpsTrips(vehicleId); setTrips(rows || []); setError(''); }
     catch (e) { setError(String(e?.message || 'Nie udało się odświeżyć historii tras')); }
     finally { setRefreshing(false); }
+  };
+  const clearTripHistory = () => {
+    if (!isAdmin || !vehicleId || refreshing) return;
+    const performClear = async () => {
+      try {
+        setRefreshing(true);
+        await apiClearGpsTripHistory(vehicleId);
+        setTrips([]);
+        setSelected(null);
+        setSelectedPoint(null);
+        setEditPoint(null);
+        setError('');
+      } catch (e) {
+        setError(String(e?.message || 'Nie udało się usunąć historii tras'));
+      } finally {
+        setRefreshing(false);
+      }
+    };
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm('Usunąć całą historię tras z ostatnich 7 dni dla tego pojazdu? Tej operacji nie można cofnąć.')) performClear();
+    } else {
+      Alert.alert('Usunąć historię tras?', 'Zostaną usunięte wszystkie zapisane trasy GPS tego pojazdu. Bieżąca lokalizacja pojazdu pozostanie bez zmian.', [
+        {text:'Anuluj',style:'cancel'},
+        {text:'Usuń historię',style:'destructive',onPress:performClear}
+      ]);
+    }
   };
   const openTrip = async trip => {
     try {
@@ -108,6 +134,9 @@ export default function TripHistoryPanel({vehicleId,initialTripId='',personColor
     <TouchableOpacity style={button} onPress={refreshTrips} disabled={refreshing}>
       <Text style={buttonText}>{refreshing ? 'ODŚWIEŻANIE…' : 'ODŚWIEŻ HISTORIĘ'}</Text>
     </TouchableOpacity>
+    {isAdmin && !!vehicleId ? <TouchableOpacity style={[button,{backgroundColor:'#7f1d1d'}]} onPress={clearTripHistory} disabled={refreshing}>
+      <Text style={buttonText}>{refreshing ? 'PRZETWARZANIE…' : '🗑️ USUŃ CAŁĄ HISTORIĘ TRAS'}</Text>
+    </TouchableOpacity> : null}
     {error ? <Text style={[sub,{color:'#f0b35a'}]}>{error}</Text> : null}
     <View style={{marginTop:12,gap:8}}>
       <Text style={sub}>FILTRY HISTORII</Text>
