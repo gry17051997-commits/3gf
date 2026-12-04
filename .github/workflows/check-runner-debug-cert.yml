@@ -1,0 +1,26 @@
+name: Check GitHub runner Android debug certificate
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - architecture/standalone-hybrid-3gf-2026-11-22
+    paths:
+      - ".github/workflows/check-runner-debug-cert.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  debug-cert:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check runner debug keystore certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            mkdir -p "$HOME/.android"
+            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | openssl x509 -inform DER -noout -fingerprint -sha256
