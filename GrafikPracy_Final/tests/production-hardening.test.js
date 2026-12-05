@@ -371,3 +371,14 @@ test('central API requests have a 15-second timeout covering token, fetch, and r
   assert.match(block, /if\(data\?\.error!==undefined\)e\.code=data\.error/);
 });
 
+
+
+test('Now dashboard ignores malformed week days and shifts instead of dereferencing undefined.shifts', async () => {
+  const fs = await import('node:fs/promises');
+  const source = await fs.readFile(new URL('../NowDashboard.js', import.meta.url), 'utf8');
+  assert.match(source, /rawWeek=weeks\?\.\[key\],w=Array\.isArray\(rawWeek\)\?rawWeek:\[\]/);
+  assert.match(source, /if\(!rawDay \|\| typeof rawDay!=='object' \|\| Array\.isArray\(rawDay\)\)return/);
+  assert.match(source, /dayShifts=Array\.isArray\(d\.shifts\)\?d\.shifts:\[\]/);
+  assert.match(source, /if\(!rawShift \|\| typeof rawShift!=='object' \|\| Array\.isArray\(rawShift\) \|\| !rawShift\.person\)return/);
+  assert.doesNotMatch(source, /\(w\|\|\[\]\)\.forEach\(\(d,di\)=>\(d\.shifts\|\|\[\]\)\.forEach/);
+});
