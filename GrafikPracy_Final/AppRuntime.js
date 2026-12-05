@@ -157,8 +157,17 @@ function normalizeWeek(w, warehouse='PNT B') {
 function cloneWeek(w) {
   return normalizeWeek(w).map(d => ({
     ...d,
-    shifts:d.shifts.map(s => ({...s}))
+    shifts: (Array.isArray(d?.shifts) ? d.shifts : []).map(s => ({...s}))
   }));
+}
+
+function normalizeWeeksMap(value) {
+  const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  const result = {};
+  Object.entries(source).forEach(([key, week]) => {
+    result[key] = normalizeWeek(week);
+  });
+  return result;
 }
 
 function shiftTime(times, slot) {
@@ -405,7 +414,7 @@ export default function App() {
           setHours(data.hours || 10);
           setRotation(data.rotation || 'P');
           setWarehouse(data.warehouse || 'PNT B');
-          setWeeks(data.weeks || {});
+          setWeeks(normalizeWeeksMap(data.weeks));
           setWeekConfigs(data.weekConfigs || {});
           setAutoGenerateWeeks(!!data.autoGenerateWeeks);
           setAllow24h(!!data.allow24h);
@@ -614,8 +623,10 @@ export default function App() {
 
   const weekToShiftMap = (week, weekKey) => {
     const map = {};
-    (week || []).forEach((day, di) => {
-      (day.shifts || []).forEach((shift, si) => {
+    (Array.isArray(week) ? week : []).forEach((rawDay, di) => {
+      const day = rawDay && typeof rawDay === 'object' ? rawDay : {};
+      (Array.isArray(day.shifts) ? day.shifts : []).forEach((shift, si) => {
+        if (!shift || typeof shift !== 'object') return;
         const date = weekDateKey(weekKey, di);
         map[`shift_${date}_${si + 1}`] = {
           ...shift,
@@ -1272,10 +1283,12 @@ export default function App() {
       if (!week) continue;
 
       for (let di = 0; di < week.length; di++) {
-        const day = week[di];
+        const day = week[di] && typeof week[di] === 'object' ? week[di] : null;
+        if (!day || !Array.isArray(day.shifts)) continue;
         const shiftDate = addDays(weekStart,di);
-        for (let si = 0; si < (day.shifts || []).length; si++) {
+        for (let si = 0; si < day.shifts.length; si++) {
           const shift = day.shifts[si];
+          if (!shift || typeof shift !== 'object') continue;
           if (shift.person !== myPerson) continue;
           const weekTimes = weekConfigs[key]?.times
             || DEFAULT_TIMES[weekConfigs[key]?.hours || hours]
@@ -1458,13 +1471,13 @@ export default function App() {
     // Preserve completed days, manual assignments and explicit locked assignments.
     // These are facts, not generator suggestions. The generator may only report
     // rule conflicts against them - it must never silently overwrite them.
-    result.forEach((d,di)=>d.shifts.forEach((s,si)=>{
+    result.forEach((d,di)=>(Array.isArray(d?.shifts)?d.shifts:[]).forEach((s,si)=>{
       if (dayHasPassed(di) || s.locked || s.manual) return;
       s.person = null;
     }));
 
     const slots=[];
-    result.forEach((d,di)=>d.shifts.forEach((s,si)=>{
+    result.forEach((d,di)=>(Array.isArray(d?.shifts)?d.shifts:[]).forEach((s,si)=>{
       if (dayHasPassed(di) || s.locked) return;
       // A manually marked OFF vacancy is intentionally reopenable for the
       // generator. A manual replacement remains immutable.
@@ -1482,7 +1495,7 @@ export default function App() {
     // and the same recover debt gets added again on every regeneration.
     const baseWeek=generateWeek(currentWeekConfig.rotation || rotation,currentWeekWarehouse);
     const baseTargetCounts={P:0,M:0,L:0};
-    baseWeek.forEach(d=>d.shifts.forEach(s=>{if(s.person) baseTargetCounts[s.person]++;}));
+    baseWeek.forEach(d=>(Array.isArray(d?.shifts)?d.shifts:[]).forEach(s=>{if(s?.person) baseTargetCounts[s.person]++;}));
 
     const targets={P:null,M:null,L:null};
     conditions.filter(c=>c.type==='count').forEach(c=>{if(c.person) targets[c.person]=Number(c.value)||0;});
@@ -1549,7 +1562,7 @@ export default function App() {
 
     // Rebuild counts after MUST assignments.
     PERSON_KEYS.forEach(p=>{counts[p]=0;});
-    result.forEach(d=>d.shifts.forEach(s=>{if(s.person) counts[s.person]++;}));
+    result.forEach(d=>(Array.isArray(d?.shifts)?d.shifts:[]).forEach(s=>{if(s?.person) counts[s.person]++;}));
 
     // Determine the physical capacity for each person before filling.
     // One employee can receive at most one automatically generated shift per day
