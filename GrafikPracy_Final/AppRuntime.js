@@ -125,10 +125,39 @@ function ChatComposer({busy,onSend}) {
   </View>;
 }
 
+function normalizeWeek(w, warehouse='PNT B') {
+  const source = Array.isArray(w) ? w : [];
+  return DAYS.map((_, dayIndex) => {
+    const day = source[dayIndex] && typeof source[dayIndex] === 'object'
+      ? source[dayIndex]
+      : {};
+    const sourceShifts = Array.isArray(day.shifts) ? day.shifts : [];
+    const fallback = emptyWeek(warehouse)[dayIndex];
+    return {
+      ...fallback,
+      ...day,
+      dayIndex,
+      warehouse: day.warehouse || warehouse,
+      shifts: [0,1].map(shiftIndex => {
+        const shift = sourceShifts[shiftIndex] && typeof sourceShifts[shiftIndex] === 'object'
+          ? sourceShifts[shiftIndex]
+          : fallback.shifts[shiftIndex];
+        return {
+          ...fallback.shifts[shiftIndex],
+          ...shift,
+          id: shift.id || fallback.shifts[shiftIndex].id,
+          shift: shift.shift || shiftIndex + 1,
+          warehouse: shift.warehouse || day.warehouse || warehouse
+        };
+      })
+    };
+  });
+}
+
 function cloneWeek(w) {
-  return (w || []).map(d => ({
+  return normalizeWeek(w).map(d => ({
     ...d,
-    shifts:(d.shifts || []).map(s => ({...s}))
+    shifts:d.shifts.map(s => ({...s}))
   }));
 }
 
@@ -361,7 +390,7 @@ export default function App() {
   const currentWeekHours = currentWeekConfig.hours || hours;
   const currentWeekTimes = currentWeekConfig.times || DEFAULT_TIMES[currentWeekHours] || times;
   const currentWeekWarehouse = currentWeekConfig.warehouse || warehouse;
-  const currentWeek = weeks[wkKey] || emptyWeek(currentWeekWarehouse);
+  const currentWeek = useMemo(() => normalizeWeek(weeks[wkKey] || emptyWeek(currentWeekWarehouse), currentWeekWarehouse), [weeks,wkKey,currentWeekWarehouse]);
   const personColor = k => personColors[k] || PEOPLE[k]?.color || '#64748b';
   const isTodayDay = di => iso(addDays(weekStart,di)) === iso(new Date());
   const occupiedShifts = currentWeek.reduce((sum,d)=>sum + (d.shifts || []).filter(s=>s.person).length,0);
