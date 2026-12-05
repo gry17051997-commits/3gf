@@ -160,5 +160,5 @@ export function onSnapshot(target,options,callback,errorCallback){
 export async function runTransaction(_db,fn){const pending=[];const tx={get:getDoc,update:(r,d)=>{const p=updateDoc(r,d);pending.push(p);return p;},set:(r,d)=>{const p=setDoc(r,d);pending.push(p);return p;}};const result=await fn(tx);await Promise.all(pending);return result;}
 
 export async function apiGetGpsTrips(vehicleId){return (await api('/gps/'+encodeURIComponent(vehicleId)+'/trips')).trips;}
-export async function apiGetGpsTrip(vehicleId,tripId){return (await api('/gps/'+encodeURIComponent(vehicleId)+'/trips/'+encodeURIComponent(tripId))).trip;}
+export async function apiGetGpsTrip(vehicleId,tripId,{matched=true}={}){const suffix=matched?'?matched=1':'';return api('/gps/'+encodeURIComponent(vehicleId)+'/trips/'+encodeURIComponent(tripId)+suffix).then(data=>matched?data:{trip:data.trip,matchedSegments:[],matched:false});}
 export async function apiClearGpsTripHistory(vehicleId){return api('/gps/'+encodeURIComponent(vehicleId)+'/trips',{method:'DELETE'});}
