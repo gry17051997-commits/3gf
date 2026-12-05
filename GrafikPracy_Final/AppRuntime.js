@@ -1279,7 +1279,7 @@ export default function App() {
     for (let weekOffset = 0; weekOffset < 2; weekOffset++) {
       const weekStart = addDays(startDay,weekOffset * 7);
       const key = iso(weekStart);
-      const week = weeks[key] || null;
+      const week = Array.isArray(weeks[key]) ? normalizeWeek(weeks[key], warehouse) : null;
       if (!week) continue;
 
       for (let di = 0; di < week.length; di++) {
@@ -1488,7 +1488,7 @@ export default function App() {
     }));
 
     const counts={P:0,M:0,L:0};
-    result.forEach((d,di)=>d.shifts.forEach((s,si)=>{ if(s.person) counts[s.person]++; }));
+    result.forEach((d,di)=>(Array.isArray(d?.shifts)?d.shifts:[]).forEach((s,si)=>{ if(s?.person) counts[s.person]++; }));
 
     // Targets must describe the intended clean week, not the current mutable state.
     // Otherwise a locked/historical recovery shift becomes part of the next target
@@ -1546,7 +1546,7 @@ export default function App() {
     // Validate immutable/manual facts against all hard OFF/FORBID rules.
     // This is intentionally done after MUST processing so partially filled weeks
     // cannot hide a contradiction behind a skipped slot.
-    result.forEach((d,di)=>d.shifts.forEach((s,si)=>{
+    result.forEach((d,di)=>(Array.isArray(d?.shifts)?d.shifts:[]).forEach((s,si)=>{
       if(!s.person) return;
       const globalOff = conditions.some(c=>c.type==='off' && !c.person && conditionApplies(c,'',di,si));
       if(globalOff){
@@ -1631,7 +1631,7 @@ export default function App() {
     const unmet=[];
     Object.entries(effectiveTargets).forEach(([p,target])=>{if(target!==null && counts[p]!==target) unmet.push(`${PEOPLE[p].name}: ${counts[p]}/${target} zmian`);});
     const forbiddenBroken=[];
-    result.forEach((d,di)=>d.shifts.forEach((s,si)=>{
+    result.forEach((d,di)=>(Array.isArray(d?.shifts)?d.shifts:[]).forEach((s,si)=>{
       if(s.person && conditions.some(c=>c.type==='forbid' && conditionApplies(c,s.person,di,si))) forbiddenBroken.push(`${PEOPLE[s.person].name}: ${DAYS[di]} ${si+1}`);
     }));
     if(mustErrors.length || unmet.length || forbiddenBroken.length){
@@ -1645,7 +1645,7 @@ export default function App() {
       );
     }
     // Apply requested replacement for days off.
-    result.forEach((d,di)=>d.shifts.forEach((s,si)=>{
+    result.forEach((d,di)=>(Array.isArray(d?.shifts)?d.shifts:[]).forEach((s,si)=>{
       if(s.person===null) s.manual=false;
     }));
     return result;
@@ -1984,7 +1984,7 @@ export default function App() {
       M:{shifts:0,hours:0,money:0},
       L:{shifts:0,hours:0,money:0}
     };
-    currentWeek.forEach(d => d.shifts.forEach(s => {
+    currentWeek.forEach(d => (Array.isArray(d?.shifts)?d.shifts:[]).forEach(s => {
       if (!s.person) return;
       result.all.shifts++;
       result.all.hours += currentWeekHours;
@@ -2108,7 +2108,7 @@ export default function App() {
       setHours(data.hours);
       setRotation(data.rotation || 'P');
       setWarehouse(data.warehouse || 'PNT B');
-      setWeeks(data.weeks || {});
+      setWeeks(normalizeWeeksMap(data.weeks));
       setWeekConfigs(data.weekConfigs || {});
       setAutoGenerateWeeks(!!data.autoGenerateWeeks);
       setAllow24h(data.allow24h === true);
