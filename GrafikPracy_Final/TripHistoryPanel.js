@@ -30,6 +30,7 @@ const tripMapHtml = (points, routeId = '', matchedSegments = [], assignedColor =
 
 export default function TripHistoryPanel({vehicleId,isAdmin=false}) {
   const [trips, setTrips] = useState([]);
+  const [historyRange,setHistoryRange] = useState('recent');
   const [selected, setSelected] = useState(null);
   const [selectedPoint, setSelectedPoint] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -45,7 +46,7 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false}) {
       inFlight = true;
       if (manual && active) setRefreshing(true);
       try {
-        const rows = await apiGetGpsTrips(vehicleId);
+        const rows = await apiGetGpsTrips(vehicleId,{range:historyRange});
         if (active) { setTrips(rows || []); setError(''); }
       } catch (e) {
         if (active) setError(String(e?.message || 'Nie udało się pobrać historii tras'));
@@ -58,7 +59,7 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false}) {
     loadTrips();
     const timer = setInterval(() => loadTrips(), 30000);
     return () => { active = false; clearInterval(timer); };
-  }, [vehicleId]);
+  }, [vehicleId,historyRange]);
   const refreshTrips = async () => {
     if (refreshing || !vehicleId) return;
     setRefreshing(true);
@@ -94,7 +95,7 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false}) {
     try {
       setLoading(true); setError(''); setMatchedSegments([]);
       setMatchingStatus('Dopasowywanie śladu do dróg…');
-      const result = await apiGetGpsTrip(vehicleId, trip.id, {matched:true});
+      const result = await apiGetGpsTrip(vehicleId, trip.id, {matched:true,range:historyRange});
       const detail = result?.trip || result;
       setSelected(detail);
       const segments = Array.isArray(result?.matchedSegments) ? result.matchedSegments : [];
