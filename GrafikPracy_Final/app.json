@@ -2,7 +2,7 @@
   "expo": {
     "name": "3gf",
     "slug": "grafikpracyapp",
-    "version": "1.1.9",
+    "version": "1.2.0",
     "orientation": "portrait",
     "newArchEnabled": false,
     "userInterfaceStyle": "dark",
@@ -11,8 +11,8 @@
       "output": "single"
     },
     "android": {
-      "package": "pl.grafikpracy.app",
-      "versionCode": 13,
+      "package": "pl.grafikpracy.threegf",
+      "versionCode": 14,
       "adaptiveIcon": {
         "foregroundImage": "./icon-512.png",
         "backgroundColor": "#11151c"
