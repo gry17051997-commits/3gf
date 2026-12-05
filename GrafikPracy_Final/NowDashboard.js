@@ -83,15 +83,19 @@ export default function NowDashboard({weeks,rotation,warehouse,times,personColor
  const info=useMemo(()=>{
    const now=new Date(),base=monday(now),all=[];
    for(let wo=0;wo<3;wo++){
-     const ws=addDays(base,wo*7),key=iso(ws),w=weeks?.[key]||[],cfg=weekConfigs?.[key]||{};
-     (w||[]).forEach((d,di)=>(d.shifts||[]).forEach((s,si)=>{
-       if(!s.person)return;
-       const day=addDays(ws,di);
-       const wt=cfg.times||times||{}; const start=dateTime(day,si===0?wt.s1:wt.s2);
-       const end=dateTime(day,si===0?wt.e1:wt.e2);
-       if(end<=start)end.setDate(end.getDate()+1);
-       all.push({person:s.person,warehouse:s.warehouse||d.warehouse||warehouse,start,end,day,dayIndex:di,shift:si+1});
-     }));
+     const ws=addDays(base,wo*7),key=iso(ws),rawWeek=weeks?.[key],w=Array.isArray(rawWeek)?rawWeek:[],cfg=weekConfigs?.[key]||{};
+     w.forEach((rawDay,di)=>{
+       if(!rawDay || typeof rawDay!=='object' || Array.isArray(rawDay))return;
+       const d=rawDay,dayShifts=Array.isArray(d.shifts)?d.shifts:[];
+       dayShifts.forEach((rawShift,si)=>{
+         if(!rawShift || typeof rawShift!=='object' || Array.isArray(rawShift) || !rawShift.person)return;
+         const s=rawShift,day=addDays(ws,di);
+         const wt=cfg.times||times||{}; const start=dateTime(day,si===0?wt.s1:wt.s2);
+         const end=dateTime(day,si===0?wt.e1:wt.e2);
+         if(end<=start)end.setDate(end.getDate()+1);
+         all.push({person:s.person,warehouse:s.warehouse||d.warehouse||warehouse,start,end,day,dayIndex:di,shift:si+1});
+       });
+     });
    }
    const active=all.filter(x=>now>=x.start&&now<x.end).sort((a,b)=>a.end-b.end)[0]||null;
    const upcoming=all.filter(x=>x.start>now).sort((a,b)=>a.start-b.start);
