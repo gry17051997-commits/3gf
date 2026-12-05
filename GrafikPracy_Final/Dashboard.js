@@ -17,7 +17,24 @@ export default function Dashboard({weeks,rotation,warehouse,times,now=new Date()
  useSecondTicker(1000);
  const info=useMemo(()=>{
   const base=monday(now),all=[];
-  [0,1].forEach(wo=>{const ws=addDays(base,wo*7),w=weeks?.[iso(ws)]||fallbackWeek(rotation,warehouse);(w||[]).forEach((d,di)=>(d.shifts||[]).forEach((s,si)=>{if(!s.person)return;const start=dateTime(addDays(ws,di),si===0?times?.s1:times?.s2),end=dateTime(addDays(ws,di),si===0?times?.e1:times?.e2);if(end<=start)end.setDate(end.getDate()+1);all.push({person:s.person,warehouse:s.warehouse||d.warehouse||warehouse,start,end,day:di,date:addDays(ws,di),shift:si+1});}));});
+  [0,1].forEach(wo=>{
+   const ws=addDays(base,wo*7);
+   const rawWeek=weeks?.[iso(ws)];
+   const week=Array.isArray(rawWeek)?rawWeek:fallbackWeek(rotation,warehouse);
+   week.forEach((rawDay,di)=>{
+    if(!rawDay || typeof rawDay!=='object') return;
+    const day=rawDay;
+    const shifts=Array.isArray(day.shifts)?day.shifts:[];
+    shifts.forEach((rawShift,si)=>{
+     if(!rawShift || typeof rawShift!=='object' || !rawShift.person) return;
+     const shift=rawShift;
+     const start=dateTime(addDays(ws,di),si===0?times?.s1:times?.s2);
+     const end=dateTime(addDays(ws,di),si===0?times?.e1:times?.e2);
+     if(end<=start) end.setDate(end.getDate()+1);
+     all.push({person:shift.person,warehouse:shift.warehouse||day.warehouse||warehouse,start,end,day:di,date:addDays(ws,di),shift:si+1});
+    });
+   });
+  });
   return {active:all.filter(x=>now>=x.start&&now<x.end).sort((a,b)=>a.end-b.end)[0]||null,next:all.filter(x=>x.start>now).sort((a,b)=>a.start-b.start)[0]||null};
  },[weeks,rotation,warehouse,times,now]);
  const active=info.active,next=info.next;
