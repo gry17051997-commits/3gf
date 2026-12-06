@@ -109,7 +109,7 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false}) {
     } catch (e) { setError(String(e?.message || 'Nie udało się otworzyć trasy')); }
     finally { setLoading(false); }
   };
-  const historyStats = trips.reduce((a,t)=>({km:a.km+(Number(t.distanceKm)||0),seconds:a.seconds+(Number(t.durationSeconds)||0),count:a.count+1}),{km:0,seconds:0,count:0});
+  const historyStats = trips.reduce((a,t)=>({km:a.km+(Number(t.distanceKm)||0),seconds:a.seconds+(Number(t.drivingSeconds ?? t.durationSeconds)||0),count:a.count+1}),{km:0,seconds:0,count:0});
   const groupedByDay = trips.reduce((groups,trip)=>{const key=dayKey(trip.startedAt);(groups[key]||(groups[key]=[])).push(trip);return groups;},{});
   const groupedByMonth = trips.reduce((groups,trip)=>{const key=monthKey(trip.startedAt);(groups[key]||(groups[key]=[])).push(trip);return groups;},{});
   const recentChart = Array.from({length:30},(_,index)=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(29-index));const key=dayKey(d);const km=(groupedByDay[key]||[]).reduce((sum,t)=>sum+(Number(t.distanceKm)||0),0);return {key,label:index%5===0||index===29?String(d.getDate()):'',km};});
@@ -138,7 +138,7 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false}) {
     <View style={{flexDirection:'row',flexWrap:'wrap',gap:8,marginTop:14,marginBottom:12}}>
       <View style={{flexGrow:1,minWidth:'28%',backgroundColor:'#202a38',borderRadius:12,padding:12}}><Text style={{color:'#fff',fontSize:22,fontWeight:'900'}}>{historyStats.km.toFixed(1)}</Text><Text style={{color:'#aeb8c8',fontSize:12}}>Kilometry</Text></View>
       <View style={{flexGrow:1,minWidth:'28%',backgroundColor:'#202a38',borderRadius:12,padding:12}}><Text style={{color:'#fff',fontSize:22,fontWeight:'900'}}>{historyStats.count}</Text><Text style={{color:'#aeb8c8',fontSize:12}}>Trasy</Text></View>
-      <View style={{flexGrow:1,minWidth:'28%',backgroundColor:'#202a38',borderRadius:12,padding:12}}><Text style={{color:'#fff',fontSize:18,fontWeight:'900'}}>{fmtDuration(historyStats.seconds)}</Text><Text style={{color:'#aeb8c8',fontSize:12}}>Czas przejazdów</Text></View>
+      <View style={{flexGrow:1,minWidth:'28%',backgroundColor:'#202a38',borderRadius:12,padding:12}}><Text style={{color:'#fff',fontSize:18,fontWeight:'900'}}>{fmtDuration(historyStats.seconds)}</Text><Text style={{color:'#aeb8c8',fontSize:12}}>Czas jazdy</Text></View>
     </View>
     <Text style={[title,{marginTop:12}]}>KILOMETRY {historyRange==='older'?'MIESIĘCZNIE':'W OSTATNICH 14 DNIACH'}</Text>
     <View style={{height:132,flexDirection:'row',alignItems:'flex-end',justifyContent:'space-between',paddingHorizontal:2,paddingTop:8}}>
