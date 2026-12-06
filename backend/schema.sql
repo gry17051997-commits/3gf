@@ -69,6 +69,16 @@ CREATE TABLE IF NOT EXISTS gps_history (
 
 CREATE INDEX IF NOT EXISTS gps_history_vehicle_time_idx ON gps_history(vehicle_id, observed_at DESC);
 
+-- Optional driver/shift metadata shared with GrafikPracyApp. Existing 3gf
+-- GPS records remain valid and these columns are nullable for old/device-only data.
+ALTER TABLE gps_history ADD COLUMN IF NOT EXISTS driver_key TEXT;
+ALTER TABLE gps_history ADD COLUMN IF NOT EXISTS driver_name TEXT;
+ALTER TABLE gps_history ADD COLUMN IF NOT EXISTS driver_color TEXT;
+ALTER TABLE gps_history ADD COLUMN IF NOT EXISTS shift_date DATE;
+ALTER TABLE gps_history ADD COLUMN IF NOT EXISTS shift_number SMALLINT;
+ALTER TABLE gps_history ADD COLUMN IF NOT EXISTS shift_started_at TIMESTAMPTZ;
+ALTER TABLE gps_history ADD COLUMN IF NOT EXISTS shift_ended_at TIMESTAMPTZ;
+
 CREATE TABLE IF NOT EXISTS schedules (
   week_id TEXT PRIMARY KEY,
   payload JSONB NOT NULL,
