@@ -128,8 +128,9 @@ function ChatComposer({busy,onSend}) {
 function normalizeWeek(w, warehouse='PNT B') {
   const source = Array.isArray(w) ? w : [];
   return DAYS.map((_, dayIndex) => {
-    const day = source[dayIndex] && typeof source[dayIndex] === 'object'
-      ? source[dayIndex]
+    const rawDay = source[dayIndex];
+    const day = rawDay && typeof rawDay === 'object' && !Array.isArray(rawDay)
+      ? rawDay
       : {};
     const sourceShifts = Array.isArray(day.shifts) ? day.shifts : [];
     const fallback = emptyWeek(warehouse)[dayIndex];
@@ -139,8 +140,9 @@ function normalizeWeek(w, warehouse='PNT B') {
       dayIndex,
       warehouse: day.warehouse || warehouse,
       shifts: [0,1].map(shiftIndex => {
-        const shift = sourceShifts[shiftIndex] && typeof sourceShifts[shiftIndex] === 'object'
-          ? sourceShifts[shiftIndex]
+        const rawShift = sourceShifts[shiftIndex];
+        const shift = rawShift && typeof rawShift === 'object' && !Array.isArray(rawShift)
+          ? rawShift
           : fallback.shifts[shiftIndex];
         return {
           ...fallback.shifts[shiftIndex],
@@ -203,7 +205,11 @@ export default function App() {
   const [weekSetupHours,setWeekSetupHours] = useState(10);
   const [weekSetupRotation,setWeekSetupRotation] = useState('P');
   const [weekSetupWarehouse,setWeekSetupWarehouse] = useState('PNT B');
-  const [weeks,setWeeks] = useState({});
+  const [weeks,setWeeksState] = useState({});
+  // Every schedule state write passes through the same structural normalizer.
+  const setWeeks = updater => setWeeksState(prev => normalizeWeeksMap(
+    typeof updater === 'function' ? updater(prev) : updater
+  ));
   const [times,setTimes] = useState(DEFAULT_TIMES[10]);
   const [edit,setEdit] = useState(null);
   const [help,setHelp] = useState(false);
