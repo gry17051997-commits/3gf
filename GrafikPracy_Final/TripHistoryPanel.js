@@ -111,7 +111,7 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false}) {
   const historyStats = trips.reduce((a,t)=>({km:a.km+(Number(t.distanceKm)||0),seconds:a.seconds+(Number(t.durationSeconds)||0),count:a.count+1}),{km:0,seconds:0,count:0});
   const groupedByDay = trips.reduce((groups,trip)=>{const key=dayKey(trip.startedAt);(groups[key]||(groups[key]=[])).push(trip);return groups;},{});
   const groupedByMonth = trips.reduce((groups,trip)=>{const key=monthKey(trip.startedAt);(groups[key]||(groups[key]=[])).push(trip);return groups;},{});
-  const recentChart = Array.from({length:14},(_,index)=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(13-index));const key=dayKey(d);const km=(groupedByDay[key]||[]).reduce((sum,t)=>sum+(Number(t.distanceKm)||0),0);return {key,label:String(d.getDate()),km};});
+  const recentChart = Array.from({length:30},(_,index)=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(29-index));const key=dayKey(d);const km=(groupedByDay[key]||[]).reduce((sum,t)=>sum+(Number(t.distanceKm)||0),0);return {key,label:index%5===0||index===29?String(d.getDate()):'',km};});
   const monthChart = Object.entries(groupedByMonth).sort((a,b)=>b[0].localeCompare(a[0])).slice(0,12).reverse().map(([key,items])=>({key,label:key.slice(5),km:items.reduce((sum,t)=>sum+(Number(t.distanceKm)||0),0)}));
   const chartRows = historyRange==='older'?monthChart:recentChart;
   const chartMax = Math.max(1,...chartRows.map(item=>item.km));
