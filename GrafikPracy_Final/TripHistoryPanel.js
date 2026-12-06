@@ -5,6 +5,9 @@ import {apiGetGpsTrips, apiGetGpsTrip, apiClearGpsTripHistory} from './apiClient
 
 const MAPTILER_KEY = process.env.EXPO_PUBLIC_MAPTILER_KEY || '';
 
+const monthKey = value => { const d = new Date(value); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0'); };
+const dayKey = value => { const d = new Date(value); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+const monthLabel = key => { const [y,m] = key.split('-').map(Number); return new Date(y,m-1,1).toLocaleDateString('pl-PL',{month:'long',year:'numeric'}); };
 const paletteTripColor = id => ['#2d7cff','#f97316','#a855f7','#14b8a6','#eab308','#ec4899','#22c55e','#ef4444'][[...String(id)].reduce((sum,ch)=>sum+ch.charCodeAt(0),0)%8];
 const fmtDuration = seconds => {
   const s = Math.max(0, Number(seconds) || 0);
@@ -38,6 +41,7 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false}) {
   const [error, setError] = useState('');
   const [matchedSegments, setMatchedSegments] = useState([]);
   const [matchingStatus, setMatchingStatus] = useState('');
+  const [expandedMonths, setExpandedMonths] = useState({});
   useEffect(() => {
     let active = true;
     let inFlight = false;
@@ -63,7 +67,7 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false}) {
   const refreshTrips = async () => {
     if (refreshing || !vehicleId) return;
     setRefreshing(true);
-    try { const rows = await apiGetGpsTrips(vehicleId); setTrips(rows || []); setError(''); }
+    try { const rows = await apiGetGpsTrips(vehicleId,{range:historyRange}); setTrips(rows || []); setError(''); }
     catch (e) { setError(String(e?.message || 'Nie udało się odświeżyć historii tras')); }
     finally { setRefreshing(false); }
   };
@@ -105,6 +109,12 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false}) {
     finally { setLoading(false); }
   };
   const historyStats = trips.reduce((a,t)=>({km:a.km+(Number(t.distanceKm)||0),seconds:a.seconds+(Number(t.durationSeconds)||0),count:a.count+1}),{km:0,seconds:0,count:0});
+  const groupedByDay = trips.reduce((groups,trip)=>{const key=dayKey(trip.startedAt);(groups[key]||(groups[key]=[])).push(trip);return groups;},{});
+  const groupedByMonth = trips.reduce((groups,trip)=>{const key=monthKey(trip.startedAt);(groups[key]||(groups[key]=[])).push(trip);return groups;},{});
+  const recentChart = Array.from({length:14},(_,index)=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(13-index));const key=dayKey(d);const km=(groupedByDay[key]||[]).reduce((sum,t)=>sum+(Number(t.distanceKm)||0),0);return {key,label:String(d.getDate()),km};});
+  const monthChart = Object.entries(groupedByMonth).sort((a,b)=>b[0].localeCompare(a[0])).slice(0,12).reverse().map(([key,items])=>({key,label:key.slice(5),km:items.reduce((sum,t)=>sum+(Number(t.distanceKm)||0),0)}));
+  const chartRows = historyRange==='older'?monthChart:recentChart;
+  const chartMax = Math.max(1,...chartRows.map(item=>item.km));
   const card = {backgroundColor:'#141922',borderRadius:18,padding:14,marginBottom:10,borderWidth:1,borderColor:'#303a4a'};
   const title = {color:'#fff',fontSize:16,fontWeight:'900',marginBottom:7};
   const sub = {color:'#aeb8c8',fontSize:12,marginTop:4};
@@ -129,11 +139,35 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false}) {
       <View style={{flexGrow:1,minWidth:'28%',backgroundColor:'#202a38',borderRadius:12,padding:12}}><Text style={{color:'#fff',fontSize:22,fontWeight:'900'}}>{historyStats.count}</Text><Text style={{color:'#aeb8c8',fontSize:12}}>Trasy</Text></View>
       <View style={{flexGrow:1,minWidth:'28%',backgroundColor:'#202a38',borderRadius:12,padding:12}}><Text style={{color:'#fff',fontSize:18,fontWeight:'900'}}>{fmtDuration(historyStats.seconds)}</Text><Text style={{color:'#aeb8c8',fontSize:12}}>Czas przejazdów</Text></View>
     </View>
-    {trips.length ? trips.map(trip => <TouchableOpacity key={trip.id} style={[row,{borderLeftWidth:4,borderLeftColor:paletteTripColor(trip.id),paddingLeft:10}]} disabled={loading} onPress={() => openTrip(trip)}>
-      <Text style={{color:'#fff',fontWeight:'800'}}>{new Date(trip.startedAt).toLocaleDateString('pl-PL')} · {new Date(trip.startedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})} do {new Date(trip.endedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})}</Text>
-      <Text style={{color:'#fff',fontSize:17,fontWeight:'900',marginTop:5}}>{Number(trip.distanceKm).toFixed(2)} km · {fmtDuration(trip.durationSeconds)}</Text>
-      <Text style={sub}>Śr. {trip.averageSpeedKmh} km/h · maks. {trip.maxSpeedKmh} km/h ›</Text>
-    </TouchableOpacity>) : <Text style={sub}>Brak zapisanych przejazdów w tym zakresie.</Text>}
+    <Text style={[title,{marginTop:12}]}>KILOMETRY {historyRange==='older'?'MIESIĘCZNIE':'W OSTATNICH 14 DNIACH'}</Text>
+    <View style={{height:132,flexDirection:'row',alignItems:'flex-end',justifyContent:'space-between',paddingHorizontal:2,paddingTop:8}}>
+      {chartRows.map(item=><View key={item.key} style={{flex:1,alignItems:'center',justifyContent:'flex-end',height:'100%'}}>
+        <View style={{width:historyRange==='older'?12:7,height:Math.max(3,Math.round((item.km/chartMax)*94)),backgroundColor:'#a52b25',borderRadius:5}} />
+        <Text style={{color:'#aeb8c8',fontSize:9,marginTop:5}}>{item.label}</Text>
+      </View>)}
+    </View>
+    {historyRange==='older' ? Object.entries(groupedByMonth).sort((a,b)=>b[0].localeCompare(a[0])).map(([key,items])=>{
+      const km=items.reduce((sum,t)=>sum+(Number(t.distanceKm)||0),0);
+      const expanded=!!expandedMonths[key];
+      return <View key={key} style={{borderTopWidth:1,borderTopColor:'#303a4a'}}>
+        <TouchableOpacity onPress={()=>setExpandedMonths(old=>({...old,[key]:!old[key]}))} style={{paddingVertical:14,flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}>
+          <View style={{flex:1}}><Text style={{color:'#fff',fontSize:16,fontWeight:'800',textTransform:'capitalize'}}>{monthLabel(key)}</Text><Text style={sub}>{km.toFixed(1)} km · {items.length} tras</Text></View>
+          <Text style={{color:'#aeb8c8',fontSize:20}}>{expanded?'⌃':'⌄'}</Text>
+        </TouchableOpacity>
+        {expanded ? items.map(trip=><TouchableOpacity key={trip.id} style={[row,{paddingLeft:12}]} disabled={loading} onPress={()=>openTrip(trip)}>
+          <Text style={{color:'#aeb8c8',fontSize:12}}>{new Date(trip.startedAt).toLocaleDateString('pl-PL',{day:'numeric',month:'long',year:'numeric'})}</Text>
+          <Text style={{color:'#fff',fontSize:16,fontWeight:'900',marginTop:4}}>{Number(trip.distanceKm).toFixed(1)} km · {fmtDuration(trip.durationSeconds)}</Text>
+          <Text style={sub}>{new Date(trip.startedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})} do {new Date(trip.endedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})} · śr. {trip.averageSpeedKmh} km/h ›</Text>
+        </TouchableOpacity>):null}
+      </View>;
+    }) : Object.entries(groupedByDay).sort((a,b)=>b[0].localeCompare(a[0])).map(([key,items])=><View key={key}>
+      <Text style={{color:'#aeb8c8',fontSize:14,fontWeight:'800',paddingTop:13,paddingBottom:4}}>{new Date(key+'T12:00:00').toLocaleDateString('pl-PL',{day:'numeric',month:'long',year:'numeric'})}</Text>
+      {items.map(trip=><TouchableOpacity key={trip.id} style={row} disabled={loading} onPress={()=>openTrip(trip)}>
+        <Text style={{color:'#fff',fontSize:16,fontWeight:'900'}}>{Number(trip.distanceKm).toFixed(1)} km · {fmtDuration(trip.durationSeconds)}</Text>
+        <Text style={sub}>{new Date(trip.startedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})} do {new Date(trip.endedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})} · śr. {trip.averageSpeedKmh} km/h ›</Text>
+      </TouchableOpacity>)}
+    </View>)}
+    {!trips.length ? <Text style={sub}>Brak zapisanych przejazdów w tym zakresie.</Text> : null}
     <Modal visible={!!selected} transparent animationType="slide" onRequestClose={() => setSelected(null)}>
       <View style={{flex:1,backgroundColor:'rgba(0,0,0,0.78)',justifyContent:'center',padding:12}}>
         <View style={{backgroundColor:'#141922',borderRadius:18,padding:14,maxHeight:'94%',borderWidth:1,borderColor:'#303a4a'}}>
@@ -146,8 +180,8 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false}) {
               <Text style={sub}>Czas jazdy: {fmtDuration(selected.drivingSeconds)} · postoje: {selected.stops?.length || 0}</Text>
               <Text style={sub}>Średnia podczas jazdy: {selected.averageSpeedKmh} km/h</Text>
               <Text style={sub}>Średnia z postojami: {selected.averageIncludingStopsKmh} km/h · maksymalna: {selected.maxSpeedKmh} km/h</Text>
-              <View style={{height:260,marginTop:12,borderRadius:12,overflow:'hidden',backgroundColor:'#101722'}}>
-                {Platform.OS === 'web' ? <iframe title="Mapa wybranego przejazdu" srcDoc={tripMapHtml(selected.points, selected.id, matchedSegments)} style={{width:'100%',height:'100%',border:0}} /> : <WebView key={selected.id} originWhitelist={['*']} source={{html:tripMapHtml(selected.points, selected.id, matchedSegments)}} javaScriptEnabled domStorageEnabled androidLayerType="software" onMessage={event => { try { const message = JSON.parse(event.nativeEvent.data); if (message?.type === "gpsPoint" && message.point) setSelectedPoint(message.point); } catch {} }} style={{flex:1}} />}
+              <View style={{height:340,width:'100%',marginTop:12,borderRadius:12,overflow:'hidden',backgroundColor:'#101722'}}>
+                {Platform.OS === 'web' ? <iframe title="Mapa wybranego przejazdu" srcDoc={tripMapHtml(selected.points, selected.id, matchedSegments)} style={{width:'100%',height:'100%',border:0}} /> : <WebView key={selected.id} originWhitelist={['*']} source={{html:tripMapHtml(selected.points, selected.id, matchedSegments)}} javaScriptEnabled domStorageEnabled androidLayerType="software" onMessage={event => { try { const message = JSON.parse(event.nativeEvent.data); if (message?.type === "gpsPoint" && message.point) setSelectedPoint(message.point); } catch {} }} style={{flex:1,width:'100%'}} onLoadEnd={event=>{event.target.injectJavaScript('try{window.dispatchEvent(new Event("resize"));if(window.map&&window.map.invalidateSize)window.map.invalidateSize(true)}catch(e){};true;');}} />}
               </View>
 
             </> : null}
