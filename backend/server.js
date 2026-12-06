@@ -1,4 +1,5 @@
 import express from 'express';
+import {matchGpsPoints} from './mapMatching.js';
 import cors from 'cors';
 import crypto from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -267,7 +268,9 @@ app.get('/api/gps/vehicles',auth,async(_req,res)=>{
   res.json({vehicles:r.rows});
 });
 app.get('/api/gps/:vehicleId/trips',auth,async(req,res)=>{
-  const r=await q("SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at FROM gps_history WHERE vehicle_id=$1 AND observed_at>=NOW()-INTERVAL '7 days' ORDER BY observed_at DESC LIMIT 60000",[req.params.vehicleId]);
+  const older=req.query.range==='older';
+  const timeClause=older?"observed_at < NOW()-INTERVAL '30 days'":"observed_at >= NOW()-INTERVAL '30 days'";
+  const r=await q(`SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at,driver_key,driver_name,driver_color,shift_date,shift_number,shift_started_at,shift_ended_at FROM gps_history WHERE vehicle_id=$1 AND ${timeClause} ORDER BY observed_at DESC LIMIT 60000`,[req.params.vehicleId]);
   const {buildTrips}=await import('./tripHistory.js');
   res.json({trips:buildTrips(r.rows,{vehicleId:req.params.vehicleId,includePoints:false})});
 });
@@ -276,10 +279,16 @@ app.delete('/api/gps/:vehicleId/trips',auth,admin,async(req,res)=>{
   res.json({ok:true,deletedCount:result.rowCount||0,vehicleId:req.params.vehicleId});
 });
 app.get('/api/gps/:vehicleId/trips/:tripId',auth,async(req,res)=>{
-  const r=await q("SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at FROM gps_history WHERE vehicle_id=$1 AND observed_at>=NOW()-INTERVAL '7 days' ORDER BY observed_at DESC LIMIT 60000",[req.params.vehicleId]);
+  const older=req.query.range==='older';
+  const timeClause=older?"observed_at < NOW()-INTERVAL '30 days'":"observed_at >= NOW()-INTERVAL '30 days'";
+  const r=await q(`SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at,driver_key,driver_name,driver_color,shift_date,shift_number,shift_started_at,shift_ended_at FROM gps_history WHERE vehicle_id=$1 AND ${timeClause} ORDER BY observed_at DESC LIMIT 60000`,[req.params.vehicleId]);
   const {buildTrips}=await import('./tripHistory.js');
   const trip=buildTrips(r.rows,{vehicleId:req.params.vehicleId,includePoints:true}).find(x=>x.id===req.params.tripId);
   if(!trip)return res.status(404).json({error:'TRIP_NOT_FOUND'});
+  if(req.query.matched==='1'){
+    const matching=await matchGpsPoints(trip.points.map(point=>({...point,observed_at:point.observedAt})),{vehicleId:req.params.vehicleId,tripId:req.params.tripId});
+    return res.json({trip,matchedSegments:matching.matchedSegments,matched:matching.matched});
+  }
   res.json({trip});
 });
 app.get('/api/gps/:vehicleId/history',auth,async(req,res)=>{
@@ -384,11 +393,11 @@ app.use((err,_req,res,_next)=>{
   res.status(500).json({error:'INTERNAL_SERVER_ERROR'});
 });
 
+// Historia GPS nie jest automatycznie usuwana. Archiwum pozostaje dostępne
+// bezterminowo, aż administrator jawnie wyczyści historię pojazdu.
 async function cleanupGpsHistory(){
-  try{const result=await q("DELETE FROM gps_history WHERE observed_at < NOW()-INTERVAL '7 days'");console.log('GPS history cleanup',result.rowCount);}
-  catch(error){console.error('GPS history cleanup failed',error);}
+  console.log('GPS history retention: automatic deletion disabled');
 }
-setInterval(cleanupGpsHistory,6*60*60*1000);
 
 async function bootstrap(){
   if(!process.env.DATABASE_URL)console.warn('DATABASE_URL is not set.');
