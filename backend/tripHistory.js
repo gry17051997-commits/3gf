@@ -135,7 +135,8 @@ function summarizeTrip(rows, vehicleId, includePoints) {
 export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs = TRIP_GAP_MS, stationarySplitMs = 10 * 60 * 1000 } = {}) {
   const valid = (Array.isArray(rows) ? rows : [])
     .filter(row => row && row.id != null && asMillis(row.observed_at) != null
-      && Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude)))
+      && Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude))
+      && (numeric(row.accuracy) == null || numeric(row.accuracy) <= 100))
     .slice()
     .sort((a, b) => asMillis(a.observed_at) - asMillis(b.observed_at) || Number(a.id) - Number(b.id));
 
