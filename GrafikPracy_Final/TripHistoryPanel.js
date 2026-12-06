@@ -28,7 +28,7 @@ const tripMapHtml = (points, routeId = '', matchedSegments = [], assignedColor =
     'const roadSegments=Array.isArray(matched)?matched.filter(s=>Array.isArray(s)&&s.length>1&&s.every(p=>Array.isArray(p)&&Number.isFinite(Number(p[0]))&&Number.isFinite(Number(p[1])))):[];const drawSegments=roadSegments.length?roadSegments:rawSegments;const layers=[];' +
     'drawSegments.forEach(segment=>{const line=L.polyline(segment,{color:routeColor,weight:6,opacity:.95,lineCap:"round",lineJoin:"round"}).addTo(map);layers.push(line);});' +
     'if(drawSegments.length){const first=drawSegments[0][0],last=drawSegments[drawSegments.length-1].slice(-1)[0];L.circleMarker(first,{radius:7,color:"#fff",weight:2,fillColor:"#22c55e",fillOpacity:1}).bindPopup("START").addTo(map);L.circleMarker(last,{radius:7,color:"#fff",weight:2,fillColor:"#ef4444",fillOpacity:1}).bindPopup("KONIEC").addTo(map);const bounds=L.featureGroup(layers).getBounds();if(bounds.isValid())map.fitBounds(bounds,{padding:[22,22],maxZoom:16});}' +
-    'setTimeout(()=>map.invalidateSize(true),200);</script></body></html>';
+    'const resizeMap=()=>map.invalidateSize(true);if(typeof ResizeObserver!=="undefined")new ResizeObserver(resizeMap).observe(document.getElementById("map"));window.addEventListener("resize",resizeMap);setTimeout(resizeMap,150);setTimeout(resizeMap,600);</script></body></html>';
 };
 
 export default function TripHistoryPanel({vehicleId,isAdmin=false}) {
@@ -181,7 +181,7 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false}) {
               <Text style={sub}>Średnia podczas jazdy: {selected.averageSpeedKmh} km/h</Text>
               <Text style={sub}>Średnia z postojami: {selected.averageIncludingStopsKmh} km/h · maksymalna: {selected.maxSpeedKmh} km/h</Text>
               <View style={{height:340,width:'100%',marginTop:12,borderRadius:12,overflow:'hidden',backgroundColor:'#101722'}}>
-                {Platform.OS === 'web' ? <iframe title="Mapa wybranego przejazdu" srcDoc={tripMapHtml(selected.points, selected.id, matchedSegments)} style={{width:'100%',height:'100%',border:0}} /> : <WebView key={selected.id} originWhitelist={['*']} source={{html:tripMapHtml(selected.points, selected.id, matchedSegments)}} javaScriptEnabled domStorageEnabled androidLayerType="software" onMessage={event => { try { const message = JSON.parse(event.nativeEvent.data); if (message?.type === "gpsPoint" && message.point) setSelectedPoint(message.point); } catch {} }} style={{flex:1,width:'100%'}} onLoadEnd={event=>{event.target.injectJavaScript('try{window.dispatchEvent(new Event("resize"));if(window.map&&window.map.invalidateSize)window.map.invalidateSize(true)}catch(e){};true;');}} />}
+                {Platform.OS === 'web' ? <iframe title="Mapa wybranego przejazdu" srcDoc={tripMapHtml(selected.points, selected.id, matchedSegments, selected.driverColor || paletteTripColor(selected.id))} style={{width:'100%',height:'100%',border:0}} /> : <WebView key={selected.id} originWhitelist={['*']} source={{html:tripMapHtml(selected.points, selected.id, matchedSegments)}} javaScriptEnabled domStorageEnabled androidLayerType="software" onMessage={event => { try { const message = JSON.parse(event.nativeEvent.data); if (message?.type === "gpsPoint" && message.point) setSelectedPoint(message.point); } catch {} }} style={{flex:1,width:'100%'}} />}
               </View>
 
             </> : null}
