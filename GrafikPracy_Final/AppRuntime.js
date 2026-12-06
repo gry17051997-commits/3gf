@@ -149,7 +149,8 @@ function normalizeWeek(w, warehouse='PNT B') {
           ...shift,
           id: shift.id || fallback.shifts[shiftIndex].id,
           shift: shift.shift || shiftIndex + 1,
-          warehouse: shift.warehouse || day.warehouse || warehouse
+          warehouse: shift.warehouse || day.warehouse || warehouse,
+          person: PERSON_KEYS.includes(shift.person) ? shift.person : null
         };
       })
     };
@@ -1991,7 +1992,7 @@ export default function App() {
       L:{shifts:0,hours:0,money:0}
     };
     currentWeek.forEach(d => (Array.isArray(d?.shifts)?d.shifts:[]).forEach(s => {
-      if (!s.person) return;
+      if (!s?.person || !PERSON_KEYS.includes(s.person) || !result[s.person]) return;
       result.all.shifts++;
       result.all.hours += currentWeekHours;
       const rate = RATES[currentWeekHours] ?? RATES[10];
