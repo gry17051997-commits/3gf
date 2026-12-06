@@ -5,7 +5,13 @@ const distanceMeters=(a,b)=>{const rad=value=>value*Math.PI/180,dLat=rad(b.latit
 const coordinatesOf=point=>({latitude:Number(point.latitude),longitude:Number(point.longitude),accuracy:numeric(point.accuracy),time:asMillis(point.observed_at??point.observedAt??point.updatedAt)});
 const toRawSegments=points=>{const segments=[];let segment=[],previous=null;const flush=()=>{if(segment.length>1)segments.push(segment);segment=[];};for(const point of points){if(!previous){segment.push([point.latitude,point.longitude]);previous=point;continue;}const gap=point.time-previous.time;if(gap<=0||gap>900000){flush();segment.push([point.latitude,point.longitude]);previous=point;continue;}const speed=distanceMeters(previous,point)/(gap/1000)*3.6;if(speed>200){flush();previous=null;continue;}segment.push([point.latitude,point.longitude]);previous=point;}flush();return segments;};
 const cacheResult=(key,value)=>{resultCache.set(key,value);if(resultCache.size>CACHE_LIMIT)resultCache.delete(resultCache.keys().next().value);};
-const cacheKey=(vehicleId,tripId,points)=>[vehicleId,tripId,points.length,points[points.length-1]?.time??''].join('|');
+const cacheKey=(vehicleId,tripId,points)=>{
+ let hash=2166136261;
+ for(const p of points){const value=[p.latitude.toFixed(6),p.longitude.toFixed(6),p.accuracy??'',p.time].join(',');
+  for(let i=0;i<value.length;i++)hash=Math.imul(hash^value.charCodeAt(i),16777619);
+ }
+ return [vehicleId,tripId,points.length,points[points.length-1]?.time??'',(hash>>>0).toString(36)].join('|');
+};
 export async function matchGpsPoints(inputPoints,{vehicleId='',tripId='',osrmUrl=process.env.OSRM_URL||'https://router.project-osrm.org',fetchImpl=globalThis.fetch,timeoutMs=8000}={}){
  const sorted=(Array.isArray(inputPoints)?inputPoints:[]).map(coordinatesOf).filter(p=>Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)&&p.time!=null&&Math.abs(p.latitude)<=90&&Math.abs(p.longitude)<=180&&(p.accuracy==null||p.accuracy<=100)).sort((a,b)=>a.time-b.time);
  const points=[];let previous=null;for(const point of sorted){if(previous){const gap=point.time-previous.time,speed=gap>0?distanceMeters(previous,point)/(gap/1000)*3.6:Infinity;if(speed>200)continue;}points.push(point);previous=point;}
