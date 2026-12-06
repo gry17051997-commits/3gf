@@ -382,3 +382,11 @@ test('Now dashboard ignores malformed week days and shifts instead of dereferenc
   assert.match(source, /if\(!rawShift \|\| typeof rawShift!=='object' \|\| Array\.isArray\(rawShift\) \|\| !rawShift\.person\)return/);
   assert.doesNotMatch(source, /\(w\|\|\[\]\)\.forEach\(\(d,di\)=>\(d\.shifts\|\|\[\]\)\.forEach/);
 });
+
+
+test('schedule runtime sanitizes unknown assignees and totals cannot index unknown people', async () => {
+  const fs = await import('node:fs/promises');
+  const source = await fs.readFile(new URL('../AppRuntime.js', import.meta.url), 'utf8');
+  assert.match(source, /person: PERSON_KEYS\.includes\(shift\.person\) \? shift\.person : null/);
+  assert.match(source, /!PERSON_KEYS\.includes\(s\.person\) \|\| !result\[s\.person\]/);
+});
