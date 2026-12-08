@@ -6,6 +6,9 @@ import {apiGetGpsTrips, apiGetGpsTrip, apiPatchGpsPoint, apiClearGpsTripHistory}
 const MAPTILER_KEY = process.env.EXPO_PUBLIC_MAPTILER_KEY || '';
 
 const paletteTripColor = id => ['#2d7cff','#f97316','#a855f7','#14b8a6','#eab308','#ec4899','#22c55e','#ef4444'][[...String(id)].reduce((sum,ch)=>sum+ch.charCodeAt(0),0)%8];
+const safeDate = value => { const date = new Date(value); return Number.isFinite(date.getTime()) ? date : null; };
+const isoDay = value => { const date = safeDate(value); return date ? date.toISOString().slice(0,10) : ''; };
+const displayDay = value => { const date = safeDate(value); return date ? date.toLocaleDateString('pl-PL') : 'Nieznana data'; };
 const fmtDuration = seconds => {
   const s = Math.max(0, Number(seconds) || 0);
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
@@ -110,7 +113,7 @@ export default function TripHistoryPanel({vehicleId,initialTripId='',personColor
   },[initialTripId,vehicleId,trips]);
   const filteredTrips=trips.filter(trip=>{
     if(driverFilter!=='all'&&(trip.driverKey||'UNASSIGNED')!==driverFilter)return false;
-    const d=new Date(trip.startedAt),now=new Date();
+    const d=safeDate(trip.startedAt),now=new Date();if(!d)return false;
     if(periodFilter==='day'&&d.toDateString()!==now.toDateString())return false;
     if(periodFilter==='week'&&(now-d)>7*86400000)return false;
     if(dateFilter&&d.toISOString().slice(0,10)!==dateFilter)return false;
@@ -125,7 +128,7 @@ export default function TripHistoryPanel({vehicleId,initialTripId='',personColor
   });
   const colorForTrip=trip=>trip.driverColor||personColors[trip.driverKey]||'#94a3b8';
   const tripsByDriver = filteredTrips.reduce((groups,trip)=>{const key=trip.driverKey||'UNASSIGNED';let group=groups.find(item=>item.key===key);if(!group){group={key,label:trip.driverName||'Nieprzypisany kierowca',trips:[]};groups.push(group);}group.trips.push(trip);return groups;},[]);
-  const shiftSummary=filteredTrips.reduce((groups,trip)=>{const d=new Date(trip.startedAt);const shiftDate=trip.shiftDate||d.toLocaleDateString('sv-SE');const shiftNumber=Number(trip.shiftNumber)||(()=>{const minute=d.getHours()*60+d.getMinutes(),firstStart=Number(shiftTimes.firstStart??360),firstEnd=Number(shiftTimes.firstEnd??1080);return firstEnd>firstStart?(minute>=firstStart&&minute<firstEnd?1:2):(minute>=firstStart||minute<firstEnd?1:2);})();const first=shiftNumber===1;const key=(trip.driverKey||'UNASSIGNED')+'_'+shiftDate+'_'+shiftNumber;let g=groups.find(x=>x.key===key);if(!g){g={key,driver:trip.driverName||'Nieprzypisany',date:new Date(shiftDate+'T12:00:00').toLocaleDateString('pl-PL'),shift:first?'I':'II',count:0,distance:0,driving:0,stops:0,max:0};groups.push(g);}g.count++;g.distance+=Number(trip.distanceKm)||0;g.driving+=Number(trip.drivingSeconds)||0;g.stops+=Number(trip.stopSeconds)||0;g.max=Math.max(g.max,Number(trip.maxSpeedKmh)||0);return groups;},[]);
+  const shiftSummary=filteredTrips.reduce((groups,trip)=>{const d=safeDate(trip.startedAt);if(!d)return groups;const shiftDate=isoDay(trip.shiftDate)||isoDay(d);if(!shiftDate)return groups;const shiftNumber=Number(trip.shiftNumber)||(()=>{const minute=d.getHours()*60+d.getMinutes(),firstStart=Number(shiftTimes.firstStart??360),firstEnd=Number(shiftTimes.firstEnd??1080);return firstEnd>firstStart?(minute>=firstStart&&minute<firstEnd?1:2):(minute>=firstStart||minute<firstEnd?1:2);})();const first=shiftNumber===1;const key=(trip.driverKey||'UNASSIGNED')+'_'+shiftDate+'_'+shiftNumber;let g=groups.find(x=>x.key===key);if(!g){g={key,driver:trip.driverName||'Nieprzypisany',date:displayDay(shiftDate+'T12:00:00'),shift:first?'I':'II',count:0,distance:0,driving:0,stops:0,max:0};groups.push(g);}g.count++;g.distance+=Number(trip.distanceKm)||0;g.driving+=Number(trip.drivingSeconds)||0;g.stops+=Number(trip.stopSeconds)||0;g.max=Math.max(g.max,Number(trip.maxSpeedKmh)||0);return groups;},[]);
   const savePointEdit=async()=>{try{setEditError('');await apiPatchGpsPoint(vehicleId,editPoint.id,{latitude:Number(editPoint.latitude),longitude:Number(editPoint.longitude),speedKmh:editPoint.speedKmh===''?null:Number(editPoint.speedKmh),accuracy:editPoint.accuracy===''?null:Number(editPoint.accuracy)});const detail=await apiGetGpsTrip(vehicleId,selected.id);setSelected(detail);setSelectedPoint(null);setEditPoint(null);const rows=await apiGetGpsTrips(vehicleId);setTrips(rows||[]);}catch(e){setEditError(String(e?.message||'Nie udało się zapisać korekty'));}};
   const card = {backgroundColor:'#141922',borderRadius:18,padding:14,marginBottom:10,borderWidth:1,borderColor:'#303a4a'};
   const title = {color:'#fff',fontSize:16,fontWeight:'900',marginBottom:7};
