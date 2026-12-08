@@ -41,3 +41,7 @@ Build Android musi otrzymać zmienną EXPO_PUBLIC_API_URL wskazującą publiczny
 ## Bezpieczeństwo
 
 Hasła są haszowane scrypt z indywidualną losową solą. Tokeny sesji i tokeny urządzeń GPS są przechowywane po stronie serwera wyłącznie jako SHA-256 hash.
+
+## Dopasowywanie tras GPS
+
+Szczegóły przejazdu mogą opcjonalnie dopasować zapisany ślad do dróg przez bezpłatny publiczny endpoint OSRM (`router.project-osrm.org`). Wynik jest buforowany w pamięci procesu przez 10 minut. Gdy usługa jest niedostępna lub nie zwróci dopasowania, aplikacja pokazuje surowe punkty GPS bez sztucznego przesuwania trasy. Można wskazać własny endpoint przez `OSRM_MATCH_URL`.
