@@ -1,0 +1,1 @@
+Build trigger for 3gf v1.2.6: POST /api/gps/:vehicleId/trips/clear compatibility, backend clear endpoint revision v2 and GPS date summary fixes.
