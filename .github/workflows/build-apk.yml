@@ -20,7 +20,7 @@ jobs:
     env:
       EXPO_NO_DOCTOR: "1"
       CI: "1"
-      EXPO_PUBLIC_API_URL: ${{ secrets.EXPO_PUBLIC_API_URL }}
+      EXPO_PUBLIC_API_URL: https://grafik-pracy-api-fra.onrender.com
       EXPO_PUBLIC_MAPTILER_KEY: ${{ secrets.EXPO_PUBLIC_MAPTILER_KEY }}
 
     defaults:
@@ -49,8 +49,8 @@ jobs:
 
       - name: Verify central API URL
         run: |
-          test -n "$EXPO_PUBLIC_API_URL"
-          echo "Central API URL configured."
+          test "$EXPO_PUBLIC_API_URL" = "https://grafik-pracy-api-fra.onrender.com"
+          node -e "const u=new URL(process.env.EXPO_PUBLIC_API_URL); if(u.hostname!=='grafik-pracy-api-fra.onrender.com') process.exit(1); console.log('Central API host:',u.hostname)"
 
       - name: Verify MapTiler key
         run: |
