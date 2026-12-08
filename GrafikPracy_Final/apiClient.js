@@ -39,12 +39,17 @@ export async function api(path,{method='GET',body,headers={}}={}){
           body:body===undefined?undefined:JSON.stringify(body),
           signal:controller.signal
         });
+        const responseText=await r.text();
         let data=null;
-        try{data=await r.json();}catch{}
+        if(responseText){
+          try{data=JSON.parse(responseText);}
+          catch{data={message:responseText.slice(0,240)};}
+        }
         if(!r.ok){
-          const e=new Error(data?.error||'API_ERROR');
+          const detail=data?.error||data?.message||('HTTP_'+r.status);
+          const e=new Error(String(detail));
           e.status=r.status;
-          if(data?.error!==undefined)e.code=data.error;
+          e.code=data?.error||('HTTP_'+r.status);
           throw e;
         }
         return data;
@@ -160,7 +165,7 @@ export function onSnapshot(target,options,callback,errorCallback){
 export async function runTransaction(_db,fn){const pending=[];const tx={get:getDoc,update:(r,d)=>{const p=updateDoc(r,d);pending.push(p);return p;},set:(r,d)=>{const p=setDoc(r,d);pending.push(p);return p;}};const result=await fn(tx);await Promise.all(pending);return result;}
 
 export async function apiGetGpsTrips(vehicleId){return (await api('/gps/'+encodeURIComponent(vehicleId)+'/trips')).trips;}
-export async function apiClearGpsTripHistory(vehicleId){return await api('/gps/'+encodeURIComponent(vehicleId)+'/trips',{method:'DELETE'});}
+export async function apiClearGpsTripHistory(vehicleId){return await api('/gps/'+encodeURIComponent(vehicleId)+'/trips/clear',{method:'POST'});}
 export async function apiGetGpsTrip(vehicleId,tripId){const data=await api('/gps/'+encodeURIComponent(vehicleId)+'/trips/'+encodeURIComponent(tripId)+'?matched=1');return {...data.trip,matchedSegments:data.matchedSegments||[],matched:!!data.matched};}
 
 export async function apiPatchGpsPoint(vehicleId,pointId,payload){return (await api('/gps/'+encodeURIComponent(vehicleId)+'/points/'+encodeURIComponent(pointId),{method:'PATCH',body:payload}));}
