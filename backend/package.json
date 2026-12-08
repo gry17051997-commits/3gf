@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test tripHistory.test.js"
+    "test": "node --test tripHistory.test.js mapMatching.test.js"
   },
   "engines": {
     "node": "20.x"
