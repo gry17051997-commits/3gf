@@ -1,0 +1,1 @@
+Build trigger for 3gf v1.2.4: safe-area bottom navigation, GPS map matching, explicit POST history clear endpoint and diagnostic HTTP errors.
