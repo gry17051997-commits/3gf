@@ -1,0 +1,1 @@
+Build trigger for 3gf v1.2.5: switch GPS history clear to deployed DELETE endpoint, sanitize HTML API errors, and safely format trip summary dates.
