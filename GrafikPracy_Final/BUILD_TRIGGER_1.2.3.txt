@@ -1,0 +1,1 @@
+Build trigger for standalone 3gf v1.2.3 with Android navigation inset and road-matched trip history.
