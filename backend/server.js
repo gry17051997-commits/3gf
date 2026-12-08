@@ -281,7 +281,14 @@ app.get('/api/gps/:vehicleId/trips/:tripId',auth,async(req,res)=>{
   const {buildTrips}=await import('./tripHistory.js');
   const trip=buildTrips(r.rows,{vehicleId:req.params.vehicleId,includePoints:true}).find(x=>x.id===req.params.tripId);
   if(!trip)return res.status(404).json({error:'TRIP_NOT_FOUND'});
-  res.json({trip});
+  let matchedSegments=[];
+  if(req.query.matched==='1'){
+    try{
+      const {matchTripPoints}=await import('./mapMatching.js');
+      matchedSegments=await matchTripPoints(trip.points);
+    }catch(error){console.warn('GPS map matching skipped:',error?.message||error);}
+  }
+  res.json({trip,matchedSegments,matched:matchedSegments.length>0});
 });
 app.patch('/api/gps/:vehicleId/points/:pointId',auth,async(req,res)=>{
   if(req.user.role!=='admin')return res.status(403).json({error:'ADMIN_REQUIRED'});
