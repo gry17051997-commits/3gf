@@ -90,8 +90,13 @@ export default function TripHistoryPanel({vehicleId,initialTripId='',personColor
   };
   const openTrip = async trip => {
     try {
-      setLoading(true); setError(''); setMatchedSegments([]); setMatchingStatus('Rysunek oparty na dokładnych punktach GPS; słabe pomiary i nierealne skoki są pomijane.');
-      const detail = await apiGetGpsTrip(vehicleId, trip.id); setSelected(detail); setMatchedSegments(detail.matchedSegments||[]);
+      setLoading(true); setError(''); setMatchedSegments([]); setMatchingStatus('Dopasowywanie śladu GPS do przebiegu dróg…');
+      const detail = await apiGetGpsTrip(vehicleId, trip.id);
+      setSelected(detail);
+      setMatchedSegments(detail.matchedSegments||[]);
+      setMatchingStatus(detail.matched
+        ? 'Przebieg dopasowany do sieci dróg OpenStreetMap. Punkty GPS pozostają dostępne do kontroli.'
+        : 'Nie udało się dopasować trasy do dróg. Pokazuję surowy ślad GPS bez sztucznego przesuwania punktów.');
     } catch (e) { setError(String(e?.message || 'Nie udało się otworzyć trasy')); }
     finally { setLoading(false); }
   };
@@ -168,7 +173,7 @@ export default function TripHistoryPanel({vehicleId,initialTripId='',personColor
               <Text style={sub}>Średnia podczas jazdy: {selected.averageSpeedKmh} km/h</Text>
               <Text style={sub}>Średnia z postojami: {selected.averageIncludingStopsKmh} km/h · maksymalna: {selected.maxSpeedKmh} km/h</Text>
               <View style={{height:260,marginTop:12,borderRadius:12,overflow:'hidden',backgroundColor:'#101722'}}>
-                {Platform.OS === 'web' ? <iframe title="Mapa wybranego przejazdu" srcDoc={tripMapHtml(selected.points, selected.id, matchedSegments, colorForTrip(selected))} style={{width:'100%',height:'100%',border:0}} /> : <WebView key={selected.id} originWhitelist={['*']} source={{html:tripMapHtml(selected.points, selected.id, matchedSegments)}} javaScriptEnabled domStorageEnabled androidLayerType="software" onMessage={event => { try { const message = JSON.parse(event.nativeEvent.data); if (message?.type === "gpsPoint" && message.point) setSelectedPoint(message.point); } catch {} }} style={{flex:1}} />}
+                {Platform.OS === 'web' ? <iframe title="Mapa wybranego przejazdu" srcDoc={tripMapHtml(selected.points, selected.id, matchedSegments, colorForTrip(selected))} style={{width:'100%',height:'100%',border:0}} /> : <WebView key={selected.id} originWhitelist={['*']} source={{html:tripMapHtml(selected.points, selected.id, matchedSegments, colorForTrip(selected))}} javaScriptEnabled domStorageEnabled androidLayerType="software" onMessage={event => { try { const message = JSON.parse(event.nativeEvent.data); if (message?.type === "gpsPoint" && message.point) setSelectedPoint(message.point); } catch {} }} style={{flex:1}} />}
               </View>
               <Text style={[title,{marginTop:14}]}>PUNKTY GPS</Text>
               {(selected.points || []).map(point => <TouchableOpacity key={point.id} style={row} onPress={() => setSelectedPoint(point)}>
