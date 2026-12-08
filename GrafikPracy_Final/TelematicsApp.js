@@ -23,7 +23,7 @@ const MAP_HTML='<!doctype html><html><head><meta name="viewport" content="width=
 
 const styles={
   root:{flex:1,backgroundColor:'#0b0f16'},
-  page:{padding:14,paddingBottom:40},
+  page:{padding:14,paddingBottom:110},
   header:{backgroundColor:'#151c27',borderWidth:1,borderColor:'#293446',borderRadius:18,padding:16,marginBottom:12},
   brand:{color:'#fff',fontSize:25,fontWeight:'900',letterSpacing:1},
   subtitle:{color:'#9aa8bb',fontSize:13,marginTop:4},
@@ -359,7 +359,7 @@ export default function TelematicsApp(){
     {!!error&&<Text style={styles.error}>{error}</Text>}
     </>}
   </ScrollView>
-  <View style={{flexDirection:'row',backgroundColor:'#151c27',borderTopWidth:1,borderColor:'#293446',paddingHorizontal:10,paddingTop:7,paddingBottom:Platform.OS==='android'?8:6}}>
+  <View style={{flexDirection:'row',backgroundColor:'#151c27',borderTopWidth:1,borderColor:'#293446',paddingHorizontal:10,paddingTop:7,paddingBottom:Platform.OS==='android'?36:6}}>
     <TouchableOpacity accessibilityRole="button" onPress={()=>setTab('live')} style={{flex:1,alignItems:'center',paddingVertical:8,borderRadius:10,backgroundColor:tab==='live'?'#293f63':'transparent'}}><Text style={{color:'#fff',fontWeight:'900',fontSize:12}}>📍 GPS</Text></TouchableOpacity>
     <TouchableOpacity accessibilityRole="button" onPress={()=>setTab('updates')} style={{flex:1,alignItems:'center',paddingVertical:8,borderRadius:10,backgroundColor:tab==='updates'?'#293f63':'transparent'}}><Text style={{color:'#fff',fontWeight:'900',fontSize:12}}>⬇️ Aktualizacje</Text></TouchableOpacity>
   </View>
