@@ -15,16 +15,36 @@ const fmtDuration = seconds => {
   return h ? h + ' godz. ' + m + ' min' : m + ' min';
 };
 const tripMapHtml = (points, routeId = '', matchedSegments = [], assignedColor = '#2d7cff') => {
-  const data = JSON.stringify((points || []).filter(p => Number.isFinite(Number(p.latitude)) && Number.isFinite(Number(p.longitude)))).replace(/</g, '\\u003c');
-  const routeColor = assignedColor;
+  const cleanPoints = (points || []).filter(p => Number.isFinite(Number(p.latitude))
+    && Number.isFinite(Number(p.longitude))
+    && Math.abs(Number(p.latitude)) <= 90
+    && Math.abs(Number(p.longitude)) <= 180
+    && Number.isFinite(Date.parse(p.observedAt))
+    && !(p.accuracy != null && Number.isFinite(Number(p.accuracy)) && Number(p.accuracy) > 100)
+  ).slice().sort((a,b) => Date.parse(a.observedAt) - Date.parse(b.observedAt));
+  const data = JSON.stringify(cleanPoints).replace(/</g, '\\u003c');
+  const matched = JSON.stringify(matchedSegments || []);
   const tileUrl = MAPTILER_KEY ? 'https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key=' + MAPTILER_KEY : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-  return '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><style>html,body,#map{height:100%;width:100%;margin:0;background:#101722}.leaflet-container{height:100%;width:100%;background:#101722}</style></head><body><div id="map"></div><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>const points=' + data + ';const routeColor=' + JSON.stringify(routeColor) + ';const matched=' + JSON.stringify(matchedSegments || []) + ';const map=L.map("map").setView([51,16.8],7);let activeTileUrl=' + JSON.stringify(tileUrl) + ';let fallbackTiles=false;let tiles=L.tileLayer(activeTileUrl,{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(map);tiles.on("tileerror",function(){if(!fallbackTiles&&activeTileUrl.indexOf("api.maptiler.com")>=0){fallbackTiles=true;map.removeLayer(tiles);activeTileUrl="https://tile.openstreetmap.org/{z}/{x}/{y}.png";tiles=L.tileLayer(activeTileUrl,{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(map);}});const coords=points.map(p=>[+p.latitude,+p.longitude]);if(coords.length){const segments=[];let segment=[],previous=null;const meters=(a,b)=>{const rad=v=>v*Math.PI/180,dl=rad(b[1]-a[1]),dp=rad(b[0]-a[0]),h=Math.sin(dp/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dl/2)**2;return 6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(Math.max(0,1-h)));};points.forEach((p,i)=>{const coord=coords[i],time=Date.parse(p.observedAt);if(previous){const dt=time-previous.time;if(dt<=0||dt>120000||meters(previous.coord,coord)>2000||meters(previous.coord,coord)/(dt/1000)>55){if(segment.length>1)segments.push(segment);segment=[];} }if(!segment.length)segment.push(coord);else segment.push(coord);previous={coord,time};});if(segment.length>1)segments.push(segment);const drawSegments=matched.length?matched:segments;drawSegments.forEach(line=>L.polyline(line,{color:routeColor,weight:5,opacity:.95}).addTo(map));points.forEach(p=>L.circleMarker([p.latitude,p.longitude],{radius:5,color:"#fff",weight:2,fillColor:routeColor,fillOpacity:1}).bindPopup((p.speedKmh==null?"Brak prędkości":Math.round(p.speedKmh)+" km/h")+"<br>"+new Date(p.observedAt).toLocaleString("pl-PL")).on("click",function(){if(window.ReactNativeWebView){window.ReactNativeWebView.postMessage(JSON.stringify({type:"gpsPoint",point:p}));}}).addTo(map));L.circleMarker(coords[0],{radius:7,color:"#fff",fillColor:"#22c55e",fillOpacity:1}).bindPopup("START").addTo(map);L.circleMarker(coords[coords.length-1],{radius:7,color:"#fff",fillColor:"#ef4444",fillOpacity:1}).addTo(map);if(coords.length>1){map.fitBounds(coords,{padding:[18,18]});}}setTimeout(()=>{map.invalidateSize(true);},250);</script></body></html>';
+  return '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=3,user-scalable=yes"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><style>html,body,#map{height:100%;width:100%;min-height:100%;margin:0;padding:0;overflow:hidden;background:#101722}.leaflet-container{height:100%;width:100%;background:#101722;outline:0}</style></head><body><div id="map"></div><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>' +
+    'const points=' + data + ';const matched=' + matched + ';const routeColor=' + JSON.stringify(assignedColor) + ';' +
+    'const map=L.map("map",{zoomControl:true,preferCanvas:true,zoomSnap:0.5,zoomDelta:0.5}).setView([51,16.8],7);const renderer=L.canvas({padding:0.5});' +
+    'let tileUrl=' + JSON.stringify(tileUrl) + ';let tiles=L.tileLayer(tileUrl,{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(map);let tileFallback=false;' +
+    'tiles.on("tileerror",()=>{if(!tileFallback&&tileUrl.indexOf("api.maptiler.com")>=0){tileFallback=true;map.removeLayer(tiles);tileUrl="https://tile.openstreetmap.org/{z}/{x}/{y}.png";tiles=L.tileLayer(tileUrl,{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(map);}});' +
+    'const distance=(a,b)=>{const r=v=>v*Math.PI/180,dl=r(b[1]-a[1]),dp=r(b[0]-a[0]),h=Math.sin(dp/2)**2+Math.cos(r(a[0]))*Math.cos(r(b[0]))*Math.sin(dl/2)**2;return 6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(Math.max(0,1-h)));};' +
+    'const rawSegments=[];let current=[],previous=null;const flush=()=>{if(current.length>1)rawSegments.push(current);current=[];};' +
+    'points.forEach(p=>{const coord=[Number(p.latitude),Number(p.longitude)],time=Date.parse(p.observedAt),speed=Math.max(0,Number(p.speedKmh)||0),driver=String(p.driverKey||p.driver_key||"");if(!Number.isFinite(time))return;const moved=previous?distance(previous.coord,coord):0,gap=previous?time-previous.time:0,continuous=!!previous&&gap>0&&gap<=15*60*1000,sameDriver=!previous||driver===previous.driver;if(previous&&continuous&&!sameDriver)flush();if(!continuous)flush();const moving=speed>=5||moved>=25;if(continuous&&sameDriver&&moving){if(!current.length){current.push(previous.coord);}if(moved>=8)current.push(coord);}else flush();previous={coord,time,driver};});flush();' +
+    'const roadSegments=Array.isArray(matched)?matched.map(s=>Array.isArray(s)?s.filter(p=>Array.isArray(p)&&Number.isFinite(Number(p[0]))&&Number.isFinite(Number(p[1]))&&Math.abs(Number(p[0]))<=90&&Math.abs(Number(p[1]))<=180).map(p=>[Number(p[0]),Number(p[1])]):[]).filter(s=>s.length>1):[];' +
+    'const drawSegments=roadSegments.length?roadSegments:rawSegments;const layers=[];drawSegments.forEach(segment=>{const line=L.polyline(segment,{color:routeColor,weight:6,opacity:.96,lineCap:"round",lineJoin:"round",renderer}).addTo(map);layers.push(line);});' +
+    'if(drawSegments.length){const first=drawSegments[0][0],last=drawSegments[drawSegments.length-1].slice(-1)[0];L.circleMarker(first,{radius:7,color:"#fff",weight:2,fillColor:"#22c55e",fillOpacity:1}).bindPopup("START").addTo(map);L.circleMarker(last,{radius:7,color:"#fff",weight:2,fillColor:"#ef4444",fillOpacity:1}).bindPopup("KONIEC").addTo(map);const bounds=L.featureGroup(layers).getBounds();if(bounds.isValid()){const fit=()=>map.fitBounds(bounds,{padding:[22,22],maxZoom:16,animate:false});map.whenReady(()=>{fit();requestAnimationFrame(()=>{map.invalidateSize(true);fit();});setTimeout(()=>{map.invalidateSize(true);fit();},350);});}}' +
+    'window.setTripMapSize=function(width,height){const el=document.getElementById("map");if(el&&width>0&&height>0){el.style.width=Math.round(width)+"px";el.style.height=Math.round(height)+"px";map.invalidateSize(true);}};window.addEventListener("resize",()=>map.invalidateSize(true));map.whenReady(()=>{setTimeout(()=>map.invalidateSize(true),100);});' +
+    '</script></body></html>';
 };
 
 export default function TripHistoryPanel({vehicleId,initialTripId='',personColors={P:'#4f8cff',M:'#8f6cff',L:'#35c98a'},shiftTimes={},isAdmin=false}) {
   const [trips, setTrips] = useState([]);
   const [selected, setSelected] = useState(null);
   const [selectedPoint, setSelectedPoint] = useState(null);
+  const [showGpsPoints,setShowGpsPoints] = useState(false);
   const [editPoint,setEditPoint]=useState(null);
   const [editError,setEditError]=useState('');
   const [loading, setLoading] = useState(false);
@@ -178,11 +198,11 @@ export default function TripHistoryPanel({vehicleId,initialTripId='',personColor
               <View style={{height:260,marginTop:12,borderRadius:12,overflow:'hidden',backgroundColor:'#101722'}}>
                 {Platform.OS === 'web' ? <iframe title="Mapa wybranego przejazdu" srcDoc={tripMapHtml(selected.points, selected.id, matchedSegments, colorForTrip(selected))} style={{width:'100%',height:'100%',border:0}} /> : <WebView key={selected.id} originWhitelist={['*']} source={{html:tripMapHtml(selected.points, selected.id, matchedSegments, colorForTrip(selected))}} javaScriptEnabled domStorageEnabled androidLayerType="software" onMessage={event => { try { const message = JSON.parse(event.nativeEvent.data); if (message?.type === "gpsPoint" && message.point) setSelectedPoint(message.point); } catch {} }} style={{flex:1}} />}
               </View>
-              <Text style={[title,{marginTop:14}]}>PUNKTY GPS</Text>
-              {(selected.points || []).map(point => <TouchableOpacity key={point.id} style={row} onPress={() => setSelectedPoint(point)}>
+              <TouchableOpacity style={[button,{marginTop:14}]} onPress={()=>setShowGpsPoints(value=>!value)}><Text style={buttonText}>{showGpsPoints?'UKRYJ POMIARY GPS':'POKAŻ POMIARY GPS'}</Text></TouchableOpacity>
+              {showGpsPoints ? (selected.points || []).map(point => <TouchableOpacity key={point.id} style={row} onPress={() => setSelectedPoint(point)}>
                 <Text style={{color:'#fff',fontWeight:'800'}}>{new Date(point.observedAt).toLocaleString('pl-PL')} · {point.speedKmh == null ? 'brak prędkości' : Math.round(point.speedKmh) + ' km/h'}</Text>
                 <Text style={sub}>±{Math.round(point.accuracy || 0)} m · {Number(point.latitude).toFixed(5)}, {Number(point.longitude).toFixed(5)} · szczegóły ›</Text>
-              </TouchableOpacity>)}
+              </TouchableOpacity>) : null}
             </> : null}
           </ScrollView>
           <TouchableOpacity style={button} onPress={() => setSelected(null)}><Text style={buttonText}>ZAMKNIJ PRZEJAZD</Text></TouchableOpacity>
