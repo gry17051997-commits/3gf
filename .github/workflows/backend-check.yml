@@ -2,7 +2,7 @@ name: Central API Check
 
 on:
   push:
-    branches: [main]
+    branches: [main, architecture/standalone-hybrid-3gf-2026-11-22]
     paths:
       - 'backend/**'
   pull_request:
