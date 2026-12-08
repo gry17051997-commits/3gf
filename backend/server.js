@@ -74,7 +74,7 @@ function assertCollectionName(v){
 }
 
 app.get('/api/health',async(_req,res)=>{
-  try{await q('SELECT 1');res.json({ok:true,backend:'central-api',firestore:false,gpsHistoryClear:['POST /api/gps/:vehicleId/trips/clear','DELETE /api/gps/:vehicleId/trips'],gpsHistoryClearRevision:'v2'});}
+  try{await q('SELECT 1');res.json({ok:true,backend:'central-api',firestore:false,gpsHistoryClear:['POST /api/gps/:vehicleId/trips/clear','DELETE /api/gps/:vehicleId/trips'],gpsHistoryClearRevision:'v3'});}
   catch(e){res.status(503).json({ok:false,error:e.message});}
 });
 
@@ -277,7 +277,7 @@ const clearGpsTripHistory=async(req,res)=>{
     if(!vehicle.rows[0])return res.status(404).json({error:'VEHICLE_NOT_FOUND'});
     const result=await q('DELETE FROM gps_history WHERE vehicle_id=$1',[req.params.vehicleId]);
     console.info('GPS trip history cleared',{vehicleId:req.params.vehicleId,deletedCount:result.rowCount||0,method:req.method});
-    res.set('X-GPS-History-Clear','v2');
+    res.set('X-GPS-History-Clear','v3');
     res.json({ok:true,deletedCount:result.rowCount||0,vehicleId:req.params.vehicleId,method:req.method});
   }catch(error){
     console.error('GPS trip history clear failed',error);
