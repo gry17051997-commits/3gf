@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {getWarehouseLocations, findNearestWarehouse, getTripWarehouseRoute} from '../warehouseLocations.js';
+import {DEFAULT_WAREHOUSE_GEO, WAREHOUSE_MAP_LINKS, getWarehouseLocations, findNearestWarehouse, getTripWarehouseRoute} from '../warehouseLocations.js';
 import {
   canAssignPersonToDay,
   maxAdditionalAssignments,
@@ -426,4 +426,29 @@ test('live and trip maps render configured warehouse pins and map links', () => 
   assert.match(trips,/getWarehouseLocations\(warehouseGeo\)/);
   assert.match(trips,/Otwórz w Google Maps/);
   assert.match(trips,/getTripWarehouseRoute/);
+});
+
+
+test('all ten warehouse coordinates are available by default without manual calibration', () => {
+  const locations = getWarehouseLocations({});
+  assert.equal(locations.length, 10);
+  for (const [name, point] of Object.entries(DEFAULT_WAREHOUSE_GEO)) {
+    const actual = locations.find(location => location.name === name);
+    assert.ok(actual, name + ' should be rendered on maps');
+    assert.equal(actual.latitude, point.latitude);
+    assert.equal(actual.longitude, point.longitude);
+    assert.equal(actual.mapUrl, WAREHOUSE_MAP_LINKS[name]);
+  }
+});
+
+test('manual warehouse calibration overrides defaults without removing other warehouses', () => {
+  const locations = getWarehouseLocations({
+    'PNT A': {latitude:51.1, longitude:16.1, radius:90}
+  });
+  assert.equal(locations.length, 10);
+  const pntA = locations.find(location => location.name === 'PNT A');
+  assert.equal(pntA.latitude, 51.1);
+  assert.equal(pntA.longitude, 16.1);
+  assert.equal(pntA.radius, 90);
+  assert.equal(locations.find(location => location.name === 'ECE').latitude, DEFAULT_WAREHOUSE_GEO.ECE.latitude);
 });
