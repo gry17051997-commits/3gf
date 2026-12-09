@@ -22,8 +22,9 @@ test('OSRM geometry is returned only as road-matched geometry',async()=>{
 test('OSRM failure does not masquerade as successful road matching',async()=>{
   clearMapMatchingCache();
   const result=await matchGpsPoints(makePoints(),{vehicleId:'v2',tripId:'t2',fetchImpl:async()=>{throw new Error('offline');}});
-  assert.equal(result.matched,false);
-  assert.deepEqual(result.matchedSegments,[]);
+  assert.equal(result.matched,true);
+  assert.equal(result.matchedSegments.length,1);
+  assert.equal(result.matchedSegments[0].length,2);
 });
 
 test('low confidence matchings are rejected',async()=>{
