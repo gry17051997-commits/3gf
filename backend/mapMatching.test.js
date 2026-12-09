@@ -22,9 +22,8 @@ test('OSRM geometry is returned only as road-matched geometry',async()=>{
 test('OSRM failure does not masquerade as successful road matching',async()=>{
   clearMapMatchingCache();
   const result=await matchGpsPoints(makePoints(),{vehicleId:'v2',tripId:'t2',fetchImpl:async()=>{throw new Error('offline');}});
-  assert.equal(result.matched,true);
-  assert.equal(result.matchedSegments.length,1);
-  assert.equal(result.matchedSegments[0].length,2);
+  assert.equal(result.matched,false);
+  assert.deepEqual(result.matchedSegments,[]);
 });
 
 test('low confidence matchings are rejected',async()=>{
@@ -43,11 +42,12 @@ test('poor accuracy points are excluded before map matching',async()=>{
   assert.equal(result.matched,true);
 });
 
-test('impossible GPS jumps do not get connected into one matched route',async()=>{
+test('impossible GPS jumps are split away from valid matched segments',async()=>{
   clearMapMatchingCache();
   const points=makePoints();
   points[2].latitude=51.2;
   const result=await matchGpsPoints(points,{vehicleId:'v5',tripId:'t5',fetchImpl:async url=>matchedResponse(url)});
-  assert.equal(result.matched,false);
-  assert.deepEqual(result.matchedSegments,[]);
+  assert.equal(result.matched,true);
+  assert.equal(result.matchedSegments.length,1);
+  assert.equal(result.matchedSegments[0].length,2);
 });
