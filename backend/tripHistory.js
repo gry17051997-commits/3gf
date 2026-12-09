@@ -1,4 +1,4 @@
-const TRIP_GAP_MS = 30 * 60 * 1000;
+const TRIP_GAP_MS = 45 * 60 * 1000;
 const MAX_SEGMENT_GAP_MS = 2 * 60 * 1000;
 const MIN_MOVING_SPEED_KMH = 5;
 const MIN_TRIP_DISTANCE_METERS = 500;
@@ -12,7 +12,9 @@ const asMillis = value => {
 const numeric = value => value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value);
 const speedKmh = value => {
   const speed = numeric(value);
-  return speed == null || speed < 0 ? null : speed * 3.6;
+  if (speed == null || speed < 0) return null;
+  const kmh = speed * 3.6;
+  return kmh <= 200 ? kmh : null;
 };
 const radians = value => value * Math.PI / 180;
 
@@ -63,7 +65,8 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
       const dt = b - a;
       const segmentDistance = distanceMeters(previous, point);
       // Gaps and implausible jumps are not used for distance or speed statistics.
-      if (dt > 0 && dt <= MAX_SEGMENT_GAP_MS && segmentDistance <= 2000) {
+      const derivedSpeed = dt > 0 ? segmentDistance / (dt / 1000) * 3.6 : Infinity;
+      if (dt > 0 && dt <= MAX_SEGMENT_GAP_MS && segmentDistance <= 2000 && derivedSpeed <= 200) {
         distance += segmentDistance;
         if ((previous.speedKmh ?? 0) >= MIN_MOVING_SPEED_KMH || (point.speedKmh ?? 0) >= MIN_MOVING_SPEED_KMH) {
           drivingMs += dt;
@@ -125,7 +128,7 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
  * A trip is split after a long telemetry gap; point IDs make its ID stable
  * across requests and do not require a new database migration.
  */
-export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs = TRIP_GAP_MS, stationarySplitMs = 12 * 60 * 1000 } = {}) {
+export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs = TRIP_GAP_MS, stationarySplitMs = 30 * 60 * 1000 } = {}) {
   const valid = (Array.isArray(rows) ? rows : [])
     .filter(row => row && row.id != null && asMillis(row.observed_at) != null
       && Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude))
@@ -146,14 +149,21 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
   for (const row of valid) {
     const rowDriver = String(row.driver_key || row.driverKey || '').toUpperCase();
     const previousDriver = previous ? String(previous.driver_key || previous.driverKey || '').toUpperCase() : rowDriver;
-    if (previous && rowDriver !== previousDriver) {
-      if (stationary.length && stationaryDuration() < stationarySplitMs) current.push(...stationary);
+    const sameShift = !!previous
+      && previous.shift_date != null && row.shift_date != null
+      && previous.shift_number != null && row.shift_number != null
+      && String(previous.shift_date).slice(0,10) === String(row.shift_date).slice(0,10)
+      && String(previous.shift_number) === String(row.shift_number);
+    if (previous && (rowDriver !== previousDriver
+      || String(previous.shift_date || '') !== String(row.shift_date || '')
+      || String(previous.shift_number || '') !== String(row.shift_number || ''))) {
+      if (stationary.length) current.push(...stationary);
       flush(); current = [row]; previous = row; continue;
     }
     const previousTime = previous ? asMillis(previous.observed_at) : null;
     const rowTime = asMillis(row.observed_at);
     const gap = previousTime == null ? 0 : rowTime - previousTime;
-    if (previous && gap > gapMs) {
+    if (previous && gap > gapMs && !sameShift) {
       if (stationary.length && stationaryDuration() < stationarySplitMs) current.push(...stationary);
       flush();
       // Keep the first valid sample after a telemetry gap as the start candidate
@@ -171,7 +181,7 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
 
     if (isMoving) {
       if (stationary.length) {
-        if (stationaryDuration() >= stationarySplitMs) {
+        if (stationaryDuration() >= stationarySplitMs && !sameShift) {
           // A prolonged stop closes the previous trip. Do not connect the next
           // departure to the parked vehicle's coordinates as if it were driving.
           if (current.length) {
@@ -187,7 +197,7 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
       current.push(row);
     } else if (current.length) {
       stationary.push(row);
-      if (stationaryDuration() >= stationarySplitMs) {
+      if (stationaryDuration() >= stationarySplitMs && !sameShift) {
         current.push(stationary[0]);
         groups.push(current);
         current = [];

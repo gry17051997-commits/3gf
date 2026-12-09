@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {DEFAULT_WAREHOUSE_GEO, WAREHOUSE_MAP_LINKS, getWarehouseLocations, findNearestWarehouse, getTripWarehouseRoute} from '../warehouseLocations.js';
 import {
   canAssignPersonToDay,
   maxAdditionalAssignments,
@@ -310,7 +311,7 @@ test('live GPS map keeps its WebView mounted and updates map data without reload
   const fs = await import('node:fs/promises');
   const dashboard = await fs.readFile(new URL('../LiveLocationDashboard.js', import.meta.url), 'utf8');
   assert.match(dashboard, /key="gps-live-map"/);
-  assert.match(dashboard, /source=\{\{html:buildLiveMapHtml\(null,\[\],true\)/);
+  assert.match(dashboard, /source=\{\{html:buildLiveMapHtml\(null,\[\],true,warehouseGeo\)/);
   assert.match(dashboard, /injectJavaScript\('window\.updateMapData\('/);
   assert.match(dashboard, /window\.updateMapData=function\(json\)/);
   assert.doesNotMatch(dashboard, /key=\{String\(location\.id\|\|location\.registration\)\+'_ '\+/);
@@ -381,4 +382,76 @@ test('Now dashboard ignores malformed week days and shifts instead of dereferenc
   assert.match(source, /dayShifts=Array\.isArray\(d\.shifts\)\?d\.shifts:\[\]/);
   assert.match(source, /if\(!rawShift \|\| typeof rawShift!=='object' \|\| Array\.isArray\(rawShift\) \|\| !rawShift\.person\)return/);
   assert.doesNotMatch(source, /\(w\|\|\[\]\)\.forEach\(\(d,di\)=>\(d\.shifts\|\|\[\]\)\.forEach/);
+});
+
+test('warehouse map locations include configured coordinates and Google Maps links only', () => {
+  const locations=getWarehouseLocations({
+    'PNT A':{latitude:51,longitude:16,radius:220},
+    'ECE':{latitude:51.01,longitude:16.01,radius:250},
+    'UNKNOWN':{latitude:51.02,longitude:16.02}
+  });
+  assert.equal(locations.length,10);
+  assert.equal(locations.find(x=>x.name==='PNT A').latitude,51);
+  assert.equal(locations.find(x=>x.name==='PNT A').longitude,16);
+  assert.equal(locations.find(x=>x.name==='PNT A').mapUrl,'https://maps.app.goo.gl/7AE6U1L3m8qJDAiWA');
+  assert.equal(locations.find(x=>x.name==='ECE').radius,250);
+  assert.equal(locations.some(x=>x.name==='UNKNOWN'),false);
+});
+
+test('warehouse detection uses the configured radius and nearest matching warehouse', () => {
+  const geo={
+    'PNT A':{latitude:51,longitude:16,radius:220},
+    'ECE':{latitude:51.01,longitude:16.01,radius:220}
+  };
+  assert.equal(findNearestWarehouse({latitude:51.0003,longitude:16.0003},geo)?.name,'PNT A');
+  assert.equal(findNearestWarehouse({latitude:51.05,longitude:16.05},geo),null);
+});
+
+test('GPS trip is labelled with its detected warehouse origin and destination', () => {
+  const geo={
+    'PNT A':{latitude:51,longitude:16,radius:220},
+    'ECE':{latitude:51.01,longitude:16.01,radius:220}
+  };
+  const route=getTripWarehouseRoute({
+    start:{latitude:51.0002,longitude:16.0002},
+    end:{latitude:51.0102,longitude:16.0102}
+  },geo);
+  assert.equal(route.origin.name,'PNT A');
+  assert.equal(route.destination.name,'ECE');
+  assert.equal(route.label,'PNT A → ECE');
+});
+
+test('live and trip maps render configured warehouse pins and map links', () => {
+  const live=fs.readFileSync(new URL('../LiveLocationDashboard.js',import.meta.url),'utf8');
+  const trips=fs.readFileSync(new URL('../TripHistoryPanel.js',import.meta.url),'utf8');
+  assert.match(live,/getWarehouseLocations\(warehouseGeo\)/);
+  assert.match(live,/bindTooltip\(w\.name/);
+  assert.match(trips,/getWarehouseLocations\(warehouseGeo\)/);
+  assert.match(trips,/Otwórz w Google Maps/);
+  assert.match(trips,/getTripWarehouseRoute/);
+});
+
+
+test('all ten warehouse coordinates are available by default without manual calibration', () => {
+  const locations = getWarehouseLocations({});
+  assert.equal(locations.length, 10);
+  for (const [name, point] of Object.entries(DEFAULT_WAREHOUSE_GEO)) {
+    const actual = locations.find(location => location.name === name);
+    assert.ok(actual, name + ' should be rendered on maps');
+    assert.equal(actual.latitude, point.latitude);
+    assert.equal(actual.longitude, point.longitude);
+    assert.equal(actual.mapUrl, WAREHOUSE_MAP_LINKS[name]);
+  }
+});
+
+test('manual warehouse calibration overrides defaults without removing other warehouses', () => {
+  const locations = getWarehouseLocations({
+    'PNT A': {latitude:51.1, longitude:16.1, radius:90}
+  });
+  assert.equal(locations.length, 10);
+  const pntA = locations.find(location => location.name === 'PNT A');
+  assert.equal(pntA.latitude, 51.1);
+  assert.equal(pntA.longitude, 16.1);
+  assert.equal(pntA.radius, 90);
+  assert.equal(locations.find(location => location.name === 'ECE').latitude, DEFAULT_WAREHOUSE_GEO.ECE.latitude);
 });
