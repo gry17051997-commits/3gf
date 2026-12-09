@@ -54,7 +54,7 @@ const COLOR_PALETTE = [
   '#4338ca','#7e22ce','#be185d','#78716c','#64748b','#334155'
 ];
 const PERSON_KEYS = Object.keys(PEOPLE);
-const WAREHOUSES = ['PNT B','PNT C','UNICO','SP3','DC2','DC1','ECE','PNT A','GLP B','GLP C'];
+const WAREHOUSES = ['PNT B','PNT C','UNICO','SP3','DC2','DC1','DC3','ECE','PNT A','GLP','GLP B','GLP C'];
 const DAYS = ['Poniedziałek','Wtorek','Środa','Czwartek','Piątek','Sobota','Niedziela'];
 const RATES = {10: 300, 12: 360};
 const DEFAULT_TIMES = {
