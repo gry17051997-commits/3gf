@@ -34,16 +34,18 @@ function normalizePoints(inputPoints) {
     .sort((a,b) => a.time-b.time);
 
   const clean = [];
-  let previous = null;
+  let previous = null, breakNext = false;
   for (const point of sorted) {
     if (previous) {
       const gap = point.time - previous.time;
       const speed = gap > 0 ? distanceMeters(previous, point) / (gap / 1000) * 3.6 : Infinity;
       if (gap <= 0 || speed > MAX_SPEED_KMH) {
         previous = null;
+        breakNext = true;
         continue;
       }
     }
+    if (breakNext) { point.breakBefore = true; breakNext = false; }
     clean.push(point);
     previous = point;
   }
@@ -59,7 +61,7 @@ function splitContinuousSegments(points) {
     if (previous) {
       const gap = point.time - previous.time;
       const speed = gap > 0 ? distanceMeters(previous, point) / (gap / 1000) * 3.6 : Infinity;
-      if (gap > MAX_GAP_MS || gap <= 0 || speed > MAX_SPEED_KMH) flush();
+      if (point.breakBefore || gap > MAX_GAP_MS || gap <= 0 || speed > MAX_SPEED_KMH) flush();
     }
     current.push(point);
   }
