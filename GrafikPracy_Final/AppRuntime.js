@@ -2761,6 +2761,7 @@ const settings = (
         {locationDiagnostics.lastUploadError&&<Text style={S.muted}>Błąd wysyłania: {locationDiagnostics.lastUploadError}</Text>}
       </View></View>
       <Text style={S.section}>🏭 Kalibracja stref magazynów</Text>
+      <Text style={S.helpLine}>Otwórz pinezkę przyciskiem MAPA. Gdy telefon znajduje się na terenie danego magazynu, wybierz USTAW GPS. Zapisane strefy pojawią się na mapach i posłużą do rozpoznawania początku oraz końca tras.</Text>
       {WAREHOUSES.map(w=><View key={w} style={S.option}>
         <View style={{flex:1}}><Text style={S.optionText}>{w}</Text><Text style={S.muted}>{warehouseGeo[w]?'📍 '+Number(warehouseGeo[w].latitude).toFixed(5)+', '+Number(warehouseGeo[w].longitude).toFixed(5):'brak punktu GPS'}</Text></View>
         <View style={{flexDirection:'row',gap:6}}><TouchableOpacity style={S.btn} onPress={()=>Linking.openURL(WAREHOUSE_MAP_LINKS[w]||'https://maps.google.com')}><Text style={S.btnText}>MAPA</Text></TouchableOpacity><TouchableOpacity style={S.btn} onPress={()=>calibrateWarehouse(w)}><Text style={S.btnText}>USTAW GPS</Text></TouchableOpacity></View>
