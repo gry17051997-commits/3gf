@@ -1,8 +1,8 @@
 {
   "expo": {
     "name": "3gf",
-    "slug": "grafikpracyapp",
-    "version": "1.2.9",
+    "slug": "grafikpracy-3gf",
+    "version": "1.3.0",
     "orientation": "portrait",
     "newArchEnabled": false,
     "userInterfaceStyle": "dark",
@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "pl.grafikpracy.threegf",
-      "versionCode": 30,
+      "versionCode": 31,
       "adaptiveIcon": {
         "foregroundImage": "./icon-512.png",
         "backgroundColor": "#11151c"
@@ -24,7 +24,8 @@
         "android.permission.ACCESS_BACKGROUND_LOCATION",
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_LOCATION",
-        "android.permission.POST_NOTIFICATIONS"
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.REQUEST_INSTALL_PACKAGES"
       ]
     },
     "extra": {
@@ -38,13 +39,14 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Grafik Pracy używa lokalizacji służbowego telefonu, aby pokazywać auto na żywo i automatycznie dobierać raporty.",
-          "locationAlwaysAndWhenInUsePermission": "Grafik Pracy używa lokalizacji służbowego telefonu w tle, aby pokazywać auto na żywo i automatycznie dobierać raporty.",
+          "locationWhenInUsePermission": "3gf używa lokalizacji telefonu, aby rejestrować i udostępniać pozycję oraz historię przejazdów.",
+          "locationAlwaysAndWhenInUsePermission": "3gf używa lokalizacji telefonu w tle, aby rejestrować przejazdy i udostępniać pozycję na żywo.",
           "isAndroidBackgroundLocationEnabled": true,
           "isAndroidForegroundServiceEnabled": true
         }
       ]
     ],
-    "entryPoint": "./index.js"
+    "entryPoint": "./index.js",
+    "scheme": "grafikpracy3gf"
   }
 }
