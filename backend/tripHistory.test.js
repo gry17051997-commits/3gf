@@ -107,6 +107,21 @@ test('buildTrips groups by scheduled driver and splits when the driver changes',
   assert.deepEqual(trips.map(t=>t.driverKey).sort(),['M','P']);
 });
 
+test('buildTrips keeps one assigned shift together across long GPS gaps and stops', () => {
+  const shift = {driver_key:'P',shift_date:'2026-10-17',shift_number:2};
+  const rows = [
+    {...point(70,'2026-10-17T08:00:00Z',51.0,17.0,10),...shift},
+    {...point(71,'2026-10-17T08:00:10Z',51.0045,17.0,10),...shift},
+    {...point(72,'2026-10-17T08:40:00Z',51.0045,17.0,0),...shift},
+    {...point(73,'2026-10-17T09:20:00Z',51.0045,17.0,0),...shift},
+    {...point(74,'2026-10-17T09:21:00Z',51.009,17.0,10),...shift}
+  ];
+  const trips = buildTrips(rows,{includePoints:true});
+  assert.equal(trips.length,1);
+  assert.equal(trips[0].pointCount,5);
+  assert.equal(trips[0].driverKey,'P');
+});
+
 test('buildTrips excludes routes shorter than 500 metres', () => {
   const rows=[
     point(50,'2026-10-17T08:00:00Z',51,17,10),
