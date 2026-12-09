@@ -417,3 +417,13 @@ test('GPS trip is labelled with its detected warehouse origin and destination', 
   assert.equal(route.destination.name,'ECE');
   assert.equal(route.label,'PNT A → ECE');
 });
+
+test('live and trip maps render configured warehouse pins and map links', () => {
+  const live=fs.readFileSync(new URL('../LiveLocationDashboard.js',import.meta.url),'utf8');
+  const trips=fs.readFileSync(new URL('../TripHistoryPanel.js',import.meta.url),'utf8');
+  assert.match(live,/getWarehouseLocations\(warehouseGeo\)/);
+  assert.match(live,/bindTooltip\(w\.name/);
+  assert.match(trips,/getWarehouseLocations\(warehouseGeo\)/);
+  assert.match(trips,/Otwórz w Google Maps/);
+  assert.match(trips,/getTripWarehouseRoute/);
+});
