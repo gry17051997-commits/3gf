@@ -58,7 +58,7 @@ test('buildTrips closes a trip after a prolonged stationary stop', () => {
     point(23, '2026-10-17T08:00:30Z', 51.0045, 17.0, 0),
     point(24, '2026-10-17T08:35:00Z', 51.0045, 17.0, 0),
     point(25, '2026-10-17T08:36:00Z', 51.02, 17.0, 10),
-    point(26, '2026-10-17T08:36:10Z', 51.026, 17.0, 10)
+    point(26, '2026-10-17T08:36:10Z', 51.0245, 17.0, 10)
   ];
   const trips = buildTrips(rows);
   assert.equal(trips.length, 2);
@@ -98,7 +98,7 @@ test('buildTrips includes a stop that continues through the last GPS sample', ()
 test('buildTrips groups by scheduled driver and splits when the driver changes', () => {
   const rows = [
     {...point(40,'2026-10-17T08:00:00Z',51,17,10),driver_key:'P'},
-    {...point(41,'2026-10-17T08:00:10Z',51.006,17,10),driver_key:'P'},
+    {...point(41,'2026-10-17T08:00:10Z',51.0045,17,10),driver_key:'P'},
     {...point(42,'2026-10-17T08:00:20Z',51.02,17,10),driver_key:'M'},
     {...point(43,'2026-10-17T08:00:30Z',51.0245,17,10),driver_key:'M'}
   ];
