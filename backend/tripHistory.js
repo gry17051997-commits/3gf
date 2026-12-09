@@ -157,7 +157,7 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
     if (previous && (rowDriver !== previousDriver
       || String(previous.shift_date || '') !== String(row.shift_date || '')
       || String(previous.shift_number || '') !== String(row.shift_number || ''))) {
-      if (stationary.length && stationaryDuration() < stationarySplitMs) current.push(...stationary);
+      if (stationary.length) current.push(...stationary);
       flush(); current = [row]; previous = row; continue;
     }
     const previousTime = previous ? asMillis(previous.observed_at) : null;
@@ -197,7 +197,7 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
       current.push(row);
     } else if (current.length) {
       stationary.push(row);
-      if (stationaryDuration() >= stationarySplitMs) {
+      if (stationaryDuration() >= stationarySplitMs && !sameShift) {
         current.push(stationary[0]);
         groups.push(current);
         current = [];
