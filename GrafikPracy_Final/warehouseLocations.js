@@ -49,7 +49,8 @@ export const findNearestWarehouse = (point, warehouseGeo) => {
 };
 
 export const getTripWarehouseRoute = (trip, warehouseGeo) => {
-  const origin = findNearestWarehouse(trip?.start || trip?.points?.[0], warehouseGeo);
-  const destination = findNearestWarehouse(trip?.end || trip?.points?.[trip.points.length - 1], warehouseGeo);
+  const points = Array.isArray(trip?.points) ? trip.points : [];
+  const origin = findNearestWarehouse(trip?.start || points[0], warehouseGeo);
+  const destination = findNearestWarehouse(trip?.end || points[points.length - 1], warehouseGeo);
   return {origin, destination, label: origin && destination ? origin.name + ' → ' + destination.name : origin ? origin.name + ' → poza magazynem' : destination ? 'spoza magazynu → ' + destination.name : null};
 };
