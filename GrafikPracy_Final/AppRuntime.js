@@ -25,6 +25,7 @@ import * as Clipboard from 'expo-clipboard';
 import {captureRef} from 'react-native-view-shot';
 import * as Location from 'expo-location';
 import LiveLocationDashboard from './LiveLocationDashboard';
+import {WAREHOUSE_MAP_LINKS} from './warehouseLocations';
 import {getVehicleLocationConfig, saveVehicleLocationAssignment, startVehicleLocationTracking, stopVehicleLocationTracking, ensureVehicleLocationTracking, forceRestartVehicleLocationTracking, normalizeVehicleId, getLocationDeviceToken, setLocationDeviceToken, getLocationDiagnostics, LOCATION_CONFIG_KEY} from './LocationService';
 import {CENTRAL_API_ENABLED, db} from './firebaseConfig';
 import {apiLogin,apiLogout,apiMe,api,collection,doc,setDoc,getDoc,onSnapshot,serverTimestamp,addDoc,query,where,updateDoc,deleteField,orderBy,limit,runTransaction} from './apiClient';
@@ -2762,7 +2763,7 @@ const settings = (
       <Text style={S.section}>🏭 Kalibracja stref magazynów</Text>
       {WAREHOUSES.map(w=><View key={w} style={S.option}>
         <View style={{flex:1}}><Text style={S.optionText}>{w}</Text><Text style={S.muted}>{warehouseGeo[w]?'📍 '+Number(warehouseGeo[w].latitude).toFixed(5)+', '+Number(warehouseGeo[w].longitude).toFixed(5):'brak punktu GPS'}</Text></View>
-        <TouchableOpacity style={S.btn} onPress={()=>calibrateWarehouse(w)}><Text style={S.btnText}>USTAW GPS</Text></TouchableOpacity>
+        <View style={{flexDirection:'row',gap:6}}><TouchableOpacity style={S.btn} onPress={()=>Linking.openURL(WAREHOUSE_MAP_LINKS[w]||'https://maps.google.com')}><Text style={S.btnText}>MAPA</Text></TouchableOpacity><TouchableOpacity style={S.btn} onPress={()=>calibrateWarehouse(w)}><Text style={S.btnText}>USTAW GPS</Text></TouchableOpacity></View>
       </View>)}
 
       <Text style={S.section}>📋 Raporty godzinowe</Text>
