@@ -149,9 +149,11 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
   for (const row of valid) {
     const rowDriver = String(row.driver_key || row.driverKey || '').toUpperCase();
     const previousDriver = previous ? String(previous.driver_key || previous.driverKey || '').toUpperCase() : rowDriver;
-    const sameShift = previous
-      && String(previous.shift_date || '') === String(row.shift_date || '')
-      && String(previous.shift_number || '') === String(row.shift_number || '');
+    const sameShift = !!previous
+      && previous.shift_date != null && row.shift_date != null
+      && previous.shift_number != null && row.shift_number != null
+      && String(previous.shift_date).slice(0,10) === String(row.shift_date).slice(0,10)
+      && String(previous.shift_number) === String(row.shift_number);
     if (previous && (rowDriver !== previousDriver
       || String(previous.shift_date || '') !== String(row.shift_date || '')
       || String(previous.shift_number || '') !== String(row.shift_number || ''))) {
