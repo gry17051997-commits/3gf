@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {getWarehouseLocations, findNearestWarehouse, getTripWarehouseRoute} from '../warehouseLocations.js';
 import {
   canAssignPersonToDay,
   maxAdditionalAssignments,
@@ -381,4 +382,38 @@ test('Now dashboard ignores malformed week days and shifts instead of dereferenc
   assert.match(source, /dayShifts=Array\.isArray\(d\.shifts\)\?d\.shifts:\[\]/);
   assert.match(source, /if\(!rawShift \|\| typeof rawShift!=='object' \|\| Array\.isArray\(rawShift\) \|\| !rawShift\.person\)return/);
   assert.doesNotMatch(source, /\(w\|\|\[\]\)\.forEach\(\(d,di\)=>\(d\.shifts\|\|\[\]\)\.forEach/);
+});
+
+test('warehouse map locations include configured coordinates and Google Maps links only', () => {
+  const locations=getWarehouseLocations({
+    'PNT A':{latitude:51,longitude:16,radius:220},
+    'ECE':{latitude:51.01,longitude:16.01,radius:250},
+    'UNKNOWN':{latitude:51.02,longitude:16.02}
+  });
+  assert.equal(locations.length,2);
+  assert.equal(locations.find(x=>x.name==='PNT A').mapUrl,'https://maps.app.goo.gl/7AE6U1L3m8qJDAiWA');
+  assert.equal(locations.find(x=>x.name==='ECE').radius,250);
+});
+
+test('warehouse detection uses the configured radius and nearest matching warehouse', () => {
+  const geo={
+    'PNT A':{latitude:51,longitude:16,radius:220},
+    'ECE':{latitude:51.01,longitude:16.01,radius:220}
+  };
+  assert.equal(findNearestWarehouse({latitude:51.0003,longitude:16.0003},geo)?.name,'PNT A');
+  assert.equal(findNearestWarehouse({latitude:51.05,longitude:16.05},geo),null);
+});
+
+test('GPS trip is labelled with its detected warehouse origin and destination', () => {
+  const geo={
+    'PNT A':{latitude:51,longitude:16,radius:220},
+    'ECE':{latitude:51.01,longitude:16.01,radius:220}
+  };
+  const route=getTripWarehouseRoute({
+    start:{latitude:51.0002,longitude:16.0002},
+    end:{latitude:51.0102,longitude:16.0102}
+  },geo);
+  assert.equal(route.origin.name,'PNT A');
+  assert.equal(route.destination.name,'ECE');
+  assert.equal(route.label,'PNT A → ECE');
 });
