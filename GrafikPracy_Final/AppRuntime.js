@@ -2085,9 +2085,15 @@ export default function App() {
       result.all.hours += currentWeekHours;
       const rate = RATES[currentWeekHours] ?? RATES[10];
       result.all.money += rate;
-      result[s.person].shifts++;
-      result[s.person].hours += currentWeekHours;
-      result[s.person].money += rate;
+      // Legacy/cloud schedules may contain a person key that is not one of
+      // the built-in P/M/L summary buckets. Count the shift globally, but
+      // never dereference a missing per-person bucket during render.
+      const personTotals = result[s.person];
+      if (personTotals) {
+        personTotals.shifts++;
+        personTotals.hours += currentWeekHours;
+        personTotals.money += rate;
+      }
     }));
     return result;
   },[currentWeek,currentWeekHours]);
