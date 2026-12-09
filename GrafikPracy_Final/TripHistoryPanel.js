@@ -98,7 +98,7 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false}) {
       const result = await apiGetGpsTrip(vehicleId, trip.id, {matched:true,range:historyRange});
       const detail = result?.trip || result;
       setSelected(detail);
-      const segments = Array.isArray(result?.matchedSegments) ? result.matchedSegments : [];
+      const segments = result?.matched === true && Array.isArray(result?.matchedSegments) ? result.matchedSegments : [];
       setMatchedSegments(segments);
       setMatchingStatus(result?.matched ? 'Ślad dopasowany do przebiegu dróg' : 'Pokazano oczyszczony ślad GPS, dopasowanie drogowe niedostępne');
     } catch (e) { setError(String(e?.message || 'Nie udało się otworzyć trasy')); }
