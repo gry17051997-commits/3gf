@@ -51,3 +51,11 @@ test('impossible GPS jumps are split away from valid matched segments',async()=>
   assert.equal(result.matchedSegments.length,1);
   assert.equal(result.matchedSegments[0].length,2);
 });
+test('partial OSRM failures do not produce a falsely complete road-matched route',async()=>{
+  clearMapMatchingCache();
+  let calls=0;
+  const result=await matchGpsPoints(makePoints(205),{vehicleId:'v6',tripId:'partial',fetchImpl:async url=>{calls++;return calls===2?{ok:false}:matchedResponse(url);}});
+  assert.equal(calls,3);
+  assert.equal(result.matched,false);
+  assert.deepEqual(result.matchedSegments,[]);
+});
