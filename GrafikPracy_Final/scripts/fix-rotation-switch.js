@@ -13,7 +13,7 @@ let s = fs.readFileSync(file, 'utf8');
 if (!s.includes('const changeRotation = k =>')) {
   const markers = ["  const newWeek = () => {\n","  const openWeekSetup = next => {\n","  const moveWeek = n => ","  const todayWeek = () => ","  const changeHours = h => {\n"];
   const marker = markers.find(m => s.includes(m));
-  const fn = `  const changeRotation = k => {\n    if (readOnly) return;\n    setRotation(k);\n    setWeeks(prev => {\n      const existing = prev[wkKey];\n      if (!existing) return {...prev,[wkKey]:generateWeek(k,warehouse)};\n      const next = cloneWeek(existing);\n      next.forEach(d => d.shifts.forEach(s => {\n        if (s.manual || s.locked || s.person === 'L') return;\n        if (s.person === 'P') s.person = 'M';\n        else if (s.person === 'M') s.person = 'P';\n      }));\n      return {...prev,[wkKey]:next};\n    });\n  };\n\n`;
+  const fn = `  const changeRotation = k => {\n    if (readOnly) return;\n    setRotation(k);\n    setWeeks(prev => {\n      const existing = prev[wkKey];\n      if (!existing) return {...prev,[wkKey]:generateWeek(k,warehouse)};\n      const next = cloneWeek(existing);\n      next.forEach(d => (Array.isArray(d?.shifts) ? d.shifts : []).forEach(s => {\n        if (s.manual || s.locked || s.person === 'L') return;\n        if (s.person === 'P') s.person = 'M';\n        else if (s.person === 'M') s.person = 'P';\n      }));\n      return {...prev,[wkKey]:next};\n    });\n  };\n\n`;
   if (marker) s = s.replace(marker, fn + marker, 1);
 }
 
