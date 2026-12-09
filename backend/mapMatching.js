@@ -70,7 +70,7 @@ function splitContinuousSegments(points) {
 }
 
 const cacheKey = (vehicleId, tripId, points) =>
-  [vehicleId, tripId, points.map(point => point.time + ':' + point.latitude.toFixed(6) + ',' + point.longitude.toFixed(6)).join(';')].join('|');
+  [vehicleId, tripId, points.map(point => point.time + ':' + point.latitude.toFixed(6) + ',' + point.longitude.toFixed(6) + ':' + (point.accuracy ?? '')).join(';')].join('|');
 
 export async function matchGpsPoints(inputPoints, {
   vehicleId = '', tripId = '',
@@ -82,6 +82,7 @@ export async function matchGpsPoints(inputPoints, {
   if (resultCache.has(key)) return cloneResult(resultCache.get(key));
 
   const matchedSegments = [];
+  let allChunksMatched = true;
   let base = String(osrmUrl || 'https://router.project-osrm.org');
   while (base.endsWith('/')) base = base.slice(0, -1);
 
@@ -95,6 +96,7 @@ export async function matchGpsPoints(inputPoints, {
         timestamps:chunk.map(point => String(Math.floor(point.time / 1000))).join(';'),
         radiuses:chunk.map(point => String(Math.max(10, Math.min(50, Math.round(point.accuracy ?? 25))))).join(';')
       });
+      let chunkMatched = false;
       try {
         const controller = new AbortController();
         let timer, response;
@@ -104,25 +106,34 @@ export async function matchGpsPoints(inputPoints, {
             new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(new Error('OSRM_TIMEOUT')); }, timeoutMs); })
           ]);
         } finally { if (timer) clearTimeout(timer); }
-        if (!response?.ok) continue;
+        if (!response?.ok) { allChunksMatched = false; continue; }
         const payload = await response.json();
-        if (payload?.code !== 'Ok' || !Array.isArray(payload.matchings)) continue;
+        if (payload?.code !== 'Ok' || !Array.isArray(payload.matchings) || payload.matchings.length === 0) { allChunksMatched = false; continue; }
+        let chunkValid = true;
+        const chunkSegments = [];
         for (const matching of payload.matchings) {
-          if (Number(matching.confidence) < 0.4 || !Array.isArray(matching.geometry?.coordinates)) continue;
+          const confidence = numeric(matching.confidence);
+          if (confidence == null || confidence < 0.4 || !Array.isArray(matching.geometry?.coordinates)) { chunkValid = false; break; }
           const segment = matching.geometry.coordinates
             .filter(pair => Array.isArray(pair) && Number.isFinite(Number(pair[0])) && Number.isFinite(Number(pair[1]))
               && Math.abs(Number(pair[1])) <= 90 && Math.abs(Number(pair[0])) <= 180)
             .map(([lon,lat]) => [Number(lat), Number(lon)]);
-          if (segment.length > 1) matchedSegments.push(segment);
+          if (segment.length > 1) chunkSegments.push(segment);
         }
+        if (chunkValid && chunkSegments.length > 0) {
+          matchedSegments.push(...chunkSegments);
+          chunkMatched = true;
+        } else allChunksMatched = false;
       } catch {
-        // Keep unmatched portions separate. The client may show their raw GPS
-        // samples as an explicitly uncorrected fallback, never as road-matched geometry.
+        allChunksMatched = false;
+        // Unmatched portions remain separate and are shown as raw GPS fallback by the client.
       }
+      if (!chunkMatched) allChunksMatched = false;
     }
   }
 
-  const result = {matchedSegments, matched:matchedSegments.length > 0};
+  const matched = allChunksMatched && matchedSegments.length > 0;
+  const result = {matchedSegments:matched ? matchedSegments : [], matched};
   cacheResult(key, result);
   return cloneResult(result);
 }
