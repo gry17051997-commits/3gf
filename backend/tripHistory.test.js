@@ -10,9 +10,9 @@ const point = (id, at, latitude, longitude, speed = 10) => ({
 test('buildTrips separates independent trips after a long GPS gap', () => {
   const rows = [
     point(1, '2026-10-17T08:00:00Z', 51.0, 17.0),
-    point(2, '2026-10-17T08:00:10Z', 51.006, 17.0),
+    point(2, '2026-10-17T08:00:10Z', 51.0045, 17.0),
     point(3, '2026-10-17T09:00:00Z', 51.1, 17.1),
-    point(4, '2026-10-17T09:00:10Z', 51.106, 17.1)
+    point(4, '2026-10-17T09:00:10Z', 51.1045, 17.1)
   ];
   const trips = buildTrips(rows, { vehicleId: 'vehicle-1', includePoints: true });
   assert.equal(trips.length, 2);
@@ -36,7 +36,7 @@ test('buildTrips calculates duration, distance and speed statistics', () => {
 
 test('invalid rows are ignored and duplicate ordering remains stable', () => {
   const rows = [
-    point(2, '2026-10-17T08:00:10Z', 51.006, 17.0),
+    point(2, '2026-10-17T08:00:10Z', 51.0045, 17.0),
     point(1, '2026-10-17T08:00:00Z', 51.0, 17.0),
     { id: 3, observed_at: 'invalid', latitude: 0, longitude: 0 }
   ];
@@ -53,10 +53,10 @@ test('distance is zero for identical coordinates', () => {
 test('buildTrips closes a trip after a prolonged stationary stop', () => {
   const rows = [
     point(20, '2026-10-17T08:00:00Z', 51.0, 17.0, 10),
-    point(21, '2026-10-17T08:00:10Z', 51.006, 17.0, 10),
-    point(22, '2026-10-17T08:00:10Z', 51.006, 17.0, 0),
-    point(23, '2026-10-17T08:00:30Z', 51.006, 17.0, 0),
-    point(24, '2026-10-17T08:35:00Z', 51.006, 17.0, 0),
+    point(21, '2026-10-17T08:00:10Z', 51.0045, 17.0, 10),
+    point(22, '2026-10-17T08:00:10Z', 51.0045, 17.0, 0),
+    point(23, '2026-10-17T08:00:30Z', 51.0045, 17.0, 0),
+    point(24, '2026-10-17T08:35:00Z', 51.0045, 17.0, 0),
     point(25, '2026-10-17T08:36:00Z', 51.02, 17.0, 10),
     point(26, '2026-10-17T08:36:10Z', 51.026, 17.0, 10)
   ];
@@ -68,9 +68,9 @@ test('buildTrips closes a trip after a prolonged stationary stop', () => {
 
 test('buildTrips handles newest-first database results without losing chronology', () => {
   const newestFirst = [
-    point(4, '2026-10-17T09:00:10Z', 51.106, 17.1),
+    point(4, '2026-10-17T09:00:10Z', 51.1045, 17.1),
     point(3, '2026-10-17T09:00:00Z', 51.1, 17.1),
-    point(2, '2026-10-17T08:00:10Z', 51.006, 17.0),
+    point(2, '2026-10-17T08:00:10Z', 51.0045, 17.0),
     point(1, '2026-10-17T08:00:00Z', 51.0, 17.0)
   ];
   const trips = buildTrips(newestFirst, { includePoints: true });
@@ -84,10 +84,10 @@ test('buildTrips handles newest-first database results without losing chronology
 test('buildTrips includes a stop that continues through the last GPS sample', () => {
   const rows = [
     point(30, '2026-10-17T08:00:00Z', 51.0, 17.0, 10),
-    point(31, '2026-10-17T08:00:10Z', 51.006, 17.0, 10),
-    point(32, '2026-10-17T08:01:00Z', 51.006, 17.0, 0),
-    point(33, '2026-10-17T08:02:00Z', 51.006, 17.0, 0),
-    point(34, '2026-10-17T08:03:00Z', 51.006, 17.0, 0)
+    point(31, '2026-10-17T08:00:10Z', 51.0045, 17.0, 10),
+    point(32, '2026-10-17T08:01:00Z', 51.0045, 17.0, 0),
+    point(33, '2026-10-17T08:02:00Z', 51.0045, 17.0, 0),
+    point(34, '2026-10-17T08:03:00Z', 51.0045, 17.0, 0)
   ];
   const [trip] = buildTrips(rows);
   assert.equal(trip.stops.length, 1);
@@ -100,7 +100,7 @@ test('buildTrips groups by scheduled driver and splits when the driver changes',
     {...point(40,'2026-10-17T08:00:00Z',51,17,10),driver_key:'P'},
     {...point(41,'2026-10-17T08:00:10Z',51.006,17,10),driver_key:'P'},
     {...point(42,'2026-10-17T08:00:20Z',51.02,17,10),driver_key:'M'},
-    {...point(43,'2026-10-17T08:00:30Z',51.026,17,10),driver_key:'M'}
+    {...point(43,'2026-10-17T08:00:30Z',51.0245,17,10),driver_key:'M'}
   ];
   const trips=buildTrips(rows);
   assert.equal(trips.length,2);
