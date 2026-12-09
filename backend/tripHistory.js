@@ -149,14 +149,19 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
   for (const row of valid) {
     const rowDriver = String(row.driver_key || row.driverKey || '').toUpperCase();
     const previousDriver = previous ? String(previous.driver_key || previous.driverKey || '').toUpperCase() : rowDriver;
-    if (previous && rowDriver !== previousDriver) {
+    const sameShift = previous
+      && String(previous.shift_date || '') === String(row.shift_date || '')
+      && String(previous.shift_number || '') === String(row.shift_number || '');
+    if (previous && (rowDriver !== previousDriver
+      || String(previous.shift_date || '') !== String(row.shift_date || '')
+      || String(previous.shift_number || '') !== String(row.shift_number || ''))) {
       if (stationary.length && stationaryDuration() < stationarySplitMs) current.push(...stationary);
       flush(); current = [row]; previous = row; continue;
     }
     const previousTime = previous ? asMillis(previous.observed_at) : null;
     const rowTime = asMillis(row.observed_at);
     const gap = previousTime == null ? 0 : rowTime - previousTime;
-    if (previous && gap > gapMs) {
+    if (previous && gap > gapMs && !sameShift) {
       if (stationary.length && stationaryDuration() < stationarySplitMs) current.push(...stationary);
       flush();
       // Keep the first valid sample after a telemetry gap as the start candidate
@@ -174,7 +179,7 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
 
     if (isMoving) {
       if (stationary.length) {
-        if (stationaryDuration() >= stationarySplitMs) {
+        if (stationaryDuration() >= stationarySplitMs && !sameShift) {
           // A prolonged stop closes the previous trip. Do not connect the next
           // departure to the parked vehicle's coordinates as if it were driving.
           if (current.length) {
