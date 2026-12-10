@@ -78,8 +78,9 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
       // Treat missing speed as stationary when consecutive valid GPS fixes
       // remain within a small radius. This catches long idle periods even
       // when Android reports speed=null instead of 0 m/s.
+      const samePlace = dt > 0 && dt <= 30 * 60 * 1000 && segmentDistance <= 12;
       const stopped = (point.speedKmh != null && point.speedKmh < 3)
-        || (validSegment && segmentDistance <= 12 && !segmentMoving);
+        || (samePlace && !segmentMoving);
       if (stopped && stopStart == null) stopStart = point.observedAt;
       if (!stopped && stopStart != null) {
         const stopEnd = asMillis(previous.observedAt);
