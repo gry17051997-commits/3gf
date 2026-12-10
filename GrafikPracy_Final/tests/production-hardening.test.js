@@ -248,8 +248,8 @@ assert.ok(panel.includes('users.filter(u=>u.role===\'locator\').map(u=><Touchabl
 test('App.js stays a thin wrapper and cannot substitute static runtime fixtures', async () => {
   const fs = await import('node:fs/promises');
   const app = await fs.readFile(new URL('../App.js', import.meta.url), 'utf8');
-  assert.match(app, /import AppRuntime from '\.\/AppRuntime'/);
-assert.ok(app.includes('return <CrashBoundary><AppRuntime /></CrashBoundary>;'));
+  assert.match(app, /import TelematicsApp from '\.\/TelematicsApp'/);
+assert.ok(app.includes('return <CrashBoundary><TelematicsApp /></CrashBoundary>;'));
   assert.doesNotMatch(app, /export const/);
 });
 
@@ -390,7 +390,7 @@ test('warehouse map locations include configured coordinates and Google Maps lin
     'ECE':{latitude:51.01,longitude:16.01,radius:250},
     'UNKNOWN':{latitude:51.02,longitude:16.02}
   });
-  assert.equal(locations.length,10);
+  assert.equal(locations.length,11);
   assert.equal(locations.find(x=>x.name==='PNT A').latitude,51);
   assert.equal(locations.find(x=>x.name==='PNT A').longitude,16);
   assert.equal(locations.find(x=>x.name==='PNT A').mapUrl,'https://maps.app.goo.gl/7AE6U1L3m8qJDAiWA');
@@ -448,7 +448,7 @@ test('manual warehouse calibration overrides defaults without removing other war
   const locations = getWarehouseLocations({
     'PNT A': {latitude:51.1, longitude:16.1, radius:90}
   });
-  assert.equal(locations.length, 10);
+  assert.equal(locations.length, 11);
   const pntA = locations.find(location => location.name === 'PNT A');
   assert.equal(pntA.latitude, 51.1);
   assert.equal(pntA.longitude, 16.1);

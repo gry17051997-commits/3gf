@@ -5,6 +5,7 @@ import {WebView} from 'react-native-webview';
 import {apiLogin,apiLogout,apiMe,apiGetGps,apiGetMyGps} from './apiClient';
 import {getLocationDeviceToken,setLocationDeviceToken,getVehicleLocationConfig,getLocationDiagnostics,startVehicleLocationTracking,stopVehicleLocationTracking,ensureVehicleLocationTracking} from './LocationService';
 import TripHistoryPanel from './TripHistoryPanel';
+import {getWarehouseLocations} from './warehouseLocations';
 
 const USER_CACHE_KEY='3gf-cached-user-v1';
 const APP_VERSION=require('./app.json').expo.version;
@@ -19,7 +20,7 @@ const MAPTILER_KEY=String(process.env.EXPO_PUBLIC_MAPTILER_KEY||'').trim();
 const TILE_URL=MAPTILER_KEY
   ? 'https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key='+MAPTILER_KEY
   : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const MAP_HTML='<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><style>html,body,#map{height:100%;width:100%;margin:0;background:#101722}.leaflet-control-attribution{font-size:9px}</style></head><body><div id="map"></div><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>const map=L.map("map",{zoomControl:true}).setView([51.0,16.8],7);L.tileLayer('+JSON.stringify(TILE_URL)+',{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(map);let marker=null;window.setVehiclePoint=function(lat,lon){lat=Number(lat);lon=Number(lon);if(!Number.isFinite(lat)||!Number.isFinite(lon))return;if(!marker){marker=L.marker([lat,lon]).addTo(map);}else marker.setLatLng([lat,lon]);map.setView([lat,lon],Math.max(map.getZoom(),14));};window.clearVehiclePoint=function(){if(marker){map.removeLayer(marker);marker=null;}map.setView([51.0,16.8],7);};setTimeout(()=>map.invalidateSize(true),250);</script></body></html>';
+const MAP_HTML='<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><style>html,body,#map{height:100%;width:100%;margin:0;background:#101722}.leaflet-control-attribution{font-size:9px}</style></head><body><div id="map"></div><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>const map=L.map("map",{zoomControl:true}).setView([51.0,16.8],7);L.tileLayer('+JSON.stringify(TILE_URL)+',{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(map);let marker=null;const warehouses=' + JSON.stringify(getWarehouseLocations({})) + ';warehouses.forEach(w=>{const p=L.circleMarker([w.latitude,w.longitude],{radius:7,color:"#fff",weight:2,fillColor:"#f59e0b",fillOpacity:1}).addTo(map);p.bindTooltip(w.name,{permanent:true,direction:"top"});p.bindPopup("<b>"+w.name+"</b><br><a href=\\""+w.mapUrl+"\\" target=\\"_blank\\">Otwórz magazyn</a>");});window.setVehiclePoint=function(lat,lon){lat=Number(lat);lon=Number(lon);if(!Number.isFinite(lat)||!Number.isFinite(lon))return;if(!marker){marker=L.marker([lat,lon]).addTo(map);}else marker.setLatLng([lat,lon]);map.setView([lat,lon],Math.max(map.getZoom(),14));};window.clearVehiclePoint=function(){if(marker){map.removeLayer(marker);marker=null;}map.setView([51.0,16.8],7);};setTimeout(()=>map.invalidateSize(true),250);</script></body></html>';
 
 const styles={
   root:{flex:1,backgroundColor:'#0b0f16'},
@@ -344,6 +345,11 @@ export default function TelematicsApp(){
         <Text style={styles.muted}>{hasPosition?latitude.toFixed(5)+', '+longitude.toFixed(5):'Brak odebranej pozycji GPS'}{ageMinutes!==null?' · '+ageMinutes+' min temu':''}</Text>
         <View style={styles.map}>{Platform.OS==='web'?<iframe title="Mapa 3gf" srcDoc={MAP_HTML} style={{width:'100%',height:'100%',border:0}}/>:<WebView ref={mapRef} originWhitelist={['*']} source={{html:MAP_HTML}} javaScriptEnabled domStorageEnabled onLoadEnd={()=>setMapReady(true)} onError={()=>setMapReady(false)} style={{flex:1,backgroundColor:'#0d131d'}}/>}</View>
       </>:<Text style={styles.muted}>Brak przypisanego pojazdu lub brak dostępu do lokalizacji.</Text>}
+    </View>
+
+    <View style={styles.card}>
+      <Text style={styles.title}>Magazyny i strefy GPS</Text>
+      {getWarehouseLocations({}).map((warehouse,index)=><View key={warehouse.name+'-'+index} style={{flexDirection:'row',alignItems:'center',paddingVertical:6,borderBottomWidth:index===getWarehouseLocations({}).length-1?0:1,borderBottomColor:'#293446'}}><View style={{width:9,height:9,borderRadius:5,backgroundColor:'#f59e0b',marginRight:9}}/><View style={{flex:1}}><Text style={styles.text}>{warehouse.name}</Text><Text style={styles.muted}>{warehouse.latitude.toFixed(5)}, {warehouse.longitude.toFixed(5)} · promień {warehouse.radius} m</Text></View><TouchableOpacity onPress={()=>Linking.openURL(warehouse.mapUrl)}><Text style={{color:'#80aaff',fontWeight:'800'}}>MAPA</Text></TouchableOpacity></View>)}
     </View>
 
     <View style={styles.card}>
