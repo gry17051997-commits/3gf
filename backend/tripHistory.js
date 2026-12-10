@@ -66,13 +66,20 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
       const segmentDistance = distanceMeters(previous, point);
       // Gaps and implausible jumps are not used for distance or speed statistics.
       const derivedSpeed = dt > 0 ? segmentDistance / (dt / 1000) * 3.6 : Infinity;
-      if (dt > 0 && dt <= MAX_SEGMENT_GAP_MS && segmentDistance <= 2000 && derivedSpeed <= 200) {
+      const validSegment = dt > 0 && dt <= MAX_SEGMENT_GAP_MS && segmentDistance <= 2000 && derivedSpeed <= 200;
+      const measuredMoving = (previous.speedKmh ?? 0) >= MIN_MOVING_SPEED_KMH
+        || (point.speedKmh ?? 0) >= MIN_MOVING_SPEED_KMH;
+      const inferredMoving = previous.speedKmh == null && point.speedKmh == null && derivedSpeed >= MIN_MOVING_SPEED_KMH;
+      const segmentMoving = validSegment && (measuredMoving || inferredMoving);
+      if (segmentMoving) {
         distance += segmentDistance;
-        if ((previous.speedKmh ?? 0) >= MIN_MOVING_SPEED_KMH || (point.speedKmh ?? 0) >= MIN_MOVING_SPEED_KMH) {
-          drivingMs += dt;
-        }
+        drivingMs += dt;
       }
-      const stopped = point.speedKmh != null && point.speedKmh < 3;
+      // Treat missing speed as stationary when consecutive valid GPS fixes
+      // remain within a small radius. This catches long idle periods even
+      // when Android reports speed=null instead of 0 m/s.
+      const stopped = (point.speedKmh != null && point.speedKmh < 3)
+        || (validSegment && segmentDistance <= 12 && !segmentMoving);
       if (stopped && stopStart == null) stopStart = point.observedAt;
       if (!stopped && stopStart != null) {
         const stopEnd = asMillis(previous.observedAt);
@@ -154,6 +161,13 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
       && previous.shift_number != null && row.shift_number != null
       && String(previous.shift_date).slice(0,10) === String(row.shift_date).slice(0,10)
       && String(previous.shift_number) === String(row.shift_number);
+    if (!previous) {
+      // Retain the first GPS fix as the trip start candidate. Previously it
+      // was discarded because current stayed empty until the first moving fix.
+      current = [row];
+      previous = row;
+      continue;
+    }
     if (previous && (rowDriver !== previousDriver
       || String(previous.shift_date || '') !== String(row.shift_date || '')
       || String(previous.shift_number || '') !== String(row.shift_number || ''))) {
