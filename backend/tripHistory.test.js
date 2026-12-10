@@ -50,7 +50,7 @@ test('distance is zero for identical coordinates', () => {
   assert.equal(distanceMeters({ latitude: 51, longitude: 17 }, { latitude: 51, longitude: 17 }), 0);
 });
 
-test('buildTrips closes a trip after a prolonged stationary stop', () => {
+test('buildTrips keeps a prolonged stationary stop inside the trip and reports it', () => {
   const rows = [
     point(20, '2026-10-17T08:00:00Z', 51.0, 17.0, 10),
     point(21, '2026-10-17T08:00:10Z', 51.0045, 17.0, 10),
@@ -61,9 +61,10 @@ test('buildTrips closes a trip after a prolonged stationary stop', () => {
     point(26, '2026-10-17T08:36:10Z', 51.0245, 17.0, 10)
   ];
   const trips = buildTrips(rows);
-  assert.equal(trips.length, 2);
-  assert.equal(trips[0].id, 'trip-25');
-  assert.equal(trips[1].id, 'trip-20');
+  assert.equal(trips.length, 1);
+  assert.equal(trips[0].id, 'trip-20');
+  assert.equal(trips[0].stops.length, 1);
+  assert.ok(trips[0].stops[0].durationSeconds >= 34 * 60);
 });
 
 test('buildTrips handles newest-first database results without losing chronology', () => {
