@@ -20,7 +20,10 @@ export const DEFAULT_WAREHOUSE_GEO = Object.freeze({
   'GLP': {latitude:50.9960831, longitude:16.9458874, radius:220},
   'SP3': {latitude:51.0047273, longitude:16.8875672, radius:220},
   'UNICO': {latitude:51.0074463, longitude:16.8946666, radius:220},
-  'ECE': {latitude:51.0169755, longitude:16.7504107, radius:220},
+  'ECE': {
+    latitude:51.0169755, longitude:16.7504107, radius:220,
+    additionalPoints:[{latitude:51.01866, longitude:16.74644, radius:220}]
+  },
   'DC1': {latitude:51.0150493, longitude:16.7373467, radius:220},
   'DC2': {latitude:51.0143134, longitude:16.7397359, radius:220},
   'DC3': {latitude:51.0145933, longitude:16.7413817, radius:220}
@@ -48,13 +51,16 @@ export const getWarehouseLocations = warehouseGeo => {
   const merged = {...DEFAULT_WAREHOUSE_GEO, ...overrides};
   return Object.entries(merged)
     .filter(([name, point]) => validPoint(point) && WAREHOUSE_MAP_LINKS[name])
-    .map(([name, point]) => ({
-      name,
-      latitude: Number(point.latitude),
-      longitude: Number(point.longitude),
-      radius: Math.max(50, Math.min(1000, Number(point.radius) || 220)),
-      mapUrl: WAREHOUSE_MAP_LINKS[name]
-    }));
+    .flatMap(([name, point]) => [point, ...(Array.isArray(point.additionalPoints) ? point.additionalPoints : [])]
+      .filter(validPoint)
+      .map((entry, index) => ({
+        name,
+        latitude: Number(entry.latitude),
+        longitude: Number(entry.longitude),
+        radius: Math.max(50, Math.min(1000, Number(entry.radius || point.radius) || 220)),
+        mapUrl: WAREHOUSE_MAP_LINKS[name],
+        pointIndex: index
+      })));
 };
 
 export const findNearestWarehouse = (point, warehouseGeo) => {
