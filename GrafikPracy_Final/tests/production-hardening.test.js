@@ -463,3 +463,13 @@ test('ECE geofence includes the second coordinate supplied from the live GPS scr
   assert.ok(ece.some(location => location.latitude === 51.01866 && location.longitude === 16.74644));
   assert.ok(ece.some(location => location.latitude === 51.0169755 && location.longitude === 16.7504107));
 });
+
+
+test('ECE secondary geofence survives a primary point calibration override', () => {
+  const locations = getWarehouseLocations({
+    'ECE': {latitude:51.02, longitude:16.76, radius:180}
+  }).filter(location => location.name === 'ECE');
+  assert.equal(locations.length, 2);
+  assert.ok(locations.some(location => location.latitude === 51.02 && location.longitude === 16.76));
+  assert.ok(locations.some(location => location.latitude === 51.01866 && location.longitude === 16.74644));
+});
