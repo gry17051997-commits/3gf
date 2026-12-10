@@ -164,7 +164,7 @@ test('buildTrips records a long stationary stop when GPS speed is unavailable', 
   assert.ok(trip);
   assert.equal(trip.stops.length, 1);
   assert.ok(trip.stops[0].durationSeconds >= 39 * 60);
-  assert.equal(trip.distanceKm, Number((distanceMeters(rows[0], rows[1]) + distanceMeters(rows[4], rows[5])) / 1000).toFixed(2));
+  assert.equal(trip.distanceKm, Number(((distanceMeters(rows[0], rows[1]) + distanceMeters(rows[4], rows[5])) / 1000).toFixed(2)));
 });
 
 test('buildTrips recognizes a long stop even when all GPS points belong to the same shift', () => {
