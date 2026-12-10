@@ -194,7 +194,11 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
 
     const movement = gap > 0 && gap <= MAX_SEGMENT_GAP_MS ? distanceMeters(previous, row) : 0;
     const measuredSpeed = speedKmh(row.speed);
-    const isMoving = (measuredSpeed != null && measuredSpeed >= MIN_MOVING_SPEED_KMH) || movement >= 12;
+    // Trust a valid device speed reading over GPS coordinate drift while parked.
+    // Infer movement from coordinates only when the device did not provide speed.
+    const isMoving = measuredSpeed != null
+      ? measuredSpeed >= MIN_MOVING_SPEED_KMH
+      : movement >= 12;
 
     if (isMoving) {
       if (stationary.length) {
