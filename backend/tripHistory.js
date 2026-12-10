@@ -196,28 +196,17 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
 
     if (isMoving) {
       if (stationary.length) {
-        if (stationaryDuration() >= stationarySplitMs && !sameShift) {
-          // A prolonged stop closes the previous trip. Do not connect the next
-          // departure to the parked vehicle's coordinates as if it were driving.
-          if (current.length) {
-            current.push(stationary[0]);
-            groups.push(current);
-            current = [];
-          }
-        } else {
-          current.push(...stationary);
-        }
+        // Keep a long stationary interval inside the same trip so it can be
+        // reported explicitly as a stop. A separate trip is created only after
+        // a real telemetry gap or a driver/shift boundary.
+        current.push(...stationary);
         stationary = [];
       }
       current.push(row);
     } else if (current.length) {
       stationary.push(row);
-      if (stationaryDuration() >= stationarySplitMs && !sameShift) {
-        current.push(stationary[0]);
-        groups.push(current);
-        current = [];
-        stationary = [];
-      }
+      // Do not split a trip merely because the vehicle is parked. Retain all
+      // idle samples so summarizeTrip can calculate the stop duration.
     }
     previous = row;
   }
