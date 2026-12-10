@@ -84,7 +84,7 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
       // when Android reports speed=null instead of 0 m/s.
       const samePlace = dt > 0 && dt <= 30 * 60 * 1000 && segmentDistance <= 12;
       const stopped = (point.speedKmh != null && point.speedKmh < 3)
-        || (samePlace && !segmentMoving);
+        || (samePlace && (point.speedKmh == null || point.speedKmh < MIN_MOVING_SPEED_KMH));
       if (stopped && stopStart == null) stopStart = point.observedAt;
       if (!stopped && stopStart != null) {
         const stopEnd = asMillis(previous.observedAt);
