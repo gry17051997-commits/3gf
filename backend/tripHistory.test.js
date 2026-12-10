@@ -139,3 +139,45 @@ test('buildTrips ignores GPS fixes with accuracy worse than 50 metres', () => {
   const trips=buildTrips(rows);
   assert.equal(trips.length,0);
 });
+
+
+test('buildTrips retains the first GPS fix as the actual trip start', () => {
+  const rows = [
+    point(80, '2026-10-17T08:00:00Z', 51.0, 17.0, 0),
+    point(81, '2026-10-17T08:00:10Z', 51.0045, 17.0, 10)
+  ];
+  const [trip] = buildTrips(rows, {includePoints:true});
+  assert.equal(trip.startedAt, '2026-10-17T08:00:00.000Z');
+  assert.equal(trip.points[0].id, '80');
+});
+
+test('buildTrips records a long stationary stop when GPS speed is unavailable', () => {
+  const rows = [
+    point(90, '2026-10-17T08:00:00Z', 51.0, 17.0, 10),
+    point(91, '2026-10-17T08:00:10Z', 51.0045, 17.0, 10),
+    {...point(92, '2026-10-17T08:01:00Z', 51.0045, 17.0, 0), speed:null},
+    {...point(93, '2026-10-17T08:20:00Z', 51.0045, 17.0, 0), speed:null},
+    {...point(94, '2026-10-17T08:40:00Z', 51.0045, 17.0, 0), speed:null},
+    point(95, '2026-10-17T08:41:00Z', 51.009, 17.0, 10)
+  ];
+  const [trip] = buildTrips(rows, {includePoints:true});
+  assert.ok(trip);
+  assert.equal(trip.stops.length, 1);
+  assert.ok(trip.stops[0].durationSeconds >= 39 * 60);
+  assert.equal(trip.distanceKm, Number((distanceMeters(rows[0], rows[1]) + distanceMeters(rows[4], rows[5])) / 1000).toFixed(2));
+});
+
+test('buildTrips recognizes a long stop even when all GPS points belong to the same shift', () => {
+  const shift = {driver_key:'P',shift_date:'2026-10-17',shift_number:1};
+  const rows = [
+    {...point(100,'2026-10-17T08:00:00Z',51,17,10),...shift},
+    {...point(101,'2026-10-17T08:00:10Z',51.0045,17,10),...shift},
+    {...point(102,'2026-10-17T08:01:00Z',51.0045,17,0),...shift},
+    {...point(103,'2026-10-17T08:20:00Z',51.0045,17,0),...shift},
+    {...point(104,'2026-10-17T08:40:00Z',51.0045,17,0),...shift},
+    {...point(105,'2026-10-17T08:41:00Z',51.009,17,10),...shift}
+  ];
+  const [trip] = buildTrips(rows);
+  assert.equal(trip.stops.length, 1);
+  assert.ok(trip.stops[0].durationSeconds >= 39 * 60);
+});
