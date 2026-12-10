@@ -1,4 +1,8 @@
+import {getWarehouseLocations} from '../GrafikPracy_Final/warehouseLocations.js';
+
 const TRIP_GAP_MS = 45 * 60 * 1000;
+const WAREHOUSE_STOP_SPLIT_MS = 5 * 60 * 1000;
+const WAREHOUSE_STOP_RADIUS_METERS = 500;
 const MAX_SEGMENT_GAP_MS = 2 * 60 * 1000;
 const MIN_MOVING_SPEED_KMH = 5;
 const MIN_TRIP_DISTANCE_METERS = 500;
@@ -80,7 +84,7 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
       // when Android reports speed=null instead of 0 m/s.
       const samePlace = dt > 0 && dt <= 30 * 60 * 1000 && segmentDistance <= 12;
       const stopped = (point.speedKmh != null && point.speedKmh < 3)
-        || (samePlace && !segmentMoving);
+        || (samePlace && (point.speedKmh == null || point.speedKmh < MIN_MOVING_SPEED_KMH));
       if (stopped && stopStart == null) stopStart = point.observedAt;
       if (!stopped && stopStart != null) {
         const stopEnd = asMillis(previous.observedAt);
@@ -136,7 +140,7 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
  * A trip is split after a long telemetry gap; point IDs make its ID stable
  * across requests and do not require a new database migration.
  */
-export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs = TRIP_GAP_MS, stationarySplitMs = 30 * 60 * 1000 } = {}) {
+export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs = TRIP_GAP_MS, stationarySplitMs = 30 * 60 * 1000, warehouseStopSplitMs = WAREHOUSE_STOP_SPLIT_MS, warehouseStopRadiusMeters = WAREHOUSE_STOP_RADIUS_METERS, warehouseGeo = {} } = {}) {
   const valid = (Array.isArray(rows) ? rows : [])
     .filter(row => row && row.id != null && asMillis(row.observed_at) != null
       && Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude))
@@ -145,14 +149,19 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
     .sort((a, b) => asMillis(a.observed_at) - asMillis(b.observed_at) || Number(a.id) - Number(b.id));
 
   const groups = [];
-  let current = [], stationary = [], previous = null;
+  const warehouses = getWarehouseLocations(warehouseGeo);
+  const nearestWarehouseDistance = point => warehouses.reduce((best, warehouse) =>
+    Math.min(best, distanceMeters(point, warehouse)), Infinity);
+  let current = [], stationary = [], previous = null, splitAfterWarehouseStop = false;
   const flush = () => {
     if (current.length) groups.push(current);
     current = [];
-    stationary = [];
   };
   const stationaryDuration = () => stationary.length < 2 ? 0
     : asMillis(stationary[stationary.length - 1].observed_at) - asMillis(stationary[0].observed_at);
+  const isWarehouseStop = () => stationary.length >= 2
+    && stationaryDuration() > warehouseStopSplitMs
+    && nearestWarehouseDistance(stationary[0]) < warehouseStopRadiusMeters;
 
   for (const row of valid) {
     const rowDriver = String(row.driver_key || row.driverKey || '').toUpperCase();
@@ -163,55 +172,54 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
       && String(previous.shift_date).slice(0,10) === String(row.shift_date).slice(0,10)
       && String(previous.shift_number) === String(row.shift_number);
     if (!previous) {
-      // Retain the first GPS fix as the trip start candidate. Previously it
-      // was discarded because current stayed empty until the first moving fix.
       current = [row];
       previous = row;
       continue;
     }
-    if (previous && (rowDriver !== previousDriver
+    if (rowDriver !== previousDriver
       || String(previous.shift_date || '') !== String(row.shift_date || '')
-      || String(previous.shift_number || '') !== String(row.shift_number || ''))) {
-      if (stationary.length) current.push(...stationary);
-      flush(); current = [row]; previous = row; continue;
+      || String(previous.shift_number || '') !== String(row.shift_number || '')) {
+      if (stationary.length && !splitAfterWarehouseStop) current.push(...stationary);
+      flush(); stationary = []; splitAfterWarehouseStop = false;
+      current = [row]; previous = row; continue;
     }
-    const previousTime = previous ? asMillis(previous.observed_at) : null;
+    const previousTime = asMillis(previous.observed_at);
     const rowTime = asMillis(row.observed_at);
     const gap = previousTime == null ? 0 : rowTime - previousTime;
-    if (previous && gap > gapMs && !sameShift) {
-      if (stationary.length && stationaryDuration() < stationarySplitMs) current.push(...stationary);
-      flush();
-      // Keep the first valid sample after a telemetry gap as the start candidate
-      // for the next trip; otherwise the first point is silently lost.
-      current = [row];
-      previous = row;
-      continue;
+    if (gap > gapMs && !sameShift) {
+      if (stationary.length && !splitAfterWarehouseStop && stationaryDuration() < stationarySplitMs) current.push(...stationary);
+      flush(); stationary = []; splitAfterWarehouseStop = false;
+      current = [row]; previous = row; continue;
     }
 
-    const movement = previous && gap > 0 && gap <= MAX_SEGMENT_GAP_MS
-      ? distanceMeters(previous, row) : 0;
+    const movement = gap > 0 && gap <= MAX_SEGMENT_GAP_MS ? distanceMeters(previous, row) : 0;
     const measuredSpeed = speedKmh(row.speed);
-    const isMoving = (measuredSpeed != null && measuredSpeed >= MIN_MOVING_SPEED_KMH)
-      || movement >= 12;
+    // Trust a valid device speed reading over GPS coordinate drift while parked.
+    // Infer movement from coordinates only when the device did not provide speed.
+    const isMoving = measuredSpeed != null
+      ? measuredSpeed >= MIN_MOVING_SPEED_KMH
+      : movement >= 12;
 
     if (isMoving) {
       if (stationary.length) {
-        // Keep a long stationary interval inside the same trip so it can be
-        // reported explicitly as a stop. A separate trip is created only after
-        // a real telemetry gap or a driver/shift boundary.
-        current.push(...stationary);
+        if (!splitAfterWarehouseStop) current.push(...stationary);
         stationary = [];
       }
+      splitAfterWarehouseStop = false;
       current.push(row);
-    } else if (current.length) {
+    } else if (current.length || stationary.length) {
       stationary.push(row);
-      // Do not split a trip merely because the vehicle is parked. Retain all
-      // idle samples so summarizeTrip can calculate the stop duration.
+      if (!splitAfterWarehouseStop && isWarehouseStop()) {
+        // The long warehouse dwell closes the previous leg. The dwell itself
+        // belongs to neither leg; the next moving GPS fix starts a new trip.
+        flush();
+        splitAfterWarehouseStop = true;
+      }
     }
     previous = row;
   }
 
-  if (stationary.length && stationaryDuration() < stationarySplitMs) current.push(...stationary);
+  if (stationary.length && !splitAfterWarehouseStop) current.push(...stationary);
   if (current.length) groups.push(current);
 
   // Stable ordering and IDs make each trip selectable across refreshes.

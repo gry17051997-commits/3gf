@@ -182,3 +182,38 @@ test('buildTrips recognizes a long stop even when all GPS points belong to the s
   assert.equal(trip.stops.length, 1);
   assert.ok(trip.stops[0].durationSeconds >= 39 * 60);
 });
+
+test('warehouse stop longer than five minutes splits two legs of the same shift', () => {
+  const shift={driver_key:'P',shift_date:'2026-10-17',shift_number:1};
+  const rows=[
+    {...point(199,'2026-10-17T07:59:30Z',50.9935,16.9644,10),...shift},
+    {...point(200,'2026-10-17T08:00:00Z',50.9961,16.9644,10),...shift},
+    {...point(201,'2026-10-17T08:00:30Z',50.9990,16.9644,10),...shift},
+    {...point(202,'2026-10-17T08:01:00Z',50.9990,16.9644,0),...shift},
+    {...point(203,'2026-10-17T08:04:00Z',50.9992,16.9644,0),...shift},
+    {...point(204,'2026-10-17T08:07:00Z',50.9989,16.9644,0),...shift},
+    {...point(205,'2026-10-17T08:08:00Z',51.0020,16.9644,10),...shift},
+    {...point(206,'2026-10-17T08:08:30Z',51.0050,16.9644,10),...shift},
+    {...point(207,'2026-10-17T08:09:00Z',51.0080,16.9644,10),...shift}
+  ];
+  const trips=buildTrips(rows,{includePoints:true});
+  assert.equal(trips.length,2);
+  assert.equal(trips[0].points[0].id,'205');
+  assert.equal(trips[1].points.at(-1).id,'201');
+});
+
+test('long stop away from warehouses does not split a trip', () => {
+  const shift={driver_key:'P',shift_date:'2026-10-17',shift_number:1};
+  const rows=[
+    {...point(210,'2026-10-17T08:00:00Z',51.0,17.0,10),...shift},
+    {...point(211,'2026-10-17T08:00:30Z',51.005,17.0,10),...shift},
+    {...point(212,'2026-10-17T08:01:00Z',51.005,17.0,0),...shift},
+    {...point(213,'2026-10-17T08:04:00Z',51.005,17.0,0),...shift},
+    {...point(214,'2026-10-17T08:07:00Z',51.005,17.0,0),...shift},
+    {...point(215,'2026-10-17T08:08:00Z',51.01,17.0,10),...shift},
+    {...point(216,'2026-10-17T08:08:30Z',51.015,17.0,10),...shift}
+  ];
+  const trips=buildTrips(rows,{includePoints:true});
+  assert.equal(trips.length,1);
+  assert.equal(trips[0].pointCount,7);
+});
