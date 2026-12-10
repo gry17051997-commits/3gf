@@ -193,7 +193,8 @@ test('warehouse stop longer than five minutes splits two legs of the same shift'
     {...point(203,'2026-10-17T08:04:00Z',50.9990,16.9644,0),...shift},
     {...point(204,'2026-10-17T08:07:00Z',50.9990,16.9644,0),...shift},
     {...point(205,'2026-10-17T08:08:00Z',51.0020,16.9644,10),...shift},
-    {...point(206,'2026-10-17T08:08:30Z',51.0050,16.9644,10),...shift}
+    {...point(206,'2026-10-17T08:08:30Z',51.0050,16.9644,10),...shift},
+    {...point(207,'2026-10-17T08:09:00Z',51.0080,16.9644,10),...shift}
   ];
   const trips=buildTrips(rows,{includePoints:true});
   assert.equal(trips.length,2);
