@@ -66,6 +66,7 @@ export default function TelematicsApp(){
   const [retrySessionKey,setRetrySessionKey]=useState(0);
   const [mapReady,setMapReady]=useState(false);
   const [tab,setTab]=useState('live');
+  const [warehousesExpanded,setWarehousesExpanded]=useState(false);
   const [appUpdate,setAppUpdate]=useState(null);
   const [updateCheckBusy,setUpdateCheckBusy]=useState(false);
   const [updateMessage,setUpdateMessage]=useState('');
@@ -348,8 +349,11 @@ export default function TelematicsApp(){
     </View>
 
     <View style={styles.card}>
-      <Text style={styles.title}>Magazyny i strefy GPS</Text>
-      {getWarehouseLocations({}).map((warehouse,index)=><View key={warehouse.name+'-'+index} style={{flexDirection:'row',alignItems:'center',paddingVertical:6,borderBottomWidth:index===getWarehouseLocations({}).length-1?0:1,borderBottomColor:'#293446'}}><View style={{width:9,height:9,borderRadius:5,backgroundColor:'#f59e0b',marginRight:9}}/><View style={{flex:1}}><Text style={styles.text}>{warehouse.name}</Text><Text style={styles.muted}>{warehouse.latitude.toFixed(5)}, {warehouse.longitude.toFixed(5)} · promień {warehouse.radius} m</Text></View><TouchableOpacity onPress={()=>Linking.openURL(warehouse.mapUrl)}><Text style={{color:'#80aaff',fontWeight:'800'}}>MAPA</Text></TouchableOpacity></View>)}
+      <TouchableOpacity accessibilityRole="button" accessibilityState={{expanded:warehousesExpanded}} onPress={()=>setWarehousesExpanded(value=>!value)} style={styles.row}>
+        <Text style={[styles.title,{marginBottom:0,flex:1}]}>Magazyny i strefy GPS</Text>
+        <Text style={{color:'#80aaff',fontWeight:'900'}}>{warehousesExpanded?'ZWIŃ ▲':'POKAŻ ▼'}</Text>
+      </TouchableOpacity>
+      {warehousesExpanded ? getWarehouseLocations({}).map((warehouse,index)=><View key={warehouse.name+'-'+index} style={{flexDirection:'row',alignItems:'center',paddingVertical:8,borderBottomWidth:index===getWarehouseLocations({}).length-1?0:1,borderBottomColor:'#293446'}}><View style={{width:9,height:9,borderRadius:5,backgroundColor:'#f59e0b',marginRight:9}}/><View style={{flex:1}}><Text style={styles.text}>{warehouse.name}</Text><Text style={styles.muted}>{warehouse.latitude.toFixed(5)}, {warehouse.longitude.toFixed(5)} · promień {warehouse.radius} m</Text></View><TouchableOpacity onPress={()=>Linking.openURL(warehouse.mapUrl)}><Text style={{color:'#80aaff',fontWeight:'800'}}>MAPA</Text></TouchableOpacity></View>) : null}
     </View>
 
     <View style={styles.card}>
