@@ -49,6 +49,14 @@ export const getWarehouseLocations = warehouseGeo => {
   const overrides = Object.fromEntries(Object.entries(warehouseGeo || {})
     .map(([name, point]) => [String(name).trim().toUpperCase(), point]));
   const merged = {...DEFAULT_WAREHOUSE_GEO, ...overrides};
+  // Keep the built-in secondary ECE geofence when an administrator overrides
+  // only the primary ECE point through cloud calibration.
+  for (const [name, point] of Object.entries(overrides)) {
+    const defaults = DEFAULT_WAREHOUSE_GEO[name];
+    if (defaults?.additionalPoints?.length && !Array.isArray(point?.additionalPoints)) {
+      merged[name] = {...defaults, ...point, additionalPoints: defaults.additionalPoints};
+    }
+  }
   return Object.entries(merged)
     .filter(([name, point]) => validPoint(point) && WAREHOUSE_MAP_LINKS[name])
     .flatMap(([name, point]) => [point, ...(Array.isArray(point.additionalPoints) ? point.additionalPoints : [])]
