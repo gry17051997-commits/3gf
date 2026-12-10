@@ -348,6 +348,11 @@ export default function TelematicsApp(){
     </View>
 
     <View style={styles.card}>
+      <Text style={styles.title}>Magazyny i strefy GPS</Text>
+      {getWarehouseLocations({}).map((warehouse,index)=><View key={warehouse.name+'-'+index} style={{flexDirection:'row',alignItems:'center',paddingVertical:6,borderBottomWidth:index===getWarehouseLocations({}).length-1?0:1,borderBottomColor:'#293446'}}><View style={{width:9,height:9,borderRadius:5,backgroundColor:'#f59e0b',marginRight:9}}/><View style={{flex:1}}><Text style={styles.text}>{warehouse.name}</Text><Text style={styles.muted}>{warehouse.latitude.toFixed(5)}, {warehouse.longitude.toFixed(5)} · promień {warehouse.radius} m</Text></View><TouchableOpacity onPress={()=>Linking.openURL(warehouse.mapUrl)}><Text style={{color:'#80aaff',fontWeight:'800'}}>MAPA</Text></TouchableOpacity></View>)}
+    </View>
+
+    <View style={styles.card}>
       <Text style={styles.title}>Diagnostyka GPS</Text>
       <Text style={styles.text}>Ostatni pomiar lokalny: {diagnostics.lastTaskAt?new Date(diagnostics.lastTaskAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Ostatnia wysyłka do serwera: {diagnostics.lastLiveUploadAt?new Date(diagnostics.lastLiveUploadAt).toLocaleString('pl-PL'):'brak danych'}</Text>
