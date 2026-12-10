@@ -434,7 +434,7 @@ test('live and trip maps render configured warehouse pins and map links', () => 
 
 test('all ten warehouse coordinates are available by default without manual calibration', () => {
   const locations = getWarehouseLocations({});
-  assert.equal(locations.length, 10);
+  assert.equal(locations.length, 11);
   for (const [name, point] of Object.entries(DEFAULT_WAREHOUSE_GEO)) {
     const actual = locations.find(location => location.name === name);
     assert.ok(actual, name + ' should be rendered on maps');
@@ -454,4 +454,12 @@ test('manual warehouse calibration overrides defaults without removing other war
   assert.equal(pntA.longitude, 16.1);
   assert.equal(pntA.radius, 90);
   assert.equal(locations.find(location => location.name === 'ECE').latitude, DEFAULT_WAREHOUSE_GEO.ECE.latitude);
+});
+
+
+test('ECE geofence includes the second coordinate supplied from the live GPS screenshot', () => {
+  const ece = getWarehouseLocations({}).filter(location => location.name === 'ECE');
+  assert.equal(ece.length, 2);
+  assert.ok(ece.some(location => location.latitude === 51.01866 && location.longitude === 16.74644));
+  assert.ok(ece.some(location => location.latitude === 51.0169755 && location.longitude === 16.7504107));
 });
