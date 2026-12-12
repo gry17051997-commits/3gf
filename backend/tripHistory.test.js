@@ -50,7 +50,7 @@ test('distance is zero for identical coordinates', () => {
   assert.equal(distanceMeters({ latitude: 51, longitude: 17 }, { latitude: 51, longitude: 17 }), 0);
 });
 
-test('buildTrips keeps a prolonged stationary stop inside the trip and reports it', () => {
+test('buildTrips ignores prolonged non-warehouse stops in trip statistics', () => {
   const rows = [
     point(20, '2026-10-17T08:00:00Z', 51.0, 17.0, 10),
     point(21, '2026-10-17T08:00:10Z', 51.0045, 17.0, 10),
@@ -63,8 +63,8 @@ test('buildTrips keeps a prolonged stationary stop inside the trip and reports i
   const trips = buildTrips(rows);
   assert.equal(trips.length, 1);
   assert.equal(trips[0].id, 'trip-20');
-  assert.equal(trips[0].stops.length, 1);
-  assert.ok(trips[0].stops[0].durationSeconds >= 34 * 60);
+  assert.equal(trips[0].stops.length, 0);
+  assert.ok(trips[0].durationSeconds < 34 * 60);
 });
 
 test('buildTrips handles newest-first database results without losing chronology', () => {
@@ -91,9 +91,7 @@ test('buildTrips includes a stop that continues through the last GPS sample', ()
     point(34, '2026-10-17T08:03:00Z', 51.0045, 17.0, 0)
   ];
   const [trip] = buildTrips(rows);
-  assert.equal(trip.stops.length, 1);
-  assert.equal(trip.stops[0].durationSeconds, 120);
-  assert.equal(trip.stops[0].endedAt, '2026-10-17T08:03:00.000Z');
+  assert.equal(trip.stops.length, 0);
 });
 
 test('buildTrips groups by scheduled driver and splits when the driver changes', () => {
@@ -152,7 +150,7 @@ test('buildTrips retains the first GPS fix as the actual trip start', () => {
   assert.equal(trip.points[0].id, '80');
 });
 
-test('buildTrips records a long stationary stop when GPS speed is unavailable', () => {
+test('buildTrips excludes a long non-warehouse stop when GPS speed is unavailable', () => {
   const rows = [
     point(90, '2026-10-17T08:00:00Z', 51.0, 17.0, 10),
     point(91, '2026-10-17T08:00:10Z', 51.0045, 17.0, 10),
@@ -163,12 +161,11 @@ test('buildTrips records a long stationary stop when GPS speed is unavailable', 
   ];
   const [trip] = buildTrips(rows, {includePoints:true});
   assert.ok(trip);
-  assert.equal(trip.stops.length, 1);
-  assert.ok(trip.stops[0].durationSeconds >= 39 * 60);
+  assert.equal(trip.stops.length, 0);
   assert.equal(trip.distanceKm, Number(((distanceMeters(rows[0], rows[1]) + distanceMeters(rows[4], rows[5])) / 1000).toFixed(2)));
 });
 
-test('buildTrips recognizes a long stop even when all GPS points belong to the same shift', () => {
+test('buildTrips ignores a long non-warehouse stop even when all GPS points belong to the same shift', () => {
   const shift = {driver_key:'P',shift_date:'2026-10-17',shift_number:1};
   const rows = [
     {...point(100,'2026-10-17T08:00:00Z',51,17,10),...shift},
@@ -179,8 +176,7 @@ test('buildTrips recognizes a long stop even when all GPS points belong to the s
     {...point(105,'2026-10-17T08:41:00Z',51.009,17,10),...shift}
   ];
   const [trip] = buildTrips(rows);
-  assert.equal(trip.stops.length, 1);
-  assert.ok(trip.stops[0].durationSeconds >= 39 * 60);
+  assert.equal(trip.stops.length, 0);
 });
 
 test('warehouse stop of at least ten minutes splits two legs of the same shift', () => {
