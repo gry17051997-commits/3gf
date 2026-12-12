@@ -162,3 +162,14 @@ export async function runTransaction(_db,fn){const pending=[];const tx={get:getD
 export async function apiGetGpsTrips(vehicleId,{range='recent'}={}){const suffix=range==='older'?'?range=older':'';return (await api('/gps/'+encodeURIComponent(vehicleId)+'/trips'+suffix)).trips;}
 export async function apiGetGpsTrip(vehicleId,tripId,{matched=false,range='recent'}={}){const params=new URLSearchParams();if(matched)params.set('matched','1');if(range==='older')params.set('range','older');const suffix=params.toString()?'?'+params.toString():'';const data=await api('/gps/'+encodeURIComponent(vehicleId)+'/trips/'+encodeURIComponent(tripId)+suffix);return matched?data:data.trip;}
 export async function apiClearGpsTripHistory(vehicleId){return api('/gps/'+encodeURIComponent(vehicleId)+'/trips',{method:'DELETE'});}
+
+
+export async function apiGetAdminPinStatus(){
+  return api('/security/pin');
+}
+export async function apiSetAdminPin(pin){
+  return api('/security/pin/setup',{method:'POST',body:{pin:String(pin||'')}});
+}
+export async function apiVerifyAdminPin(pin){
+  return api('/security/pin/verify',{method:'POST',body:{pin:String(pin||'')}});
+}
