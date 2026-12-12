@@ -195,7 +195,7 @@ export default function TelematicsApp(){
   const recoverAdminPin=async()=>{
     if(user?.role!=='admin')return;
     if(!pinRecoveryPassword){setPinRecoveryMessage('Wpisz hasło do konta administratora.');return;}
-    if(!/^\\d{4}$/.test(pinRecoveryValue)){setPinRecoveryMessage('Nowy PIN musi zawierać dokładnie 4 cyfry.');return;}
+    if(!/^[0-9]{4}$/.test(pinRecoveryValue)){setPinRecoveryMessage('Nowy PIN musi zawierać dokładnie 4 cyfry.');return;}
     if(pinRecoveryValue!==pinRecoveryConfirm){setPinRecoveryMessage('Wpisane kody PIN nie są identyczne.');return;}
     setPinRecoveryBusy(true);setPinRecoveryMessage('');
     try{
@@ -441,8 +441,8 @@ export default function TelematicsApp(){
             <Text style={styles.title}>Nie pamiętasz PIN-u?</Text>
             <Text style={styles.muted}>Możesz ustawić nowy PIN po potwierdzeniu hasłem do konta administratora.</Text>
             <TextInput value={pinRecoveryPassword} onChangeText={setPinRecoveryPassword} placeholder="Hasło administratora" placeholderTextColor="#738197" secureTextEntry autoCapitalize="none" style={styles.input}/>
-            <TextInput value={pinRecoveryValue} onChangeText={v=>{setPinRecoveryValue(v.replace(/\\D/g,'').slice(0,4));setPinRecoveryMessage('');}} placeholder="Nowy 4-cyfrowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
-            <TextInput value={pinRecoveryConfirm} onChangeText={v=>{setPinRecoveryConfirm(v.replace(/\\D/g,'').slice(0,4));setPinRecoveryMessage('');}} placeholder="Powtórz nowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
+            <TextInput value={pinRecoveryValue} onChangeText={v=>{setPinRecoveryValue(v.replace(/[^0-9]/g,'').slice(0,4));setPinRecoveryMessage('');}} placeholder="Nowy 4-cyfrowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
+            <TextInput value={pinRecoveryConfirm} onChangeText={v=>{setPinRecoveryConfirm(v.replace(/[^0-9]/g,'').slice(0,4));setPinRecoveryMessage('');}} placeholder="Powtórz nowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
             <TouchableOpacity style={[styles.button,styles.secondary]} disabled={pinRecoveryBusy} onPress={recoverAdminPin}><Text style={styles.buttonText}>{pinRecoveryBusy?'WERYFIKACJA I RESET…':'POTWIERDŹ HASŁEM I ZRESETUJ PIN'}</Text></TouchableOpacity>
             {!!pinRecoveryMessage&&<Text style={pinRecoveryMessage.startsWith('PIN został zresetowany')?styles.good:styles.error}>{pinRecoveryMessage}</Text>}
           </View>}
