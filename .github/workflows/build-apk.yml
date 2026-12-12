@@ -95,9 +95,9 @@ jobs:
           for APK in "$OLD_APK_136" "$OLD_APK_137" "$NEW_APK"; do
             "$APKSIGNER" verify "$APK"
           done
-          CERT_136="$("$APKSIGNER" verify --print-certs "$OLD_APK_136" | grep 'Signer #1 certificate SHA-256 digest' | head -n1 | awk -F': ' '{print $2}')"
-          CERT_137="$("$APKSIGNER" verify --print-certs "$OLD_APK_137" | grep 'Signer #1 certificate SHA-256 digest' | head -n1 | awk -F': ' '{print $2}')"
-          CERT_NEW="$("$APKSIGNER" verify --print-certs "$NEW_APK" | grep 'Signer #1 certificate SHA-256 digest' | head -n1 | awk -F': ' '{print $2}')"
+          CERT_136="$("$APKSIGNER" verify --print-certs "$OLD_APK_136" | grep 'Signer #1 certificate SHA-256 digest' | sed -n '1p' | awk -F': ' '{print $2}')"
+          CERT_137="$("$APKSIGNER" verify --print-certs "$OLD_APK_137" | grep 'Signer #1 certificate SHA-256 digest' | sed -n '1p' | awk -F': ' '{print $2}')"
+          CERT_NEW="$("$APKSIGNER" verify --print-certs "$NEW_APK" | grep 'Signer #1 certificate SHA-256 digest' | sed -n '1p' | awk -F': ' '{print $2}')"
           echo "Certificate SHA-256 v1.3.6: $CERT_136"
           echo "Certificate SHA-256 v1.3.7: $CERT_137"
           echo "Certificate SHA-256 new:    $CERT_NEW"
