@@ -175,7 +175,7 @@ export default function TelematicsApp(){
 
   const saveChangedAdminPin=async()=>{
     if(user?.role!=='admin')return;
-    if(!/^\\d{4}$/.test(pinChangeValue)){setPinChangeMessage('Nowy PIN musi zawierać dokładnie 4 cyfry.');return;}
+    if(!/^\d{4}$/.test(pinChangeValue)){setPinChangeMessage('Nowy PIN musi zawierać dokładnie 4 cyfry.');return;}
     if(pinChangeValue!==pinChangeConfirm){setPinChangeMessage('Wpisane kody PIN nie są identyczne.');return;}
     setPinChangeBusy(true);setPinChangeMessage('');
     try{
@@ -444,8 +444,8 @@ export default function TelematicsApp(){
     {user.role==='admin'&&<View style={styles.card}>
       <Text style={styles.title}>Bezpieczeństwo 3gf</Text>
       <Text style={styles.text}>Zmień wspólny PIN administratora. Nowy kod będzie obowiązywał na wszystkich urządzeniach po ponownym odblokowaniu aplikacji.</Text>
-      <TextInput value={pinChangeValue} onChangeText={v=>{setPinChangeValue(v.replace(/\\D/g,'').slice(0,4));setPinChangeMessage('');}} placeholder="Nowy 4-cyfrowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
-      <TextInput value={pinChangeConfirm} onChangeText={v=>{setPinChangeConfirm(v.replace(/\\D/g,'').slice(0,4));setPinChangeMessage('');}} placeholder="Powtórz nowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
+      <TextInput value={pinChangeValue} onChangeText={v=>{setPinChangeValue(v.replace(/\D/g,'').slice(0,4));setPinChangeMessage('');}} placeholder="Nowy 4-cyfrowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
+      <TextInput value={pinChangeConfirm} onChangeText={v=>{setPinChangeConfirm(v.replace(/\D/g,'').slice(0,4));setPinChangeMessage('');}} placeholder="Powtórz nowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
       <TouchableOpacity style={styles.button} disabled={pinChangeBusy} onPress={saveChangedAdminPin}><Text style={styles.buttonText}>{pinChangeBusy?'ZAPISYWANIE…':'ZMIEŃ PIN ADMINISTRATORA'}</Text></TouchableOpacity>
       {!!pinChangeMessage&&<Text style={pinChangeMessage.startsWith('PIN administratora został')?styles.good:styles.error}>{pinChangeMessage}</Text>}
     </View>}
