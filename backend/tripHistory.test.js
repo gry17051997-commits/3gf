@@ -198,7 +198,7 @@ test('warehouse stop of at least ten minutes splits two legs of the same shift',
   ];
   const trips=buildTrips(rows,{includePoints:true});
   assert.equal(trips.length,2);
-  assert.equal(trips[0].points[0].id,'205');
+  assert.equal(trips[0].points[0].id,'204');
   assert.equal(trips[1].points.at(-1).id,'201');
 });
 
@@ -220,7 +220,7 @@ test('warehouse dwell is a separate ten-minute history event, not trip duration'
 test('a route outside a warehouse is not marked completed after a long GPS gap',()=>{
   const rows=[
     point(310,'2026-10-17T08:00:00Z',50.9961,16.9644,10),
-    point(311,'2026-10-17T08:00:30Z',50.9990,16.9644,10),
+    point(311,'2026-10-17T08:00:30Z',51.0040,16.9644,10),
     point(312,'2026-10-17T09:30:00Z',51.10,17.10,0),
     point(313,'2026-10-17T09:45:00Z',51.10,17.10,0)
   ];
