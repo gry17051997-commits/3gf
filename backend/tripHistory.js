@@ -1,8 +1,8 @@
-import {getWarehouseLocations} from '../GrafikPracy_Final/warehouseLocations.js';
+import {getWarehouseLocations, findNearestWarehouse} from '../GrafikPracy_Final/warehouseLocations.js';
 
 const TRIP_GAP_MS = 45 * 60 * 1000;
-const WAREHOUSE_STOP_SPLIT_MS = 5 * 60 * 1000;
-const WAREHOUSE_STOP_RADIUS_METERS = 500;
+const WAREHOUSE_STOP_SPLIT_MS = 10 * 60 * 1000;
+const WAREHOUSE_STOP_RADIUS_METERS = 220;
 const MAX_SEGMENT_GAP_MS = 2 * 60 * 1000;
 const MIN_MOVING_SPEED_KMH = 5;
 const MIN_TRIP_DISTANCE_METERS = 500;
@@ -140,7 +140,7 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
  * A trip is split after a long telemetry gap; point IDs make its ID stable
  * across requests and do not require a new database migration.
  */
-export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs = TRIP_GAP_MS, stationarySplitMs = 30 * 60 * 1000, warehouseStopSplitMs = WAREHOUSE_STOP_SPLIT_MS, warehouseStopRadiusMeters = WAREHOUSE_STOP_RADIUS_METERS, warehouseGeo = {} } = {}) {
+export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs = TRIP_GAP_MS, stationarySplitMs = 30 * 60 * 1000, warehouseStopSplitMs = WAREHOUSE_STOP_SPLIT_MS, warehouseStopRadiusMeters = WAREHOUSE_STOP_RADIUS_METERS, warehouseGeo = {}, requireWarehouseEndpoints = false } = {}) {
   const valid = (Array.isArray(rows) ? rows : [])
     .filter(row => row && row.id != null && asMillis(row.observed_at) != null
       && Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude))
@@ -150,8 +150,7 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
 
   const groups = [];
   const warehouses = getWarehouseLocations(warehouseGeo);
-  const nearestWarehouseDistance = point => warehouses.reduce((best, warehouse) =>
-    Math.min(best, distanceMeters(point, warehouse)), Infinity);
+  const nearestWarehouseDistance = point => { const match=findNearestWarehouse(point,warehouseGeo); return match ? match.distance : Infinity; };
   let current = [], stationary = [], previous = null, splitAfterWarehouseStop = false;
   const flush = () => {
     if (current.length) groups.push(current);
@@ -161,7 +160,7 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
     : asMillis(stationary[stationary.length - 1].observed_at) - asMillis(stationary[0].observed_at);
   const isWarehouseStop = () => stationary.length >= 2
     && stationaryDuration() > warehouseStopSplitMs
-    && nearestWarehouseDistance(stationary[0]) < warehouseStopRadiusMeters;
+    && nearestWarehouseDistance(stationary[0]) <= warehouseStopRadiusMeters;
 
   for (const row of valid) {
     const rowDriver = String(row.driver_key || row.driverKey || '').toUpperCase();
@@ -203,6 +202,7 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
     if (isMoving) {
       if (stationary.length) {
         if (!splitAfterWarehouseStop) current.push(...stationary);
+        else if (stationary.length) current = [stationary[stationary.length - 1]];
         stationary = [];
       }
       splitAfterWarehouseStop = false;
@@ -227,7 +227,9 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
     .filter(group => group.length >= 2)
     .map(group => summarizeTrip(group, vehicleId, includePoints, String(group[0].driver_key || group[0].driverKey || '').toUpperCase()))
     .filter(trip => trip.distanceMetersExact >= MIN_TRIP_DISTANCE_METERS)
-    .map(({distanceMetersExact,...trip})=>trip)
+    .filter(trip => !requireWarehouseEndpoints || !!findNearestWarehouse(trip.start,warehouseGeo))
+    .map(trip => ({...trip, startWarehouse:findNearestWarehouse(trip.start,warehouseGeo)?.name || null, endWarehouse:findNearestWarehouse(trip.end,warehouseGeo)?.name || null, completed:!!findNearestWarehouse(trip.end,warehouseGeo)}))
+    .filter(trip => !requireWarehouseEndpoints || trip.completed || trip.startedAt)
     .reverse();
 }
 
