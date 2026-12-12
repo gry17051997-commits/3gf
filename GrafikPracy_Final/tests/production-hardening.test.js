@@ -473,3 +473,10 @@ test('ECE secondary geofence survives a primary point calibration override', () 
   assert.ok(locations.some(location => location.latitude === 51.02 && location.longitude === 16.76));
   assert.ok(locations.some(location => location.latitude === 51.01866 && location.longitude === 16.74644));
 });
+
+test('trip detail web map explicitly resizes after the modal iframe loads', () => {
+  const trips=fs.readFileSync(new URL('../TripHistoryPanel.js',import.meta.url),'utf8');
+  assert.match(trips,/iframe[^>]*key=\{['\"]trip-map-/);
+  assert.match(trips,/onLoad=\{event=>\{[\\s\\S]*?contentWindow[\\s\\S]*?setTripMapSize/);
+  assert.match(trips,/style=\{\{display:'block',[\\s\\S]*?height:260/);
+});
