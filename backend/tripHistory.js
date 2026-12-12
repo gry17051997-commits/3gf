@@ -87,7 +87,7 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
   const drivingSeconds = Math.min(elapsedSeconds, Math.round(drivingMs / 1000));
   const distanceKm = distance / 1000;
   const movingAverage = drivingSeconds > 0 ? distanceKm / (drivingSeconds / 3600) : (speedCount ? speedSum / speedCount : 0);
-  const wholeAverage = elapsedSeconds > 0 ? distanceKm / (elapsedSeconds / 3600) : 0;
+  const wholeAverage = drivingSeconds > 0 ? distanceKm / (drivingSeconds / 3600) : 0;
   const trip = {
     id: `trip-${first.id}`,
     vehicleId,
