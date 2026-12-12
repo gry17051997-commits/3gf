@@ -80,6 +80,10 @@ export default function TelematicsApp(){
   const [pinConfirm,setPinConfirm]=useState('');
   const [pinBusy,setPinBusy]=useState(false);
   const [pinMessage,setPinMessage]=useState('');
+  const [pinChangeValue,setPinChangeValue]=useState('');
+  const [pinChangeConfirm,setPinChangeConfirm]=useState('');
+  const [pinChangeBusy,setPinChangeBusy]=useState(false);
+  const [pinChangeMessage,setPinChangeMessage]=useState('');
   const mapRef=useRef(null);
 
   const checkForUpdates=useCallback(async()=>{
@@ -169,6 +173,20 @@ export default function TelematicsApp(){
     finally{setPinBusy(false);}
   };
 
+  const saveChangedAdminPin=async()=>{
+    if(user?.role!=='admin')return;
+    if(!/^\\d{4}$/.test(pinChangeValue)){setPinChangeMessage('Nowy PIN musi zawierać dokładnie 4 cyfry.');return;}
+    if(pinChangeValue!==pinChangeConfirm){setPinChangeMessage('Wpisane kody PIN nie są identyczne.');return;}
+    setPinChangeBusy(true);setPinChangeMessage('');
+    try{
+      await apiSetAdminPin(pinChangeValue);
+      setPinConfigured(true);
+      setPinChangeValue('');setPinChangeConfirm('');
+      setPinChangeMessage('PIN administratora został zmieniony. Pozostałe urządzenia użyją nowego PIN-u przy następnym odblokowaniu.');
+    }catch(e){setPinChangeMessage(String(e?.message||'Nie udało się zmienić PIN-u.'))}
+    finally{setPinChangeBusy(false);}
+  };
+
   const unlockWithPin=async()=>{
     if(!/^\d{4}$/.test(pinValue)){setPinMessage('Wpisz czterocyfrowy PIN administratora.');return;}
     setPinBusy(true);setPinMessage('');
@@ -256,6 +274,9 @@ export default function TelematicsApp(){
         setPinUnlocked(false);
         setPinValue('');
         setPinConfirm('');
+        setPinChangeValue('');
+        setPinChangeConfirm('');
+        setPinChangeMessage('');
         return;
       }
       if(state!=='active')return;
@@ -420,6 +441,15 @@ export default function TelematicsApp(){
         </View>
       </>}
     </View> : <>
+    {user.role==='admin'&&<View style={styles.card}>
+      <Text style={styles.title}>Bezpieczeństwo 3gf</Text>
+      <Text style={styles.text}>Zmień wspólny PIN administratora. Nowy kod będzie obowiązywał na wszystkich urządzeniach po ponownym odblokowaniu aplikacji.</Text>
+      <TextInput value={pinChangeValue} onChangeText={v=>{setPinChangeValue(v.replace(/\\D/g,'').slice(0,4));setPinChangeMessage('');}} placeholder="Nowy 4-cyfrowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
+      <TextInput value={pinChangeConfirm} onChangeText={v=>{setPinChangeConfirm(v.replace(/\\D/g,'').slice(0,4));setPinChangeMessage('');}} placeholder="Powtórz nowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
+      <TouchableOpacity style={styles.button} disabled={pinChangeBusy} onPress={saveChangedAdminPin}><Text style={styles.buttonText}>{pinChangeBusy?'ZAPISYWANIE…':'ZMIEŃ PIN ADMINISTRATORA'}</Text></TouchableOpacity>
+      {!!pinChangeMessage&&<Text style={pinChangeMessage.startsWith('PIN administratora został')?styles.good:styles.error}>{pinChangeMessage}</Text>}
+    </View>}
+
     {user.role==='locator'&&<View style={styles.card}>
       <Text style={styles.title}>Urządzenie GPS</Text>
       <Text style={styles.text}>Wklej token urządzenia przypisany przez administratora do tego telefonu i pojazdu. Token urządzenia jest oddzielny od hasła konta.</Text>
