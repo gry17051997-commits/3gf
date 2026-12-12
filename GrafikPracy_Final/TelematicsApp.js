@@ -80,6 +80,15 @@ export default function TelematicsApp(){
   const [pinConfirm,setPinConfirm]=useState('');
   const [pinBusy,setPinBusy]=useState(false);
   const [pinMessage,setPinMessage]=useState('');
+  const [pinChangeValue,setPinChangeValue]=useState('');
+  const [pinChangeConfirm,setPinChangeConfirm]=useState('');
+  const [pinChangeBusy,setPinChangeBusy]=useState(false);
+  const [pinChangeMessage,setPinChangeMessage]=useState('');
+  const [pinRecoveryPassword,setPinRecoveryPassword]=useState('');
+  const [pinRecoveryValue,setPinRecoveryValue]=useState('');
+  const [pinRecoveryConfirm,setPinRecoveryConfirm]=useState('');
+  const [pinRecoveryBusy,setPinRecoveryBusy]=useState(false);
+  const [pinRecoveryMessage,setPinRecoveryMessage]=useState('');
   const mapRef=useRef(null);
 
   const checkForUpdates=useCallback(async()=>{
@@ -169,6 +178,39 @@ export default function TelematicsApp(){
     finally{setPinBusy(false);}
   };
 
+  const saveChangedAdminPin=async()=>{
+    if(user?.role!=='admin')return;
+    if(!/^\d{4}$/.test(pinChangeValue)){setPinChangeMessage('Nowy PIN musi zawierać dokładnie 4 cyfry.');return;}
+    if(pinChangeValue!==pinChangeConfirm){setPinChangeMessage('Wpisane kody PIN nie są identyczne.');return;}
+    setPinChangeBusy(true);setPinChangeMessage('');
+    try{
+      await apiSetAdminPin(pinChangeValue);
+      setPinConfigured(true);
+      setPinChangeValue('');setPinChangeConfirm('');
+      setPinChangeMessage('PIN administratora został zmieniony. Pozostałe urządzenia użyją nowego PIN-u przy następnym odblokowaniu.');
+    }catch(e){setPinChangeMessage(String(e?.message||'Nie udało się zmienić PIN-u.'))}
+    finally{setPinChangeBusy(false);}
+  };
+
+  const recoverAdminPin=async()=>{
+    if(user?.role!=='admin')return;
+    if(!pinRecoveryPassword){setPinRecoveryMessage('Wpisz hasło do konta administratora.');return;}
+    if(!/^\\d{4}$/.test(pinRecoveryValue)){setPinRecoveryMessage('Nowy PIN musi zawierać dokładnie 4 cyfry.');return;}
+    if(pinRecoveryValue!==pinRecoveryConfirm){setPinRecoveryMessage('Wpisane kody PIN nie są identyczne.');return;}
+    setPinRecoveryBusy(true);setPinRecoveryMessage('');
+    try{
+      const verified=await apiLogin(user.email,pinRecoveryPassword);
+      if(!verified?.uid||verified.uid!==user.uid)throw new Error('ADMIN_ACCOUNT_MISMATCH');
+      await apiSetAdminPin(pinRecoveryValue);
+      setPinConfigured(true);setPinUnlocked(true);
+      setPinValue('');setPinRecoveryPassword('');setPinRecoveryValue('');setPinRecoveryConfirm('');
+      setPinRecoveryMessage('PIN został zresetowany. Aplikacja jest odblokowana.');
+    }catch(e){
+      const code=String(e?.code||e?.message||'');
+      setPinRecoveryMessage(code.includes('INVALID_CREDENTIALS')?'Nieprawidłowe hasło administratora.':code==='ADMIN_ACCOUNT_MISMATCH'?'Potwierdź to samo konto administratora, na którym jesteś zalogowany.':String(e?.message||'Nie udało się zresetować PIN-u.'));
+    }finally{setPinRecoveryBusy(false);}
+  };
+
   const unlockWithPin=async()=>{
     if(!/^\d{4}$/.test(pinValue)){setPinMessage('Wpisz czterocyfrowy PIN administratora.');return;}
     setPinBusy(true);setPinMessage('');
@@ -256,6 +298,13 @@ export default function TelematicsApp(){
         setPinUnlocked(false);
         setPinValue('');
         setPinConfirm('');
+        setPinChangeValue('');
+        setPinChangeConfirm('');
+        setPinChangeMessage('');
+        setPinRecoveryPassword('');
+        setPinRecoveryValue('');
+        setPinRecoveryConfirm('');
+        setPinRecoveryMessage('');
         return;
       }
       if(state!=='active')return;
@@ -388,6 +437,15 @@ export default function TelematicsApp(){
           <Text style={styles.text}>Wpisz PIN, aby otworzyć panel 3gf. Usługa lokalizacji może nadal pracować w tle.</Text>
           <TextInput value={pinValue} onChangeText={v=>setPinValue(v.replace(/\D/g,'').slice(0,4))} placeholder="4-cyfrowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
           <TouchableOpacity style={styles.button} disabled={pinBusy} onPress={unlockWithPin}><Text style={styles.buttonText}>{pinBusy?'SPRAWDZANIE…':'ODBLOKUJ 3gf'}</Text></TouchableOpacity>
+          {user.role==='admin'&&<View style={{marginTop:18,paddingTop:14,borderTopWidth:1,borderTopColor:'#293446'}}>
+            <Text style={styles.title}>Nie pamiętasz PIN-u?</Text>
+            <Text style={styles.muted}>Możesz ustawić nowy PIN po potwierdzeniu hasłem do konta administratora.</Text>
+            <TextInput value={pinRecoveryPassword} onChangeText={setPinRecoveryPassword} placeholder="Hasło administratora" placeholderTextColor="#738197" secureTextEntry autoCapitalize="none" style={styles.input}/>
+            <TextInput value={pinRecoveryValue} onChangeText={v=>{setPinRecoveryValue(v.replace(/\\D/g,'').slice(0,4));setPinRecoveryMessage('');}} placeholder="Nowy 4-cyfrowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
+            <TextInput value={pinRecoveryConfirm} onChangeText={v=>{setPinRecoveryConfirm(v.replace(/\\D/g,'').slice(0,4));setPinRecoveryMessage('');}} placeholder="Powtórz nowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
+            <TouchableOpacity style={[styles.button,styles.secondary]} disabled={pinRecoveryBusy} onPress={recoverAdminPin}><Text style={styles.buttonText}>{pinRecoveryBusy?'WERYFIKACJA I RESET…':'POTWIERDŹ HASŁEM I ZRESETUJ PIN'}</Text></TouchableOpacity>
+            {!!pinRecoveryMessage&&<Text style={pinRecoveryMessage.startsWith('PIN został zresetowany')?styles.good:styles.error}>{pinRecoveryMessage}</Text>}
+          </View>}
         </>}
         {!!pinMessage&&<Text style={styles.error}>{pinMessage}</Text>}
         <TouchableOpacity style={[styles.button,styles.secondary]} onPress={refreshPinStatus} disabled={pinStatusLoading}><Text style={styles.buttonText}>ODŚWIEŻ STATUS PIN-U</Text></TouchableOpacity>
@@ -420,6 +478,15 @@ export default function TelematicsApp(){
         </View>
       </>}
     </View> : <>
+    {user.role==='admin'&&<View style={styles.card}>
+      <Text style={styles.title}>Bezpieczeństwo 3gf</Text>
+      <Text style={styles.text}>Zmień wspólny PIN administratora. Nowy kod będzie obowiązywał na wszystkich urządzeniach po ponownym odblokowaniu aplikacji.</Text>
+      <TextInput value={pinChangeValue} onChangeText={v=>{setPinChangeValue(v.replace(/\D/g,'').slice(0,4));setPinChangeMessage('');}} placeholder="Nowy 4-cyfrowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
+      <TextInput value={pinChangeConfirm} onChangeText={v=>{setPinChangeConfirm(v.replace(/\D/g,'').slice(0,4));setPinChangeMessage('');}} placeholder="Powtórz nowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
+      <TouchableOpacity style={styles.button} disabled={pinChangeBusy} onPress={saveChangedAdminPin}><Text style={styles.buttonText}>{pinChangeBusy?'ZAPISYWANIE…':'ZMIEŃ PIN ADMINISTRATORA'}</Text></TouchableOpacity>
+      {!!pinChangeMessage&&<Text style={pinChangeMessage.startsWith('PIN administratora został')?styles.good:styles.error}>{pinChangeMessage}</Text>}
+    </View>}
+
     {user.role==='locator'&&<View style={styles.card}>
       <Text style={styles.title}>Urządzenie GPS</Text>
       <Text style={styles.text}>Wklej token urządzenia przypisany przez administratora do tego telefonu i pojazdu. Token urządzenia jest oddzielny od hasła konta.</Text>

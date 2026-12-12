@@ -22,3 +22,20 @@ test('administrator setup is available only to the admin role', () => {
   assert.match(app, /user\.role==='admin'\s*\?/);
   assert.match(api, /api\('\/security\/pin\/setup'/);
 });
+
+test('administrator can change the shared PIN from the authenticated 3gf panel', () => {
+  assert.match(app, /user\?\.role!=='admin'/);
+  assert.match(app, /saveChangedAdminPin/);
+  assert.match(app, /apiSetAdminPin\(pinChangeValue\)/);
+  assert.match(app, /ZMIEŃ PIN ADMINISTRATORA/);
+  assert.match(app, /setPinChangeValue\(''\)/);
+});
+
+test('locked-out administrator can recover the shared PIN only after password reauthentication', () => {
+  assert.match(app, /const recoverAdminPin=async/);
+  assert.match(app, /apiLogin\(user\.email,pinRecoveryPassword\)/);
+  assert.match(app, /verified\.uid!==user\.uid/);
+  assert.match(app, /apiSetAdminPin\(pinRecoveryValue\)/);
+  assert.match(app, /POTWIERDŹ HASŁEM I ZRESETUJ PIN/);
+  assert.match(app, /setPinRecoveryPassword\(''\)/);
+});
