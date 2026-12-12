@@ -38,4 +38,6 @@ test('locked-out administrator can recover the shared PIN only after password re
   assert.match(app, /apiSetAdminPin\(pinRecoveryValue\)/);
   assert.match(app, /POTWIERDŹ HASŁEM I ZRESETUJ PIN/);
   assert.match(app, /setPinRecoveryPassword\(''\)/);
+  assert.match(app, /!\/\^\[0-9\]\{4\}\$\//);
+  assert.equal((app.match(/v\.replace\(\/\[\^0-9\]\/g/g)||[]).length, 2);
 });
