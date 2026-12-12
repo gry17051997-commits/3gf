@@ -477,6 +477,6 @@ test('ECE secondary geofence survives a primary point calibration override', () 
 test('trip detail web map explicitly resizes after the modal iframe loads', () => {
   const trips=fs.readFileSync(new URL('../TripHistoryPanel.js',import.meta.url),'utf8');
   assert.match(trips,/iframe[^>]*key=\{['\"]trip-map-/);
-  assert.match(trips,/onLoad=\{event=>\{[\\s\\S]*?contentWindow[\\s\\S]*?setTripMapSize/);
-  assert.match(trips,/style=\{\{display:'block',[\\s\\S]*?height:260/);
+  assert.match(trips,/onLoad=\{event=>\{[\s\S]*?contentWindow[\s\S]*?setTripMapSize/);
+  assert.match(trips,/style=\{\{display:'block',[\s\S]*?height:260/);
 });
