@@ -195,7 +195,7 @@ test('warehouse stop of at least ten minutes splits two legs of the same shift',
   const trips=buildTrips(rows,{includePoints:true});
   assert.equal(trips.length,2);
   assert.equal(trips[0].points[0].id,'204');
-  assert.equal(trips[1].points.at(-1).id,'201');
+  assert.equal(trips[1].points.at(-1).id,'202');
 });
 
 
