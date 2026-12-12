@@ -1,8 +1,7 @@
-import {getWarehouseLocations} from '../GrafikPracy_Final/warehouseLocations.js';
+import {findNearestWarehouse} from '../GrafikPracy_Final/warehouseLocations.js';
 
 const TRIP_GAP_MS = 45 * 60 * 1000;
-const WAREHOUSE_STOP_SPLIT_MS = 5 * 60 * 1000;
-const WAREHOUSE_STOP_RADIUS_METERS = 500;
+const WAREHOUSE_STOP_SPLIT_MS = 10 * 60 * 1000;
 const MAX_SEGMENT_GAP_MS = 2 * 60 * 1000;
 const MIN_MOVING_SPEED_KMH = 5;
 const MIN_TRIP_DISTANCE_METERS = 500;
@@ -54,7 +53,7 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
   const startMs = asMillis(first.observedAt), endMs = asMillis(last.observedAt);
   let distance = 0, drivingMs = 0, maxSpeed = 0, speedSum = 0, speedCount = 0;
   const stops = [];
-  let stopStart = null, previous = null;
+  let previous = null;
 
   for (const point of points) {
     if (point.speedKmh != null) {
@@ -79,38 +78,16 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
         distance += segmentDistance;
         drivingMs += dt;
       }
-      // Treat missing speed as stationary when consecutive valid GPS fixes
-      // remain within a small radius. This catches long idle periods even
-      // when Android reports speed=null instead of 0 m/s.
-      const samePlace = dt > 0 && dt <= 30 * 60 * 1000 && segmentDistance <= 12;
-      const stopped = (point.speedKmh != null && point.speedKmh < 3)
-        || (samePlace && (point.speedKmh == null || point.speedKmh < MIN_MOVING_SPEED_KMH));
-      if (stopped && stopStart == null) stopStart = point.observedAt;
-      if (!stopped && stopStart != null) {
-        const stopEnd = asMillis(previous.observedAt);
-        const stopBegin = asMillis(stopStart);
-        if (stopEnd != null && stopBegin != null && stopEnd - stopBegin >= 120000) {
-          stops.push({ startedAt: stopStart, endedAt: previous.observedAt, durationSeconds: Math.round((stopEnd - stopBegin) / 1000), latitude: previous.latitude, longitude: previous.longitude });
-        }
-        stopStart = null;
-      }
+
     }
     previous = point;
-  }
-
-  // Include a stop that is still in progress at the end of the available history.
-  if (stopStart != null && last) {
-    const stopBegin = asMillis(stopStart);
-    if (stopBegin != null && endMs - stopBegin >= 120000) {
-      stops.push({ startedAt: stopStart, endedAt: last.observedAt, durationSeconds: Math.round((endMs - stopBegin) / 1000), latitude: last.latitude, longitude: last.longitude });
-    }
   }
 
   const elapsedSeconds = Math.max(0, Math.round((endMs - startMs) / 1000));
   const drivingSeconds = Math.min(elapsedSeconds, Math.round(drivingMs / 1000));
   const distanceKm = distance / 1000;
   const movingAverage = drivingSeconds > 0 ? distanceKm / (drivingSeconds / 3600) : (speedCount ? speedSum / speedCount : 0);
-  const wholeAverage = elapsedSeconds > 0 ? distanceKm / (elapsedSeconds / 3600) : 0;
+  const wholeAverage = drivingSeconds > 0 ? distanceKm / (drivingSeconds / 3600) : 0;
   const trip = {
     id: `trip-${first.id}`,
     vehicleId,
@@ -123,9 +100,9 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
     pointCount: points.length,
     distanceKm: Number(distanceKm.toFixed(2)),
     distanceMetersExact: distance,
-    durationSeconds: elapsedSeconds,
+    durationSeconds: drivingSeconds,
     drivingSeconds,
-    stopSeconds: Math.max(0, elapsedSeconds - drivingSeconds),
+    stopSeconds: 0,
     averageSpeedKmh: Number(movingAverage.toFixed(1)),
     averageIncludingStopsKmh: Number(wholeAverage.toFixed(1)),
     maxSpeedKmh: Number(maxSpeed.toFixed(1)),
@@ -140,7 +117,48 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
  * A trip is split after a long telemetry gap; point IDs make its ID stable
  * across requests and do not require a new database migration.
  */
-export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs = TRIP_GAP_MS, stationarySplitMs = 30 * 60 * 1000, warehouseStopSplitMs = WAREHOUSE_STOP_SPLIT_MS, warehouseStopRadiusMeters = WAREHOUSE_STOP_RADIUS_METERS, warehouseGeo = {} } = {}) {
+
+/** Return qualifying warehouse dwell periods as independent history entries. */
+export function buildWarehouseStops(rows, {warehouseGeo = {}, minimumStopMs = WAREHOUSE_STOP_SPLIT_MS} = {}) {
+  const valid = (Array.isArray(rows) ? rows : [])
+    .filter(row => row && row.id != null && asMillis(row.observed_at) != null
+      && Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude))
+      && (numeric(row.accuracy) == null || numeric(row.accuracy) <= MAX_POINT_ACCURACY_METERS))
+    .slice().sort((a,b)=>asMillis(a.observed_at)-asMillis(b.observed_at)||Number(a.id)-Number(b.id));
+  const stops=[];
+  let cluster=[], warehouse=null, previous=null;
+  const flush=()=>{
+    if(cluster.length>=2){
+      const start=asMillis(cluster[0].observed_at), end=asMillis(cluster[cluster.length-1].observed_at);
+      if(start!=null&&end-start>=minimumStopMs){
+        const p=cluster[0], last=cluster[cluster.length-1];
+        const match=findNearestWarehouse(p,warehouseGeo);
+        if(match)stops.push({id:`warehouse-stop-${p.id}`,type:'warehouse_stop',warehouseName:match.name,startedAt:new Date(start).toISOString(),endedAt:new Date(end).toISOString(),durationSeconds:Math.round((end-start)/1000),latitude:Number(p.latitude),longitude:Number(p.longitude),vehicleId:''});
+      }
+    }
+    cluster=[];warehouse=null;
+  };
+  for(const row of valid){
+    const match=findNearestWarehouse(row,warehouseGeo);
+    const t=asMillis(row.observed_at), pt=previous?asMillis(previous.observed_at):null;
+    const dt=pt==null?0:t-pt, movement=previous&&dt>0&&dt<=30*60*1000?distanceMeters(previous,row):Infinity;
+    const measured=speedKmh(row.speed);
+    const stationary=measured!=null?measured<MIN_MOVING_SPEED_KMH:(movement<=12);
+    const sameWarehouse=!!match&&!!warehouse&&match.name===warehouse.name;
+    if(!match||!stationary|| (cluster.length&&(!sameWarehouse||dt>30*60*1000))){
+      flush();
+    }
+    if(match&&stationary){
+      if(!cluster.length)warehouse=match;
+      cluster.push(row);
+    }
+    previous=row;
+  }
+  flush();
+  return stops.reverse();
+}
+
+export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs = TRIP_GAP_MS, stationarySplitMs = 30 * 60 * 1000, warehouseStopSplitMs = WAREHOUSE_STOP_SPLIT_MS, warehouseGeo = {}, requireWarehouseEndpoints = false } = {}) {
   const valid = (Array.isArray(rows) ? rows : [])
     .filter(row => row && row.id != null && asMillis(row.observed_at) != null
       && Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude))
@@ -149,9 +167,7 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
     .sort((a, b) => asMillis(a.observed_at) - asMillis(b.observed_at) || Number(a.id) - Number(b.id));
 
   const groups = [];
-  const warehouses = getWarehouseLocations(warehouseGeo);
-  const nearestWarehouseDistance = point => warehouses.reduce((best, warehouse) =>
-    Math.min(best, distanceMeters(point, warehouse)), Infinity);
+  const isAtWarehouse = point => !!findNearestWarehouse(point,warehouseGeo);
   let current = [], stationary = [], previous = null, splitAfterWarehouseStop = false;
   const flush = () => {
     if (current.length) groups.push(current);
@@ -161,7 +177,7 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
     : asMillis(stationary[stationary.length - 1].observed_at) - asMillis(stationary[0].observed_at);
   const isWarehouseStop = () => stationary.length >= 2
     && stationaryDuration() > warehouseStopSplitMs
-    && nearestWarehouseDistance(stationary[0]) < warehouseStopRadiusMeters;
+    && isAtWarehouse(stationary[0]);
 
   for (const row of valid) {
     const rowDriver = String(row.driver_key || row.driverKey || '').toUpperCase();
@@ -176,9 +192,9 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
       previous = row;
       continue;
     }
-    if (rowDriver !== previousDriver
+    if (!requireWarehouseEndpoints && (rowDriver !== previousDriver
       || String(previous.shift_date || '') !== String(row.shift_date || '')
-      || String(previous.shift_number || '') !== String(row.shift_number || '')) {
+      || String(previous.shift_number || '') !== String(row.shift_number || ''))) {
       if (stationary.length && !splitAfterWarehouseStop) current.push(...stationary);
       flush(); stationary = []; splitAfterWarehouseStop = false;
       current = [row]; previous = row; continue;
@@ -186,7 +202,7 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
     const previousTime = asMillis(previous.observed_at);
     const rowTime = asMillis(row.observed_at);
     const gap = previousTime == null ? 0 : rowTime - previousTime;
-    if (gap > gapMs && !sameShift) {
+    if (gap > gapMs && !sameShift && !requireWarehouseEndpoints) {
       if (stationary.length && !splitAfterWarehouseStop && stationaryDuration() < stationarySplitMs) current.push(...stationary);
       flush(); stationary = []; splitAfterWarehouseStop = false;
       current = [row]; previous = row; continue;
@@ -203,6 +219,7 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
     if (isMoving) {
       if (stationary.length) {
         if (!splitAfterWarehouseStop) current.push(...stationary);
+        else if (stationary.length) current = [stationary[stationary.length - 1]];
         stationary = [];
       }
       splitAfterWarehouseStop = false;
@@ -210,8 +227,9 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
     } else if (current.length || stationary.length) {
       stationary.push(row);
       if (!splitAfterWarehouseStop && isWarehouseStop()) {
-        // The long warehouse dwell closes the previous leg. The dwell itself
-        // belongs to neither leg; the next moving GPS fix starts a new trip.
+        // End the arriving leg at the first stationary fix inside the warehouse.
+        // The ten-minute dwell is excluded from trip duration and recorded separately.
+        current.push(stationary[0]);
         flush();
         splitAfterWarehouseStop = true;
       }
@@ -227,7 +245,9 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
     .filter(group => group.length >= 2)
     .map(group => summarizeTrip(group, vehicleId, includePoints, String(group[0].driver_key || group[0].driverKey || '').toUpperCase()))
     .filter(trip => trip.distanceMetersExact >= MIN_TRIP_DISTANCE_METERS)
-    .map(({distanceMetersExact,...trip})=>trip)
+    .filter(trip => !requireWarehouseEndpoints || !!findNearestWarehouse(trip.start,warehouseGeo))
+    .map(trip => ({...trip, startWarehouse:findNearestWarehouse(trip.start,warehouseGeo)?.name || null, endWarehouse:findNearestWarehouse(trip.end,warehouseGeo)?.name || null, completed:!!findNearestWarehouse(trip.end,warehouseGeo)}))
+    .filter(trip => !requireWarehouseEndpoints || trip.completed || trip.startedAt)
     .reverse();
 }
 

@@ -159,7 +159,7 @@ export function onSnapshot(target,options,callback,errorCallback){
 }
 export async function runTransaction(_db,fn){const pending=[];const tx={get:getDoc,update:(r,d)=>{const p=updateDoc(r,d);pending.push(p);return p;},set:(r,d)=>{const p=setDoc(r,d);pending.push(p);return p;}};const result=await fn(tx);await Promise.all(pending);return result;}
 
-export async function apiGetGpsTrips(vehicleId,{range='recent'}={}){const suffix=range==='older'?'?range=older':'';return (await api('/gps/'+encodeURIComponent(vehicleId)+'/trips'+suffix)).trips;}
+export async function apiGetGpsTrips(vehicleId,{range='recent'}={}){const suffix=range==='older'?'?range=older':'';const data=await api('/gps/'+encodeURIComponent(vehicleId)+'/trips'+suffix);return {trips:data.trips||[],warehouseStops:data.warehouseStops||[]};}
 export async function apiGetGpsTrip(vehicleId,tripId,{matched=false,range='recent'}={}){const params=new URLSearchParams();if(matched)params.set('matched','1');if(range==='older')params.set('range','older');const suffix=params.toString()?'?'+params.toString():'';const data=await api('/gps/'+encodeURIComponent(vehicleId)+'/trips/'+encodeURIComponent(tripId)+suffix);return matched?data:data.trip;}
 export async function apiClearGpsTripHistory(vehicleId){return api('/gps/'+encodeURIComponent(vehicleId)+'/trips',{method:'DELETE'});}
 

@@ -35,6 +35,7 @@ const tripMapHtml = (points, routeId = '', matchedSegments = [], assignedColor =
 export default function TripHistoryPanel({vehicleId,isAdmin=false,warehouseGeo={}}) {
   const detailMapRef=useRef(null);
   const [trips, setTrips] = useState([]);
+  const [warehouseStops,setWarehouseStops] = useState([]);
   const [historyRange,setHistoryRange] = useState('recent');
   const [selected, setSelected] = useState(null);
   const [selectedPoint, setSelectedPoint] = useState(null);
@@ -51,8 +52,8 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false,warehouseGeo={
       inFlight = true;
       if (manual && active) setRefreshing(true);
       try {
-        const rows = await apiGetGpsTrips(vehicleId,{range:historyRange});
-        if (active) { setTrips(rows || []); setError(''); }
+        const data = await apiGetGpsTrips(vehicleId,{range:historyRange});
+        if (active) { setTrips(data.trips || []); setWarehouseStops(data.warehouseStops || []); setError(''); }
       } catch (e) {
         if (active) setError(String(e?.message || 'Nie udało się pobrać historii tras'));
       } finally {
@@ -60,7 +61,7 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false,warehouseGeo={
         if (manual && active) setRefreshing(false);
       }
     };
-    if (!vehicleId) { setTrips([]); return () => { active = false; }; }
+    if (!vehicleId) { setTrips([]); setWarehouseStops([]); return () => { active = false; }; }
     loadTrips();
     const timer = setInterval(() => loadTrips(), 30000);
     return () => { active = false; clearInterval(timer); };
@@ -68,7 +69,7 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false,warehouseGeo={
   const refreshTrips = async () => {
     if (refreshing || !vehicleId) return;
     setRefreshing(true);
-    try { const rows = await apiGetGpsTrips(vehicleId); setTrips(rows || []); setError(''); }
+    try { const data = await apiGetGpsTrips(vehicleId); setTrips(data.trips || []); setWarehouseStops(data.warehouseStops || []); setError(''); }
     catch (e) { setError(String(e?.message || 'Nie udało się odświeżyć historii tras')); }
     finally { setRefreshing(false); }
   };
@@ -83,7 +84,7 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false,warehouseGeo={
           try {
             setRefreshing(true);
             await apiClearGpsTripHistory(vehicleId);
-            setTrips([]);
+            setTrips([]); setWarehouseStops([]);
             setSelected(null);
             setSelectedPoint(null);
             setError('');
@@ -110,6 +111,7 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false,warehouseGeo={
     finally { setLoading(false); }
   };
   const historyStats = trips.reduce((a,t)=>({km:a.km+(Number(t.distanceKm)||0),seconds:a.seconds+(Number(t.durationSeconds)||0),count:a.count+1}),{km:0,seconds:0,count:0});
+  const timeline = [...trips.map(item=>({...item,type:'trip'})),...warehouseStops].sort((a,b)=>new Date(b.startedAt)-new Date(a.startedAt));
   const card = {backgroundColor:'#141922',borderRadius:18,padding:14,marginBottom:10,borderWidth:1,borderColor:'#303a4a'};
   const title = {color:'#fff',fontSize:16,fontWeight:'900',marginBottom:7};
   const sub = {color:'#aeb8c8',fontSize:12,marginTop:4};
@@ -134,10 +136,14 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false,warehouseGeo={
       <View style={{flexGrow:1,minWidth:'28%',backgroundColor:'#202a38',borderRadius:12,padding:12}}><Text style={{color:'#fff',fontSize:22,fontWeight:'900'}}>{historyStats.count}</Text><Text style={{color:'#aeb8c8',fontSize:12}}>Trasy</Text></View>
       <View style={{flexGrow:1,minWidth:'28%',backgroundColor:'#202a38',borderRadius:12,padding:12}}><Text style={{color:'#fff',fontSize:18,fontWeight:'900'}}>{fmtDuration(historyStats.seconds)}</Text><Text style={{color:'#aeb8c8',fontSize:12}}>Czas przejazdów</Text></View>
     </View>
-    {trips.length ? trips.map(trip => <TouchableOpacity key={trip.id} style={[row,{borderLeftWidth:4,borderLeftColor:paletteTripColor(trip.id),paddingLeft:10}]} disabled={loading} onPress={() => openTrip(trip)}>
-      <Text style={{color:'#fff',fontWeight:'800'}}>{new Date(trip.startedAt).toLocaleDateString('pl-PL')} · {new Date(trip.startedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})} do {new Date(trip.endedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})}</Text>
-      <Text style={{color:'#fff',fontSize:17,fontWeight:'900',marginTop:5}}>{Number(trip.distanceKm).toFixed(2)} km · {fmtDuration(trip.durationSeconds)}</Text>
-      <Text style={sub}>Śr. {trip.averageSpeedKmh} km/h · maks. {trip.maxSpeedKmh} km/h ›</Text>{getTripWarehouseRoute(trip, warehouseGeo).label ? <Text style={{color:'#fbbf24',fontSize:13,fontWeight:'800',marginTop:5}}>🏭 {getTripWarehouseRoute(trip, warehouseGeo).label}</Text> : null}
+    {timeline.length ? timeline.map(item => item.type==='warehouse_stop' ? <View key={item.id} style={[row,{borderLeftWidth:4,borderLeftColor:'#eab308',paddingLeft:10,backgroundColor:'#1b2029'}]}>
+      <Text style={{color:'#fff',fontWeight:'800'}}>{new Date(item.startedAt).toLocaleDateString('pl-PL')} · {new Date(item.startedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})} do {new Date(item.endedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})}</Text>
+      <Text style={{color:'#fbbf24',fontSize:16,fontWeight:'900',marginTop:5}}>🏭 POSTÓJ: {item.warehouseName}</Text>
+      <Text style={sub}>Czas postoju: {fmtDuration(item.durationSeconds)} · poza czasem trasy</Text>
+    </View> : <TouchableOpacity key={item.id} style={[row,{borderLeftWidth:4,borderLeftColor:paletteTripColor(item.id),paddingLeft:10}]} disabled={loading} onPress={() => openTrip(item)}>
+      <Text style={{color:'#fff',fontWeight:'800'}}>{new Date(item.startedAt).toLocaleDateString('pl-PL')} · {new Date(item.startedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})} do {new Date(item.endedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})}</Text>
+      <Text style={{color:'#fff',fontSize:17,fontWeight:'900',marginTop:5}}>{Number(item.distanceKm).toFixed(2)} km · {fmtDuration(item.durationSeconds)}{item.completed===false?' · TRASA W TOKU':''}</Text>
+      <Text style={sub}>Śr. {item.averageSpeedKmh} km/h · maks. {item.maxSpeedKmh} km/h ›</Text>{getTripWarehouseRoute(item, warehouseGeo).label ? <Text style={{color:'#fbbf24',fontSize:13,fontWeight:'800',marginTop:5}}>🏭 {getTripWarehouseRoute(item, warehouseGeo).label}</Text> : null}
     </TouchableOpacity>) : <Text style={sub}>Brak zapisanych przejazdów w tym zakresie.</Text>}
     <Modal visible={!!selected} transparent animationType="slide" onRequestClose={() => setSelected(null)}>
       <View style={{flex:1,backgroundColor:'rgba(0,0,0,0.78)',justifyContent:'center',padding:12}}>
