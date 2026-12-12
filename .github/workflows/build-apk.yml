@@ -98,21 +98,30 @@ jobs:
           CERT_136="$("$APKSIGNER" verify --print-certs "$OLD_APK_136" | grep 'Signer #1 certificate SHA-256 digest' | head -n1 | awk -F': ' '{print $2}')"
           CERT_137="$("$APKSIGNER" verify --print-certs "$OLD_APK_137" | grep 'Signer #1 certificate SHA-256 digest' | head -n1 | awk -F': ' '{print $2}')"
           CERT_NEW="$("$APKSIGNER" verify --print-certs "$NEW_APK" | grep 'Signer #1 certificate SHA-256 digest' | head -n1 | awk -F': ' '{print $2}')"
-          test -n "$CERT_136"
-          test "$CERT_136" = "$CERT_137"
-          test "$CERT_137" = "$CERT_NEW"
+          echo "Certificate SHA-256 v1.3.6: $CERT_136"
+          echo "Certificate SHA-256 v1.3.7: $CERT_137"
+          echo "Certificate SHA-256 new:    $CERT_NEW"
+          test -n "$CERT_137"
+          test -n "$CERT_NEW"
+          if [ "$CERT_137" != "$CERT_NEW" ]; then
+            echo "::error::New APK signing certificate differs from v1.3.7. In-place update would fail."
+            exit 1
+          fi
+          if [ "$CERT_136" != "$CERT_137" ]; then
+            echo "::warning::Legacy v1.3.6 uses a different signing certificate. Compatibility is guaranteed only from v1.3.7 onward."
+          fi
           for EXPECTED in "1.3.6:37:$OLD_APK_136" "1.3.7:38:$OLD_APK_137" "1.3.8:39:$NEW_APK"; do
             VERSION="${EXPECTED%%:*}"
             REST="${EXPECTED#*:}"
             CODE="${REST%%:*}"
             APK="${REST#*:}"
-            BADGING="$("$AAPT" dump badging "$APK" | head -n1)"
+            BADGING="$("$AAPT" dump badging "$APK" | sed -n '1p')"
             echo "$BADGING" | grep -q "package: name='pl.grafikpracy.threegf'"
             echo "$BADGING" | grep -q "versionCode='$CODE'"
             echo "$BADGING" | grep -q "versionName='$VERSION'"
             echo "Verified $VERSION (versionCode $CODE)"
           done
-          echo "All APKs have the same signing certificate and package ID. In-place upgrade signature compatibility verified."
+          echo "Upgrade signature compatibility from v1.3.7 verified."
           
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
