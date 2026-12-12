@@ -2,7 +2,7 @@ import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {ActivityIndicator,Alert,AppState,Linking,NativeModules,Platform,SafeAreaView,ScrollView,Text,TextInput,TouchableOpacity,View} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {WebView} from 'react-native-webview';
-import {apiLogin,apiLogout,apiMe,apiGetGps,apiGetMyGps} from './apiClient';
+import {apiLogin,apiLogout,apiMe,apiGetGps,apiGetMyGps,apiGetAdminPinStatus,apiSetAdminPin,apiVerifyAdminPin} from './apiClient';
 import {getLocationDeviceToken,setLocationDeviceToken,getVehicleLocationConfig,getLocationDiagnostics,startVehicleLocationTracking,stopVehicleLocationTracking,ensureVehicleLocationTracking} from './LocationService';
 import TripHistoryPanel from './TripHistoryPanel';
 import {getWarehouseLocations} from './warehouseLocations';
@@ -73,6 +73,13 @@ export default function TelematicsApp(){
   const [updateDownloadBusy,setUpdateDownloadBusy]=useState(false);
   const [updateDownloaded,setUpdateDownloaded]=useState(false);
   const [updateInstallStatus,setUpdateInstallStatus]=useState('');
+  const [pinUnlocked,setPinUnlocked]=useState(false);
+  const [pinConfigured,setPinConfigured]=useState(false);
+  const [pinStatusLoading,setPinStatusLoading]=useState(true);
+  const [pinValue,setPinValue]=useState('');
+  const [pinConfirm,setPinConfirm]=useState('');
+  const [pinBusy,setPinBusy]=useState(false);
+  const [pinMessage,setPinMessage]=useState('');
   const mapRef=useRef(null);
 
   const checkForUpdates=useCallback(async()=>{
@@ -127,6 +134,55 @@ export default function TelematicsApp(){
   const hasPosition=Number.isFinite(latitude)&&Number.isFinite(longitude);
   const observedAt=selectedVehicle?.observed_at||selectedVehicle?.updatedAt||null;
   const ageMinutes=observedAt?Math.max(0,Math.floor((Date.now()-new Date(observedAt).getTime())/60000)):null;
+
+
+  const refreshPinStatus=useCallback(async()=>{
+    if(!user)return;
+    setPinStatusLoading(true);
+    try{
+      const status=await apiGetAdminPinStatus();
+      setPinConfigured(status?.configured===true);
+      setPinMessage(status?.configured?'':'Administrator musi najpierw ustawić wspólny PIN 3gf.');
+    }catch(e){
+      setPinMessage('Nie można sprawdzić konfiguracji PIN-u: '+String(e?.message||'błąd połączenia'));
+    }finally{setPinStatusLoading(false);}
+  },[user]);
+
+  useEffect(()=>{
+    if(!user)return;
+    setPinUnlocked(false);
+    setPinValue('');
+    refreshPinStatus();
+  },[user,refreshPinStatus]);
+
+  const saveAdminPin=async()=>{
+    if(!/^\d{4}$/.test(pinValue)){setPinMessage('PIN musi zawierać dokładnie 4 cyfry.');return;}
+    if(pinValue!==pinConfirm){setPinMessage('Wpisane kody PIN nie są identyczne.');return;}
+    setPinBusy(true);setPinMessage('');
+    try{
+      await apiSetAdminPin(pinValue);
+      setPinConfigured(true);
+      setPinUnlocked(true);
+      setPinValue('');setPinConfirm('');
+      setPinMessage('');
+    }catch(e){setPinMessage(String(e?.message||'Nie udało się zapisać PIN-u.'));}
+    finally{setPinBusy(false);}
+  };
+
+  const unlockWithPin=async()=>{
+    if(!/^\d{4}$/.test(pinValue)){setPinMessage('Wpisz czterocyfrowy PIN administratora.');return;}
+    setPinBusy(true);setPinMessage('');
+    try{
+      await apiVerifyAdminPin(pinValue);
+      setPinUnlocked(true);setPinValue('');setPinMessage('');
+    }catch(e){
+      const code=String(e?.code||e?.message||'');
+      if(code.includes('PIN_TEMPORARILY_LOCKED'))setPinMessage('Zbyt wiele błędnych prób. Dostęp zablokowany na 5 minut.');
+      else if(code.includes('PIN_INVALID'))setPinMessage('Nieprawidłowy PIN.');
+      else if(code.includes('PIN_NOT_CONFIGURED'))setPinMessage('Administrator nie skonfigurował jeszcze PIN-u.');
+      else setPinMessage(String(e?.message||'Nie udało się zweryfikować PIN-u.'));
+    }finally{setPinBusy(false);}
+  };
 
   const refreshDiagnostics=useCallback(async()=>{
     try{
@@ -196,6 +252,12 @@ export default function TelematicsApp(){
     refreshAll();
     const timer=setInterval(()=>{refreshVehicles();refreshDiagnostics();},15000);
     const subscription=AppState.addEventListener('change',async state=>{
+      if(state==='background'){
+        setPinUnlocked(false);
+        setPinValue('');
+        setPinConfirm('');
+        return;
+      }
       if(state!=='active')return;
       try{
         const cfg=await getVehicleLocationConfig();
@@ -302,6 +364,37 @@ export default function TelematicsApp(){
     </View>
     <Text style={styles.muted}>3gf korzysta z tego samego konta co Grafik Pracy. Nie tworzy osobnej bazy użytkowników.</Text>
   </ScrollView></SafeAreaView>;
+
+
+  if(!pinUnlocked)return <SafeAreaView style={[styles.root,{justifyContent:'center'}]}>
+    <ScrollView contentContainerStyle={[styles.page,{flexGrow:1,justifyContent:'center'}]}>
+      <View style={styles.header}>
+        <Text style={styles.brand}>3gf</Text>
+        <Text style={styles.subtitle}>OCHRONA APLIKACJI</Text>
+        <Text style={[styles.text,{marginTop:12}]}>Lokalizacja może działać w tle. Dostęp do panelu 3gf wymaga PIN-u administratora.</Text>
+        <Text style={[styles.muted,{color:config.enabled===true?'#65d6a0':'#ffc46b'}]}>{config.enabled===true?'GPS działa w tle':'Usługa GPS nie jest obecnie potwierdzona jako aktywna'}</Text>
+      </View>
+      <View style={styles.card}>
+        {pinStatusLoading ? <Text style={styles.text}>Sprawdzanie zabezpieczeń…</Text> : !pinConfigured ? <>
+          <Text style={styles.title}>Konfiguracja PIN administratora</Text>
+          {user.role==='admin' ? <>
+            <Text style={styles.text}>Ustaw wspólny, czterocyfrowy PIN. Będzie wymagany na urządzeniach korzystających z 3gf.</Text>
+            <TextInput value={pinValue} onChangeText={v=>setPinValue(v.replace(/\D/g,'').slice(0,4))} placeholder="Nowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
+            <TextInput value={pinConfirm} onChangeText={v=>setPinConfirm(v.replace(/\D/g,'').slice(0,4))} placeholder="Powtórz PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
+            <TouchableOpacity style={styles.button} disabled={pinBusy} onPress={saveAdminPin}><Text style={styles.buttonText}>{pinBusy?'ZAPISYWANIE…':'USTAW PIN ADMINISTRATORA'}</Text></TouchableOpacity>
+          </> : <Text style={styles.text}>PIN nie został jeszcze ustawiony. Zaloguj się na konto administratora na urządzeniu administracyjnym, ustaw PIN i spróbuj ponownie.</Text>}
+        </> : <>
+          <Text style={styles.title}>Wymagany PIN administratora</Text>
+          <Text style={styles.text}>Wpisz PIN, aby otworzyć panel 3gf. Usługa lokalizacji może nadal pracować w tle.</Text>
+          <TextInput value={pinValue} onChangeText={v=>setPinValue(v.replace(/\D/g,'').slice(0,4))} placeholder="4-cyfrowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
+          <TouchableOpacity style={styles.button} disabled={pinBusy} onPress={unlockWithPin}><Text style={styles.buttonText}>{pinBusy?'SPRAWDZANIE…':'ODBLOKUJ 3gf'}</Text></TouchableOpacity>
+        </>}
+        {!!pinMessage&&<Text style={styles.error}>{pinMessage}</Text>}
+        <TouchableOpacity style={[styles.button,styles.secondary]} onPress={refreshPinStatus} disabled={pinStatusLoading}><Text style={styles.buttonText}>ODŚWIEŻ STATUS PIN-U</Text></TouchableOpacity>
+      </View>
+      <Text style={styles.muted}>Blokada dotyczy interfejsu 3gf. Nie zatrzymuje usługi GPS przy przejściu do innych aplikacji.</Text>
+    </ScrollView>
+  </SafeAreaView>;
 
   return <SafeAreaView style={styles.root}><ScrollView contentContainerStyle={styles.page}>
     <View style={styles.header}>
