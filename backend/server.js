@@ -398,6 +398,67 @@ app.delete('/api/store/:collection/:id',auth,async(req,res)=>{
   res.json({ok:true});
 });
 
+
+app.get('/api/security/pin',auth,async(_req,res)=>{
+  try{
+    const r=await q('SELECT pin_hash IS NOT NULL AS configured FROM admin_pin_security WHERE singleton=TRUE');
+    res.json({configured:!!r.rows[0]?.configured});
+  }catch(error){
+    console.error('Admin PIN status failed',error);
+    res.status(500).json({error:'PIN_STATUS_FAILED'});
+  }
+});
+app.post('/api/security/pin/setup',auth,admin,async(req,res)=>{
+  const pin=String(req.body?.pin||'');
+  if(!/^\d{4}$/.test(pin))return res.status(400).json({error:'PIN_MUST_BE_4_DIGITS'});
+  try{
+    await q(
+      'INSERT INTO admin_pin_security(singleton,pin_hash,failed_attempts,locked_until,updated_by,updated_at) VALUES(TRUE,$1,0,NULL,$2,NOW()) ON CONFLICT(singleton) DO UPDATE SET pin_hash=EXCLUDED.pin_hash,failed_attempts=0,locked_until=NULL,updated_by=EXCLUDED.updated_by,updated_at=NOW()',
+      [hashPassword(pin),req.user.id]
+    );
+    res.json({ok:true,configured:true});
+  }catch(error){
+    console.error('Admin PIN setup failed',error);
+    res.status(500).json({error:'PIN_SETUP_FAILED'});
+  }
+});
+app.post('/api/security/pin/verify',auth,async(req,res)=>{
+  const pin=String(req.body?.pin||'');
+  if(!/^\d{4}$/.test(pin))return res.status(400).json({error:'PIN_MUST_BE_4_DIGITS'});
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const selected=await client.query('SELECT pin_hash,failed_attempts,locked_until FROM admin_pin_security WHERE singleton=TRUE FOR UPDATE');
+    const row=selected.rows[0];
+    if(!row){
+      await client.query('ROLLBACK');
+      return res.status(409).json({error:'PIN_NOT_CONFIGURED'});
+    }
+    if(row.locked_until&&new Date(row.locked_until).getTime()>Date.now()){
+      const retryAfter=Math.max(1,Math.ceil((new Date(row.locked_until).getTime()-Date.now())/1000));
+      await client.query('COMMIT');
+      return res.status(429).json({error:'PIN_TEMPORARILY_LOCKED',retryAfter});
+    }
+    if(!verifyPassword(pin,row.pin_hash)){
+      const attempts=Number(row.failed_attempts||0)+1;
+      const locked=attempts>=5;
+      await client.query(
+        "UPDATE admin_pin_security SET failed_attempts=$1,locked_until=CASE WHEN $2 THEN NOW()+INTERVAL '5 minutes' ELSE NULL END,updated_at=NOW() WHERE singleton=TRUE",
+        [locked?0:attempts,locked]
+      );
+      await client.query('COMMIT');
+      return res.status(locked?429:401).json({error:locked?'PIN_TEMPORARILY_LOCKED':'PIN_INVALID',retryAfter:locked?300:undefined});
+    }
+    await client.query('UPDATE admin_pin_security SET failed_attempts=0,locked_until=NULL,updated_at=NOW() WHERE singleton=TRUE');
+    await client.query('COMMIT');
+    res.json({ok:true});
+  }catch(error){
+    try{await client.query('ROLLBACK');}catch{}
+    console.error('Admin PIN verification failed',error);
+    res.status(500).json({error:'PIN_VERIFY_FAILED'});
+  }finally{client.release();}
+});
+
 app.use((err,_req,res,_next)=>{
   console.error('API error',err);
   if(res.headersSent)return;
