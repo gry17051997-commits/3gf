@@ -215,9 +215,9 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
       previous = row;
       continue;
     }
-    if (rowDriver !== previousDriver
+    if (!requireWarehouseEndpoints && (rowDriver !== previousDriver
       || String(previous.shift_date || '') !== String(row.shift_date || '')
-      || String(previous.shift_number || '') !== String(row.shift_number || '')) {
+      || String(previous.shift_number || '') !== String(row.shift_number || ''))) {
       if (stationary.length && !splitAfterWarehouseStop) current.push(...stationary);
       flush(); stationary = []; splitAfterWarehouseStop = false;
       current = [row]; previous = row; continue;
@@ -225,7 +225,7 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
     const previousTime = asMillis(previous.observed_at);
     const rowTime = asMillis(row.observed_at);
     const gap = previousTime == null ? 0 : rowTime - previousTime;
-    if (gap > gapMs && !sameShift) {
+    if (gap > gapMs && !sameShift && !requireWarehouseEndpoints) {
       if (stationary.length && !splitAfterWarehouseStop && stationaryDuration() < stationarySplitMs) current.push(...stationary);
       flush(); stationary = []; splitAfterWarehouseStop = false;
       current = [row]; previous = row; continue;
