@@ -1177,19 +1177,6 @@ export default function App() {
     }
   };
 
-  const applyLocationSuggestion = suggestion => {
-    if (!suggestion) return;
-    setReportStatus(suggestion.status || 'W drodze');
-    if (suggestion.status === 'W drodze') {
-      setReportFromWarehouse(suggestion.from || reportFromWarehouse);
-      setReportToWarehouse(suggestion.to || reportToWarehouse);
-    } else if (suggestion.warehouse) {
-      setReportWarehouse(suggestion.warehouse);
-    }
-    setTab('ustawienia');
-    setTimeout(() => setReportModal(true), 80);
-  };
-
   const toggleVehicleTracking = async () => {
     if (locationBusy) return;
     setLocationBusy(true);
@@ -2460,148 +2447,59 @@ export default function App() {
     return base.reduce((count,day)=>count + (day.shifts || []).filter(s=>s.person===person).length,0);
   };
 
-  const summaryViewPerson = cloudRole === 'admin' ? summaryPerson : myPerson;
-  const selectedSummaryKeys = summaryViewPerson === 'all' ? PERSON_KEYS : [summaryViewPerson];
-  const selectedWorkDays = summaryViewPerson === 'all' ? [] : currentWeek.map((d,i) => {
+  const summaryViewPerson = myPerson;
+  const selectedWorkDays = currentWeek.map((d,i) => {
     const shifts = d.shifts.filter(s => s.person === summaryViewPerson);
     return shifts.length ? {day:DAYS[i],date:shortDate(addDays(weekStart,i)),shifts} : null;
   }).filter(Boolean);
-
-  const chat = (
-    <ScrollView style={S.content} contentContainerStyle={{paddingBottom:130}}>
-      {header}
-      <View style={S.chatHero}>
-        <View style={{flex:1}}>
-          <Text style={S.chatHeroTitle}>💬 Czat pracowników</Text>
-          <Text style={S.chatHeroSub}>{cloudUser ? 'Wspólny czat zespołu' : 'Podgląd wiadomości zespołu'}</Text>
-        </View>
-        <View style={S.chatCount}><Text style={S.chatCountValue}>{chatMessages.length}</Text><Text style={S.chatCountLabel}>wiad.</Text></View>
-      </View>
-      <View style={S.chatBox}>
-        {chatMessages.length ? chatMessages.slice(-80).map(m => {
-          const mine = !!cloudUser && m.uid === cloudUser.uid;
-          return (
-            <View key={m.id || (m.createdAt + '-' + m.uid)} style={[S.chatMessage,mine&&S.chatMine]}>
-              <View style={S.between}>
-                <Text style={S.chatAuthor}>{m.person || m.email || 'Użytkownik'}</Text>
-                <Text style={S.chatTime}>{m.createdAt ? new Date(m.createdAt).toLocaleString('pl-PL',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : ''}</Text>
-              </View>
-              <Text style={S.chatText}>{m.text}</Text>
-            </View>
-          );
-        }) : <Text style={S.helpLine}>Brak wiadomości. Napisz pierwszą wiadomość 👋</Text>}
-      </View>
-      {CENTRAL_API_ENABLED && !cloudUser ? <View style={S.option}><Text style={S.optionText}>Zaloguj się, aby pisać na wspólnym czacie.</Text></View> : (
-        <ChatComposer busy={chatBusy} onSend={sendChatMessage}/>
-      )}
-      <Text style={S.section}>📱 Ostatnie raporty WhatsApp</Text>
-      <Text style={S.helpLine}>Każdy raport jest zapisywany w historii. Ponowne wysłanie kopiuje tekst i otwiera WhatsApp lub ustawioną grupę.</Text>
-      {reportHistory.slice(0,30).map((r,i) => (
-        <View key={r.id || (r.createdAt + '-' + i)} style={S.reportCard}>
-          <Text style={S.optionText}>{r.text}</Text>
-          <Text style={S.muted}>{r.createdAt ? new Date(r.createdAt).toLocaleString('pl-PL') : ''} · {r.person || ''}</Text>
-          <TouchableOpacity style={S.swapMini} onPress={()=>resendReport(r.text)}><Text style={S.actionText}>📱 KOPIUJ I OTWÓRZ WHATSAPP</Text></TouchableOpacity>
-        </View>
-      ))}
-    </ScrollView>
-  );
+  const personalTotals = totals[summaryViewPerson] || {shifts:0,hours:0,money:0};
 
   const summary = (
     <ScrollView style={S.content} contentContainerStyle={{paddingBottom:110}}>
       {header}
+      <View style={S.row}>
+        <TouchableOpacity style={S.weekBtn} onPress={()=>moveWeek(-1)}>
+          <Text style={S.btnText}>‹ Poprzedni tydzień</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={S.weekBtn} onPress={todayWeek}>
+          <Text style={S.btnText}>Bieżący tydzień</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={S.weekBtn} onPress={()=>moveWeek(1)}>
+          <Text style={S.btnText}>Następny ›</Text>
+        </TouchableOpacity>
+      </View>
       <View style={S.summaryHero}>
-        <Text style={S.summaryEyebrow}>TYDZIEŃ</Text>
+        <Text style={S.summaryEyebrow}>MÓJ TYDZIEŃ · {PEOPLE[summaryViewPerson]?.name || 'Użytkownik'}</Text>
         <Text style={S.summaryTitle}>{fullDate(weekStart)} – {fullDate(addDays(weekStart,6))}</Text>
         <View style={S.summaryStats}>
-          <View style={S.summaryStat}><Text style={S.summaryValue}>{totals.all.shifts}</Text><Text style={S.summaryLabel}>zmian</Text></View>
+          <View style={S.summaryStat}><Text style={S.summaryValue}>{personalTotals.shifts}</Text><Text style={S.summaryLabel}>zmian</Text></View>
           <View style={S.summaryDivider}/>
-          <View style={S.summaryStat}><Text style={S.summaryValue}>{totals.all.hours} h</Text><Text style={S.summaryLabel}>godzin</Text></View>
+          <View style={S.summaryStat}><Text style={S.summaryValue}>{personalTotals.hours} h</Text><Text style={S.summaryLabel}>godzin</Text></View>
           <View style={S.summaryDivider}/>
-          <View style={S.summaryStat}><Text style={S.summaryValue}>{totals.all.money} zł</Text><Text style={S.summaryLabel}>łącznie</Text></View>
+          <View style={S.summaryStat}><Text style={S.summaryValue}>{personalTotals.money} zł</Text><Text style={S.summaryLabel}>zarobek</Text></View>
         </View>
       </View>
-      <Text style={S.section}>Podsumowanie dla</Text>
-      {cloudRole==='admin' ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginBottom:10}}>
-          <TouchableOpacity style={[S.chip,summaryViewPerson==='all'&&S.active]} onPress={()=>setSummaryPerson('all')}>
-            <Text style={S.btnText}>Wszyscy</Text>
-          </TouchableOpacity>
-          {PERSON_KEYS.map(k => (
-            <TouchableOpacity key={k} style={[S.chip,summaryViewPerson===k&&{backgroundColor:personColor(k)}]} onPress={()=>setSummaryPerson(k)}>
-              <Text style={[S.btnText,{color:summaryViewPerson===k?contrastText(personColor(k)):'#fff'}]}>{PEOPLE[k].name}</Text>
-            </TouchableOpacity>
+      <Text style={S.section}>Moje przepracowane zmiany</Text>
+      {selectedWorkDays.length ? selectedWorkDays.map(item => (
+        <View style={[S.employee,{borderLeftColor:personColor(summaryViewPerson),borderLeftWidth:5}]} key={item.date}>
+          <View style={S.between}>
+            <Text style={S.employeeName}>{item.day}</Text>
+            <Text style={[S.dot,{color:personColor(summaryViewPerson)}]}>●</Text>
+          </View>
+          <Text style={S.stat}>{item.date} · {item.shifts.length} {item.shifts.length === 1 ? 'zmiana' : 'zmiany'}</Text>
+          {item.shifts.map((s,i) => (
+            <Text key={s.id || item.date+'-'+i} style={S.stat}>
+              Zmiana {s.shift}: <Text style={S.white}>{shiftTime(currentWeekTimes,s.shift)}</Text> · Magazyn: <Text style={S.white}>{s.warehouse || currentWeekWarehouse || warehouse}</Text>
+            </Text>
           ))}
-        </ScrollView>
-      ) : null}
-
-      {summaryViewPerson === 'all' ? (
-        <>
-          <View style={S.total}>
-            <Text style={S.totalSmall}>PODSUMOWANIE TYGODNIA</Text>
-            <Text style={S.totalBig}>{totals.all.shifts} zmian</Text>
-            <Text style={S.totalInfo}>{totals.all.hours} godzin</Text>
-            <Text style={S.totalMoney}>{totals.all.money} zł</Text>
-          </View>
-          {selectedSummaryKeys.map(k => (
-            <View style={[S.employee,{borderLeftColor:personColor(k),borderLeftWidth:5}]} key={k}>
-              <View style={S.between}>
-                <Text style={S.employeeName}>{PEOPLE[k].name}</Text>
-                <Text style={[S.dot,{color:personColor(k)}]}>●</Text>
-              </View>
-              <Text style={S.stat}>Zmiany wykonane: <Text style={S.white}>{totals[k].shifts}</Text></Text>
-              <Text style={S.stat}>Target bazowy: <Text style={S.white}>{baseTargetCountsForSummary(k)}</Text></Text>
-              <Text style={S.stat}>Dług z poprzednich okresów: <Text style={recoveryBalances[k]>0?S.debtPositive:S.white}>+{Number(recoveryBalances[k])||0}</Text></Text>
-              <Text style={S.stat}>Łączny target: <Text style={S.white}>{baseTargetCountsForSummary(k)+(Number(recoveryBalances[k])||0)}</Text></Text>
-              <Text style={S.stat}>Godziny: <Text style={S.white}>{totals[k].hours} h</Text></Text>
-              <Text style={S.stat}>Zarobek: <Text style={S.money}>{totals[k].money} zł</Text></Text>
-              {cloudRole==='admin' && (Number(recoveryBalances[k])||0)>0 ? (
-                <TouchableOpacity style={S.recoveryApprove} onPress={()=>confirmRecovery(k)}>
-                  <Text style={S.recoveryApproveText}>✅ ZATWIERDŹ SPŁATĘ {Number(recoveryBalances[k])} {Number(recoveryBalances[k])===1?'ZMIANY':'ZMIAN'}</Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
-          ))}
-        </>
-      ) : (
-        <>
-          <View style={[S.total,{backgroundColor:personColor(summaryViewPerson)}]}>
-            <Text style={[S.totalSmall,{color:contrastText(personColor(summaryViewPerson))}]}>PODSUMOWANIE: {PEOPLE[summaryViewPerson].name.toUpperCase()}</Text>
-            <Text style={[S.totalBig,{color:contrastText(personColor(summaryViewPerson))}]}>{totals[summaryViewPerson].shifts} zmian</Text>
-            <Text style={[S.totalInfo,{color:contrastText(personColor(summaryViewPerson))}]}>{totals[summaryViewPerson].hours} godzin</Text>
-            <Text style={[S.totalMoney,{color:contrastText(personColor(summaryViewPerson))}]}>{totals[summaryViewPerson].money} zł</Text>
-          </View>
-          <View style={S.debtCard}>
-            <Text style={S.debtTitle}>📒 Rozliczenie długu</Text>
-            <Text style={S.stat}>Zmiany wykonane: <Text style={S.white}>{totals[summaryViewPerson].shifts}</Text></Text>
-            <Text style={S.stat}>Target bazowy: <Text style={S.white}>{baseTargetCountsForSummary(summaryViewPerson)}</Text></Text>
-            <Text style={S.stat}>Dług z poprzednich okresów: <Text style={recoveryBalances[summaryViewPerson]>0?S.debtPositive:S.white}>+{Number(recoveryBalances[summaryViewPerson])||0}</Text></Text>
-            <Text style={S.stat}>Łączny target: <Text style={S.white}>{baseTargetCountsForSummary(summaryViewPerson)+(Number(recoveryBalances[summaryViewPerson])||0)}</Text></Text>
-            {cloudRole==='admin' && (Number(recoveryBalances[summaryViewPerson])||0)>0 ? (
-              <TouchableOpacity style={S.recoveryApprove} onPress={()=>confirmRecovery(summaryViewPerson)}>
-                <Text style={S.recoveryApproveText}>✅ ZATWIERDŹ SPŁATĘ {Number(recoveryBalances[summaryViewPerson])} {Number(recoveryBalances[summaryViewPerson])===1?'ZMIANY':'ZMIAN'}</Text>
-              </TouchableOpacity>
-            ) : null}
-          </View>
-          <Text style={S.section}>Dni pracujące</Text>
-          {selectedWorkDays.length ? selectedWorkDays.map(item => (
-            <View style={[S.employee,{borderLeftColor:personColor(summaryViewPerson),borderLeftWidth:5}]} key={item.date}>
-              <View style={S.between}>
-                <Text style={S.employeeName}>{item.day}</Text>
-                <Text style={[S.dot,{color:personColor(summaryViewPerson)}]}>●</Text>
-              </View>
-              <Text style={S.stat}>{item.date} · {item.shifts.length} {item.shifts.length === 1 ? 'zmiana' : 'zmiany'}</Text>
-              {item.shifts.map(s => <Text key={s.id} style={S.stat}>Zmiana {s.shift}: <Text style={S.white}>{shiftTime(times,s.shift)}</Text> · {s.warehouse || warehouse}</Text>)}
-            </View>
-          )) : (
-            <View style={S.employee}><Text style={S.stat}>Brak dni pracujących w tym tygodniu.</Text></View>
-          )}
-        </>
+        </View>
+      )) : (
+        <View style={S.employee}><Text style={S.stat}>Nie masz zapisanych przepracowanych zmian w tym tygodniu.</Text></View>
       )}
-
-      <Text style={S.section}>Stawka tygodnia</Text>
-      <View style={S.option}>
-        <Text style={S.optionText}>{hours} h</Text>
-        <Text style={S.money}>{RATES[hours]} zł / zmiana</Text>
+      <View style={S.total}>
+        <Text style={S.totalSmall}>ZAROBEK ZA TEN TYDZIEŃ</Text>
+        <Text style={S.totalMoney}>{personalTotals.money} zł</Text>
+        <Text style={S.totalInfo}>{personalTotals.shifts} zmian · {personalTotals.hours} godzin</Text>
       </View>
     </ScrollView>
   );
@@ -3355,14 +3253,14 @@ const settings = (
           {Platform.OS==='web' && <View style={S.webNav}>
             {[
               ['teraz','🟢','Teraz'],...(cloudRole==='locator' ? [] : [['grafik','📅','Grafik']]),['auto','📍','Auto / GPS'],
-              ...(cloudRole==='locator' ? [] : [['summary','📊','Podsumowanie'],['chat','💬','Czat']]),['ustawienia','⚙️','Ustawienia']
+              ...(cloudRole==='locator' ? [] : [['summary','📊','Mój tydzień']]),['ustawienia','⚙️','Ustawienia']
             ].map(([key,icon,label])=>
               <TouchableOpacity key={key} accessibilityRole="button" accessibilityLabel={label} style={[S.webNavBtn,tab===key&&S.webNavActive]} onPress={()=>setTab(key)}>
                 <Text style={S.webNavIcon}>{icon}</Text><Text style={S.webNavText}>{label}</Text>
               </TouchableOpacity>
             )}
           </View>}
-          {tab==='grafik' ? schedule : tab==='teraz' ? <NowDashboard weeks={weeks} rotation={rotation} warehouse={warehouse} times={times} personColors={personColors} weekConfigs={weekConfigs} cloudUser={cloudUser} vehicleRegistration={vehicleRegistration}/> : tab==='auto' ? <LiveLocationDashboard vehicleRegistration={vehicleRegistration} warehouseGeo={warehouseGeo} reportHistory={reportHistory} onApplySuggestion={applyLocationSuggestion} cloudUser={cloudUser} isAdmin={cloudRole==='admin'}/> : tab==='summary' ? summary : tab==='chat' ? chat : cloudRole==='locator' ? locatorSettings : settings}
+          {tab==='grafik' ? schedule : tab==='teraz' ? <NowDashboard weeks={weeks} rotation={rotation} warehouse={warehouse} times={times} personColors={personColors} weekConfigs={weekConfigs} cloudUser={cloudUser} vehicleRegistration={vehicleRegistration}/> : tab==='auto' ? <LiveLocationDashboard vehicleRegistration={vehicleRegistration} warehouseGeo={warehouseGeo} cloudUser={cloudUser} isAdmin={cloudRole==='admin'}/> : tab==='summary' ? summary : cloudRole==='locator' ? locatorSettings : settings}
           {editModal}
           {colorModal}
           {helpModal}
@@ -3383,7 +3281,7 @@ const settings = (
                 ['teraz','🟢','Teraz'],
                 ...(cloudRole==='locator' ? [] : [['grafik','📅','Grafik']]),
                 ['auto','📍','Auto'],
-                ...(cloudRole==='locator' ? [] : [['summary','📊','Suma'],['chat','💬','Czat']]),
+                ...(cloudRole==='locator' ? [] : [['summary','📊','Mój tydzień']]),
                 ['ustawienia','⚙️','Ustaw.']
               ].map(([key,icon,label])=>(
                 <TouchableOpacity key={key} accessibilityRole="button" accessibilityLabel={label}
