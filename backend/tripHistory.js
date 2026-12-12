@@ -250,8 +250,9 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
     } else if (current.length || stationary.length) {
       stationary.push(row);
       if (!splitAfterWarehouseStop && isWarehouseStop()) {
-        // The long warehouse dwell closes the previous leg. The dwell itself
-        // belongs to neither leg; the next moving GPS fix starts a new trip.
+        // End the arriving leg at the first stationary fix inside the warehouse.
+        // The ten-minute dwell is excluded from trip duration and recorded separately.
+        current.push(stationary[0]);
         flush();
         splitAfterWarehouseStop = true;
       }
