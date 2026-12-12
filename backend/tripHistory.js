@@ -1,4 +1,4 @@
-import {getWarehouseLocations, findNearestWarehouse} from '../GrafikPracy_Final/warehouseLocations.js';
+import {findNearestWarehouse} from '../GrafikPracy_Final/warehouseLocations.js';
 
 const TRIP_GAP_MS = 45 * 60 * 1000;
 const WAREHOUSE_STOP_SPLIT_MS = 10 * 60 * 1000;
@@ -189,7 +189,6 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
     .sort((a, b) => asMillis(a.observed_at) - asMillis(b.observed_at) || Number(a.id) - Number(b.id));
 
   const groups = [];
-  const warehouses = getWarehouseLocations(warehouseGeo);
   const isAtWarehouse = point => !!findNearestWarehouse(point,warehouseGeo);
   let current = [], stationary = [], previous = null, splitAfterWarehouseStop = false;
   const flush = () => {
