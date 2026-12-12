@@ -410,7 +410,7 @@ app.get('/api/security/pin',auth,async(_req,res)=>{
 });
 app.post('/api/security/pin/setup',auth,admin,async(req,res)=>{
   const pin=String(req.body?.pin||'');
-  if(!/^\\d{4}$/.test(pin))return res.status(400).json({error:'PIN_MUST_BE_4_DIGITS'});
+  if(!/^\d{4}$/.test(pin))return res.status(400).json({error:'PIN_MUST_BE_4_DIGITS'});
   try{
     await q(
       'INSERT INTO admin_pin_security(singleton,pin_hash,failed_attempts,locked_until,updated_by,updated_at) VALUES(TRUE,$1,0,NULL,$2,NOW()) ON CONFLICT(singleton) DO UPDATE SET pin_hash=EXCLUDED.pin_hash,failed_attempts=0,locked_until=NULL,updated_by=EXCLUDED.updated_by,updated_at=NOW()',
@@ -424,7 +424,7 @@ app.post('/api/security/pin/setup',auth,admin,async(req,res)=>{
 });
 app.post('/api/security/pin/verify',auth,async(req,res)=>{
   const pin=String(req.body?.pin||'');
-  if(!/^\\d{4}$/.test(pin))return res.status(400).json({error:'PIN_MUST_BE_4_DIGITS'});
+  if(!/^\d{4}$/.test(pin))return res.status(400).json({error:'PIN_MUST_BE_4_DIGITS'});
   const client=await pool.connect();
   try{
     await client.query('BEGIN');
