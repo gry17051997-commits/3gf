@@ -269,10 +269,10 @@ app.get('/api/gps/vehicles',auth,async(_req,res)=>{
 });
 app.get('/api/gps/:vehicleId/trips',auth,async(req,res)=>{
   const r=await q("SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at FROM gps_history WHERE vehicle_id=$1 AND observed_at>=NOW()-INTERVAL '7 days' ORDER BY observed_at DESC LIMIT 60000",[req.params.vehicleId]);
-  const {buildTrips}=await import('./tripHistory.js');
+  const {buildTrips,buildWarehouseStops}=await import('./tripHistory.js');
   const zones=await q("SELECT payload FROM documents WHERE collection_name='warehouseZones' AND doc_id='main' LIMIT 1").catch(()=>({rows:[]}));
   const warehouseGeo=zones.rows[0]?.payload?.warehouseGeo||{};
-  res.json({trips:buildTrips(r.rows,{vehicleId:req.params.vehicleId,includePoints:false,warehouseGeo})});
+  res.json({trips:buildTrips(r.rows,{vehicleId:req.params.vehicleId,includePoints:false,warehouseGeo,requireWarehouseEndpoints:true}),warehouseStops:buildWarehouseStops(r.rows,{warehouseGeo}).map(stop=>({...stop,vehicleId:req.params.vehicleId}))});
 });
 const clearGpsTripHistory=async(req,res)=>{
   try{
@@ -294,7 +294,7 @@ app.get('/api/gps/:vehicleId/trips/:tripId',auth,async(req,res)=>{
   const {buildTrips}=await import('./tripHistory.js');
   const zones=await q("SELECT payload FROM documents WHERE collection_name='warehouseZones' AND doc_id='main' LIMIT 1").catch(()=>({rows:[]}));
   const warehouseGeo=zones.rows[0]?.payload?.warehouseGeo||{};
-  const trip=buildTrips(r.rows,{vehicleId:req.params.vehicleId,includePoints:true,warehouseGeo}).find(x=>x.id===req.params.tripId);
+  const trip=buildTrips(r.rows,{vehicleId:req.params.vehicleId,includePoints:true,warehouseGeo,requireWarehouseEndpoints:true}).find(x=>x.id===req.params.tripId);
   if(!trip)return res.status(404).json({error:'TRIP_NOT_FOUND'});
   if(req.query.matched==='1'){
     const matching=await matchGpsPoints(trip.points.map(point=>({...point,observed_at:point.observedAt})),{vehicleId:req.params.vehicleId,tripId:req.params.tripId});
