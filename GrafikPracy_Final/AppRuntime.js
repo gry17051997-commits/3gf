@@ -2321,7 +2321,7 @@ export default function App() {
   );
 
   const compactTable = (forExport=false, personFilter='all') => (
-    <View ref={forExport ? exportRef : undefined} collapsable={false} style={[S.tableCard,forExport&&S.exportCard]}>
+    <View ref={forExport ? exportRef : undefined} collapsable={false} style={[S.tableCard,forExport&&S.exportCard,forExport&&exportFrameStyle]}>
       <View style={S.tableTitleRow}>
         <View style={{flex:1}}><Text style={[S.tableTitle,forExport&&{color:exportPalette.ink,fontSize:shareTemplate==='minimal'?19:24,textAlign:shareTemplate==='planner'?'center':'left'}]}>GRAFIK PRACY · {exportTemplateNames[shareTemplate]}</Text><Text style={[S.tableSubtitle,forExport&&{color:exportPalette.muted}]}>{fullDate(weekStart)} – {fullDate(addDays(weekStart,6))} · {currentWeekHours} h</Text></View>
         <Text style={[S.tableWarehouse,forExport&&{backgroundColor:exportPalette.head,color:'#fff'}]}>{currentWeekWarehouse}</Text>
