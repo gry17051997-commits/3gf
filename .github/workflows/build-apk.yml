@@ -102,8 +102,8 @@ jobs:
           cat "$OLD_REPORT"
           echo "New APK signer report:"
           cat "$NEW_REPORT"
-          CERT_137="$(awk -F': ' '/certificate SHA-256 digest:/ {print $2; exit}' "$OLD_REPORT")"
-          CERT_NEW="$(awk -F': ' '/certificate SHA-256 digest:/ {print $2; exit}' "$NEW_REPORT")"
+          CERT_137="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' "$OLD_REPORT")"
+          CERT_NEW="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' "$NEW_REPORT")"
           if [ -z "$CERT_137" ] || [ -z "$CERT_NEW" ]; then
             echo "::error::Could not extract SHA-256 signing certificate digest. Full apksigner reports are printed above."
             exit 1
