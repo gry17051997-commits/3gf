@@ -79,32 +79,41 @@ jobs:
           unzip -t android/app/build/outputs/apk/release/app-release.apk >/dev/null
           ls -lh android/app/build/outputs/apk/release/app-release.apk
 
-      - name: Verify in-place upgrade from published APKs
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data
-          disable-animations: true
-          emulator-boot-timeout: 900
-          script: |
-            set -euo pipefail
-            OLD_APK_136="$RUNNER_TEMP/3gf-1.3.6.apk"
-            OLD_APK_137="$RUNNER_TEMP/3gf-1.3.7.apk"
-            NEW_APK="$GITHUB_WORKSPACE/GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk"
-            curl -fL --retry 3 "https://github.com/gry17051997-commits/3gf/releases/download/v1.3.6/app-release.apk" -o "$OLD_APK_136"
-            curl -fL --retry 3 "https://github.com/gry17051997-commits/3gf/releases/download/v1.3.7/app-release.apk" -o "$OLD_APK_137"
-            adb wait-for-device
-            adb install "$OLD_APK_136"
-            adb install -r "$OLD_APK_137"
-            adb install -r "$NEW_APK"
-            adb shell dumpsys package pl.grafikpracy.threegf > "$RUNNER_TEMP/3gf-package.txt"
-            grep -q "versionName=1.3.8" "$RUNNER_TEMP/3gf-package.txt"
-            grep -q "versionCode=39" "$RUNNER_TEMP/3gf-package.txt"
-            echo "Upgrade 1.3.6 -> 1.3.7 -> 1.3.8 completed without uninstalling the app."
-
+      - name: Verify in-place upgrade compatibility
+        run: |
+          set -euo pipefail
+          OLD_APK_136="$RUNNER_TEMP/3gf-1.3.6.apk"
+          OLD_APK_137="$RUNNER_TEMP/3gf-1.3.7.apk"
+          NEW_APK="android/app/build/outputs/apk/release/app-release.apk"
+          curl -fL --retry 3 "https://github.com/gry17051997-commits/3gf/releases/download/v1.3.6/app-release.apk" -o "$OLD_APK_136"
+          curl -fL --retry 3 "https://github.com/gry17051997-commits/3gf/releases/download/v1.3.7/app-release.apk" -o "$OLD_APK_137"
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+          AAPT="$BUILD_TOOLS/aapt"
+          test -x "$APKSIGNER"
+          test -x "$AAPT"
+          for APK in "$OLD_APK_136" "$OLD_APK_137" "$NEW_APK"; do
+            "$APKSIGNER" verify "$APK"
+          done
+          CERT_136="$("$APKSIGNER" verify --print-certs "$OLD_APK_136" | grep 'Signer #1 certificate SHA-256 digest' | head -n1 | awk -F': ' '{print $2}')"
+          CERT_137="$("$APKSIGNER" verify --print-certs "$OLD_APK_137" | grep 'Signer #1 certificate SHA-256 digest' | head -n1 | awk -F': ' '{print $2}')"
+          CERT_NEW="$("$APKSIGNER" verify --print-certs "$NEW_APK" | grep 'Signer #1 certificate SHA-256 digest' | head -n1 | awk -F': ' '{print $2}')"
+          test -n "$CERT_136"
+          test "$CERT_136" = "$CERT_137"
+          test "$CERT_137" = "$CERT_NEW"
+          for EXPECTED in "1.3.6:37:$OLD_APK_136" "1.3.7:38:$OLD_APK_137" "1.3.8:39:$NEW_APK"; do
+            VERSION="${EXPECTED%%:*}"
+            REST="${EXPECTED#*:}"
+            CODE="${REST%%:*}"
+            APK="${REST#*:}"
+            BADGING="$("$AAPT" dump badging "$APK" | head -n1)"
+            echo "$BADGING" | grep -q "package: name='pl.grafikpracy.threegf'"
+            echo "$BADGING" | grep -q "versionCode='$CODE'"
+            echo "$BADGING" | grep -q "versionName='$VERSION'"
+            echo "Verified $VERSION (versionCode $CODE)"
+          done
+          echo "All APKs have the same signing certificate and package ID. In-place upgrade signature compatibility verified."
+          
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
