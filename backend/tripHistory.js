@@ -53,7 +53,7 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
   const startMs = asMillis(first.observedAt), endMs = asMillis(last.observedAt);
   let distance = 0, drivingMs = 0, maxSpeed = 0, speedSum = 0, speedCount = 0;
   const stops = [];
-  let stopStart = null, previous = null;
+  let previous = null;
 
   for (const point of points) {
     if (point.speedKmh != null) {
@@ -78,31 +78,9 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
         distance += segmentDistance;
         drivingMs += dt;
       }
-      // Treat missing speed as stationary when consecutive valid GPS fixes
-      // remain within a small radius. This catches long idle periods even
-      // when Android reports speed=null instead of 0 m/s.
-      const samePlace = dt > 0 && dt <= 30 * 60 * 1000 && segmentDistance <= 12;
-      const stopped = (point.speedKmh != null && point.speedKmh < 3)
-        || (samePlace && (point.speedKmh == null || point.speedKmh < MIN_MOVING_SPEED_KMH));
-      if (stopped && stopStart == null) stopStart = point.observedAt;
-      if (!stopped && stopStart != null) {
-        const stopEnd = asMillis(previous.observedAt);
-        const stopBegin = asMillis(stopStart);
-        if (stopEnd != null && stopBegin != null && stopEnd - stopBegin >= 120000) {
-          stops.push({ startedAt: stopStart, endedAt: previous.observedAt, durationSeconds: Math.round((stopEnd - stopBegin) / 1000), latitude: previous.latitude, longitude: previous.longitude });
-        }
-        stopStart = null;
-      }
+
     }
     previous = point;
-  }
-
-  // Include a stop that is still in progress at the end of the available history.
-  if (stopStart != null && last) {
-    const stopBegin = asMillis(stopStart);
-    if (stopBegin != null && endMs - stopBegin >= 120000) {
-      stops.push({ startedAt: stopStart, endedAt: last.observedAt, durationSeconds: Math.round((endMs - stopBegin) / 1000), latitude: last.latitude, longitude: last.longitude });
-    }
   }
 
   const elapsedSeconds = Math.max(0, Math.round((endMs - startMs) / 1000));
@@ -122,9 +100,9 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
     pointCount: points.length,
     distanceKm: Number(distanceKm.toFixed(2)),
     distanceMetersExact: distance,
-    durationSeconds: elapsedSeconds,
+    durationSeconds: drivingSeconds,
     drivingSeconds,
-    stopSeconds: Math.max(0, elapsedSeconds - drivingSeconds),
+    stopSeconds: 0,
     averageSpeedKmh: Number(movingAverage.toFixed(1)),
     averageIncludingStopsKmh: Number(wholeAverage.toFixed(1)),
     maxSpeedKmh: Number(maxSpeed.toFixed(1)),
