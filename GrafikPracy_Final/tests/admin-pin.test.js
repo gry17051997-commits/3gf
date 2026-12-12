@@ -22,3 +22,11 @@ test('administrator setup is available only to the admin role', () => {
   assert.match(app, /user\.role==='admin'\s*\?/);
   assert.match(api, /api\('\/security\/pin\/setup'/);
 });
+
+test('administrator can change the shared PIN from the authenticated 3gf panel', () => {
+  assert.match(app, /user\?\.role!=='admin'/);
+  assert.match(app, /saveChangedAdminPin/);
+  assert.match(app, /apiSetAdminPin\(pinChangeValue\)/);
+  assert.match(app, /ZMIEŃ PIN ADMINISTRATORA/);
+  assert.match(app, /setPinChangeValue\(''\)/);
+});
