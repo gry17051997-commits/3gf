@@ -1177,19 +1177,6 @@ export default function App() {
     }
   };
 
-  const applyLocationSuggestion = suggestion => {
-    if (!suggestion) return;
-    setReportStatus(suggestion.status || 'W drodze');
-    if (suggestion.status === 'W drodze') {
-      setReportFromWarehouse(suggestion.from || reportFromWarehouse);
-      setReportToWarehouse(suggestion.to || reportToWarehouse);
-    } else if (suggestion.warehouse) {
-      setReportWarehouse(suggestion.warehouse);
-    }
-    setTab('ustawienia');
-    setTimeout(() => setReportModal(true), 80);
-  };
-
   const toggleVehicleTracking = async () => {
     if (locationBusy) return;
     setLocationBusy(true);
@@ -3273,7 +3260,7 @@ const settings = (
               </TouchableOpacity>
             )}
           </View>}
-          {tab==='grafik' ? schedule : tab==='teraz' ? <NowDashboard weeks={weeks} rotation={rotation} warehouse={warehouse} times={times} personColors={personColors} weekConfigs={weekConfigs} cloudUser={cloudUser} vehicleRegistration={vehicleRegistration}/> : tab==='auto' ? <LiveLocationDashboard vehicleRegistration={vehicleRegistration} warehouseGeo={warehouseGeo} reportHistory={reportHistory} onApplySuggestion={applyLocationSuggestion} cloudUser={cloudUser} isAdmin={cloudRole==='admin'}/> : tab==='summary' ? summary : cloudRole==='locator' ? locatorSettings : settings}
+          {tab==='grafik' ? schedule : tab==='teraz' ? <NowDashboard weeks={weeks} rotation={rotation} warehouse={warehouse} times={times} personColors={personColors} weekConfigs={weekConfigs} cloudUser={cloudUser} vehicleRegistration={vehicleRegistration}/> : tab==='auto' ? <LiveLocationDashboard vehicleRegistration={vehicleRegistration} warehouseGeo={warehouseGeo} cloudUser={cloudUser} isAdmin={cloudRole==='admin'}/> : tab==='summary' ? summary : cloudRole==='locator' ? locatorSettings : settings}
           {editModal}
           {colorModal}
           {helpModal}
