@@ -93,3 +93,13 @@ CREATE TABLE IF NOT EXISTS documents (
   PRIMARY KEY(collection_name,doc_id)
 );
 CREATE INDEX IF NOT EXISTS documents_collection_idx ON documents(collection_name);
+
+
+CREATE TABLE IF NOT EXISTS admin_pin_security (
+  singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton=TRUE),
+  pin_hash TEXT NOT NULL,
+  failed_attempts INTEGER NOT NULL DEFAULT 0,
+  locked_until TIMESTAMPTZ,
+  updated_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
