@@ -181,7 +181,7 @@ test('GPS stop failures prevent logout/reset from clearing its local assignment'
   const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
   const app = await fs.readFile(new URL('../AppRuntime.js', import.meta.url), 'utf8');
   const stopStart = service.indexOf('export async function stopVehicleLocationTracking()');
-  const stopEnd = service.indexOf('export async function ensureVehicleLocationTracking()', stopStart);
+  const stopEnd = service.indexOf('async function ensureVehicleLocationTrackingInternal()', stopStart);
   const stopBlock = service.slice(stopStart, stopEnd);
   assert.match(stopBlock, /await Location\.stopLocationUpdatesAsync\(LOCATION_TASK_NAME\)/);
   assert.doesNotMatch(stopBlock, /catch\s*\(/);
