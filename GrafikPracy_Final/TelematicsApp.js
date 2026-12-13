@@ -293,6 +293,12 @@ export default function TelematicsApp(){
     if(!user)return;
     refreshAll();
     const timer=setInterval(()=>{refreshVehicles();refreshDiagnostics();},15000);
+    // Secondary foreground watchdog. The native foreground location service
+    // remains responsible for background tracking; this only repairs it while
+    // the app process is awake and visible.
+    const gpsWatchdog=setInterval(()=>{
+      if(user.role==='locator')ensureVehicleLocationTracking().catch(error=>console.log('GPS_WATCHDOG_ERROR',error));
+    },60000);
     const subscription=AppState.addEventListener('change',async state=>{
       if(state==='background'){
         setPinUnlocked(false);
@@ -314,7 +320,7 @@ export default function TelematicsApp(){
       }catch(e){setError(String(e?.message||'Nie udało się wznowić kontroli GPS.'));}
       refreshAll();
     });
-    return()=>{clearInterval(timer);subscription.remove();};
+    return()=>{clearInterval(timer);clearInterval(gpsWatchdog);subscription.remove();};
   },[user,refreshAll,refreshVehicles,refreshDiagnostics]);
 
   useEffect(()=>{
