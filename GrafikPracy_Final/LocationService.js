@@ -292,13 +292,24 @@ async function ensureVehicleLocationTrackingInternal() {
   if (running && (optionsChanged || restartForStale)) {
     try {
       await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
+      running = false;
     } catch (e) {
       await patchDiagnostics({
         lastRestartStopError: String(e?.message || e).slice(0, 200),
         lastRestartStopErrorAt: Date.now(),
       });
+      // Never attempt a second start if Android did not confirm the stop.
+      running = await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME);
+      if (running) {
+        await patchDiagnostics({
+          lastEnsureAt: Date.now(),
+          lastEnsureError: 'GPS_RESTART_STOP_FAILED',
+          lastEnsureErrorAt: Date.now(),
+          lastEnsureRestarted: false,
+        });
+        return {ok:false,reason:'restart-stop-failed'};
+      }
     }
-    running = false;
   }
 
   if (!running) {
