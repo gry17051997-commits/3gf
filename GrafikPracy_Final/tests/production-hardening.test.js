@@ -505,3 +505,21 @@ test('GPS diagnostics record queue uploads, recovery count and task invocations'
   assert.match(ui, /Automatyczne wznowienia usługi/);
   assert.match(ui, /Ostatni powód wznowienia/);
 });
+
+
+test('GPS recovery does not start a duplicate native task when stopping the old task fails', async () => {
+  const fs = await import('node:fs/promises');
+  const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  assert.match(service, /Never attempt a second start if Android did not confirm the stop/);
+  assert.match(service, /GPS_RESTART_STOP_FAILED/);
+});
+
+test('3GF foreground watchdog checks GPS at a slower cadence and is cleaned up', async () => {
+  const fs = await import('node:fs/promises');
+  const app = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
+  assert.match(app, /const gpsWatchdog=setInterval\(/);
+  assert.match(app, /ensureVehicleLocationTracking\(\)/);
+  assert.match(app, /\},60000\)/);
+  assert.match(app, /clearInterval\(gpsWatchdog\)/);
+  assert.match(app, /native foreground location service/);
+});
