@@ -519,6 +519,7 @@ test('3GF foreground watchdog checks GPS at a slower cadence and is cleaned up',
   const app = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
   assert.match(app, /const gpsWatchdog=setInterval\(/);
   assert.match(app, /ensureVehicleLocationTracking\(\)/);
+  assert.match(app, /user\.role==='locator'&&AppState\.currentState==='active'/);
   assert.match(app, /\},60000\)/);
   assert.match(app, /clearInterval\(gpsWatchdog\)/);
   assert.match(app, /native foreground location service/);
