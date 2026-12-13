@@ -99,6 +99,38 @@ jobs:
           test -s android/app/build/outputs/apk/release/app-release.apk
           unzip -t android/app/build/outputs/apk/release/app-release.apk >/dev/null
           ls -lh android/app/build/outputs/apk/release/app-release.apk
+      - name: Verify 1.4.0 in-place upgrade compatibility
+        run: |
+          set -euo pipefail
+          OLD_APK="$RUNNER_TEMP/3gf-1.3.9.apk"
+          NEW_APK="GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk"
+          curl -fL --retry 3 "https://github.com/gry17051997-commits/3gf/releases/download/v1.3.9/app-release.apk" -o "$OLD_APK"
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+          AAPT="$BUILD_TOOLS/aapt"
+          test -x "$APKSIGNER"
+          test -x "$AAPT"
+          "$APKSIGNER" verify --verbose --print-certs "$OLD_APK" > "$RUNNER_TEMP/old-apk-signer.txt" 2>&1
+          "$APKSIGNER" verify --verbose --print-certs "$NEW_APK" > "$RUNNER_TEMP/new-apk-signer.txt" 2>&1
+          OLD_CERT="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' "$RUNNER_TEMP/old-apk-signer.txt")"
+          NEW_CERT="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' "$RUNNER_TEMP/new-apk-signer.txt")"
+          test -n "$OLD_CERT"
+          test -n "$NEW_CERT"
+          if [ "$OLD_CERT" != "$NEW_CERT" ]; then
+            echo "::error::APK signing certificate differs from installed 1.3.9. Update would require uninstalling the old app."
+            exit 1
+          fi
+          for EXPECTED in "1.3.9:40:$OLD_APK" "1.4.0:41:$NEW_APK"; do
+            VERSION="${EXPECTED%%:*}"
+            REST="${EXPECTED#*:}"
+            CODE="${REST%%:*}"
+            APK="${REST#*:}"
+            BADGING="$("$AAPT" dump badging "$APK" | sed -n '1p')"
+            echo "$BADGING" | grep -q "package: name='pl.grafikpracy.threegf'"
+            echo "$BADGING" | grep -q "versionCode='$CODE'"
+            echo "$BADGING" | grep -q "versionName='$VERSION'"
+            echo "Verified $VERSION (versionCode $CODE)"
+          done
       - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
