@@ -473,3 +473,35 @@ test('ECE secondary geofence survives a primary point calibration override', () 
   assert.ok(locations.some(location => location.latitude === 51.02 && location.longitude === 16.76));
   assert.ok(locations.some(location => location.latitude === 51.01866 && location.longitude === 16.74644));
 });
+
+
+test('GPS recovery is based on missing local fixes, never on an offline upload alone', async () => {
+  const fs = await import('node:fs/promises');
+  const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  assert.match(service, /const STALE_THRESHOLD_MS = 4 \* 60 \* 1000/);
+  assert.match(service, /distanceInterval:0/);
+  assert.match(service, /const isStale = taskStale;/);
+  assert.match(service, /const restartForStale = taskStale && !recoveryCooldown;/);
+  assert.match(service, /uploadStale,\s*vehicleId: assignment\.vehicleId/);
+  assert.doesNotMatch(service, /const isStale = taskStale \|\| uploadStale/);
+});
+
+test('GPS recovery calls are serialized to prevent overlapping stop/start operations', async () => {
+  const fs = await import('node:fs/promises');
+  const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  assert.match(service, /let ensureTrackingPromise = null/);
+  assert.match(service, /if \(ensureTrackingPromise\) return ensureTrackingPromise/);
+  assert.match(service, /ensureVehicleLocationTrackingInternal\(\)/);
+  assert.match(service, /ensureTrackingPromise = null/);
+});
+
+test('GPS diagnostics record queue uploads, recovery count and task invocations', async () => {
+  const fs = await import('node:fs/promises');
+  const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  const ui = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
+  assert.match(service, /lastSuccessfulUploadAt:Date\.now\(\)/);
+  assert.match(service, /lastTaskInvocationAt:Date\.now\(\)/);
+  assert.match(service, /recoveryCount:/);
+  assert.match(ui, /Automatyczne wznowienia usługi/);
+  assert.match(ui, /Ostatni powód wznowienia/);
+});
