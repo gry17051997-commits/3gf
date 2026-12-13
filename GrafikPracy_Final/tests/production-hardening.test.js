@@ -523,3 +523,10 @@ test('3GF foreground watchdog checks GPS at a slower cadence and is cleaned up',
   assert.match(app, /clearInterval\(gpsWatchdog\)/);
   assert.match(app, /native foreground location service/);
 });
+
+
+test('3GF location option version increments so existing installed tasks receive new settings', async () => {
+  const fs = await import('node:fs/promises');
+  const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  assert.match(service, /const LOCATION_OPTIONS_VERSION=5/);
+});
