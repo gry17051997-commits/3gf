@@ -530,3 +530,12 @@ test('3GF location option version increments so existing installed tasks receive
   const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
   assert.match(service, /const LOCATION_OPTIONS_VERSION=5/);
 });
+
+
+test('3GF runtime diagnostics launch the actual installed Android package', () => {
+  const app = JSON.parse(fs.readFileSync(new URL('../app.json', import.meta.url), 'utf8'));
+  const workflow = fs.readFileSync(new URL('../../.github/workflows/android-apk.yml', import.meta.url), 'utf8');
+  assert.equal(app.expo.android.package, 'pl.grafikpracy.threegf');
+  assert.match(workflow, /monkey -p pl\.grafikpracy\.threegf 1/);
+  assert.doesNotMatch(workflow, /monkey -p pl\.grafikpracy\.app 1/);
+});
