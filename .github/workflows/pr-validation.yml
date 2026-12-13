@@ -80,7 +80,19 @@ jobs:
           test -f android/app/src/main/AndroidManifest.xml
       - name: Build release APK
         working-directory: GrafikPracy_Final/android
-        run: ./gradlew assembleRelease --no-daemon --console=plain --max-workers=2
+        run: |
+          set -e
+          for attempt in 1 2 3; do
+            if ./gradlew assembleRelease --no-daemon --console=plain --max-workers=2; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Gradle dependency/build attempt $attempt failed. Retrying after a short cooldown..."
+              sleep $((attempt * 20))
+            fi
+          done
+          echo "::error::Gradle build failed after 3 attempts."
+          exit 1
       - name: Verify APK
         working-directory: GrafikPracy_Final
         run: |
