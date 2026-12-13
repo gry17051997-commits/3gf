@@ -293,6 +293,12 @@ export default function TelematicsApp(){
     if(!user)return;
     refreshAll();
     const timer=setInterval(()=>{refreshVehicles();refreshDiagnostics();},15000);
+    // Secondary foreground watchdog. The native foreground location service
+    // remains responsible for background tracking; this only repairs it while
+    // the app process is awake and visible.
+    const gpsWatchdog=setInterval(()=>{
+      if(user.role==='locator'&&AppState.currentState==='active')ensureVehicleLocationTracking().catch(error=>console.log('GPS_WATCHDOG_ERROR',error));
+    },60000);
     const subscription=AppState.addEventListener('change',async state=>{
       if(state==='background'){
         setPinUnlocked(false);
@@ -314,7 +320,7 @@ export default function TelematicsApp(){
       }catch(e){setError(String(e?.message||'Nie udało się wznowić kontroli GPS.'));}
       refreshAll();
     });
-    return()=>{clearInterval(timer);subscription.remove();};
+    return()=>{clearInterval(timer);clearInterval(gpsWatchdog);subscription.remove();};
   },[user,refreshAll,refreshVehicles,refreshDiagnostics]);
 
   useEffect(()=>{
@@ -520,9 +526,13 @@ export default function TelematicsApp(){
       <Text style={styles.title}>Diagnostyka GPS</Text>
       <Text style={styles.text}>Ostatni pomiar lokalny: {diagnostics.lastTaskAt?new Date(diagnostics.lastTaskAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Ostatnia wysyłka do serwera: {diagnostics.lastLiveUploadAt?new Date(diagnostics.lastLiveUploadAt).toLocaleString('pl-PL'):'brak danych'}</Text>
+      <Text style={styles.text}>Ostatnia wysyłka kolejki: {diagnostics.lastQueueUploadAt?new Date(diagnostics.lastQueueUploadAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Punkty oczekujące offline: {Number(diagnostics.pendingGpsQueueLength)||0}</Text>
+      <Text style={styles.text}>Automatyczne wznowienia usługi: {Number(diagnostics.recoveryCount)||0}</Text>
+      <Text style={styles.text}>Ostatni powód wznowienia: {diagnostics.lastRecoveryReason||'brak'}</Text>
       {!!diagnostics.lastUploadError&&<Text style={styles.error}>Ostatni błąd wysyłki: {diagnostics.lastUploadError}</Text>}
-      <Text style={styles.muted}>W Androidzie śledzenie działa jako usługa lokalizacji z widocznym powiadomieniem. System może ograniczyć działanie po wymuszonym zatrzymaniu aplikacji.</Text>
+      {!!diagnostics.lastTaskError&&<Text style={styles.error}>Ostatni błąd GPS: {diagnostics.lastTaskError}</Text>}
+      <Text style={styles.muted}>GPS działa jako usługa pierwszoplanowa. W Xiaomi ustaw dla 3GF: Autostart włączony, oszczędzanie baterii „Bez ograniczeń” i dozwoloną aktywność w tle. Ręczne wymuszenie zatrzymania nadal zatrzymuje aplikację.</Text>
     </View>
 
     {selectedVehicle?.id?<TripHistoryPanel vehicleId={String(selectedVehicle.id)} initialTripId={initialTripVehicleId===String(selectedVehicle.id)?initialTripId:''} isAdmin={user.role==='admin'}/>:null}

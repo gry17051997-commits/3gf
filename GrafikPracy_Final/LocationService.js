@@ -9,11 +9,13 @@ export const LOCATION_CONFIG_KEY='3gf-location-config-v2';
 export const LOCATION_CURRENT_KEY='3gf-location-current-v2';
 export const LOCATION_DEVICE_TOKEN_KEY='3gf-location-device-token-v1';
 export const LOCATION_DIAGNOSTICS_KEY='3gf-location-diagnostics-v1';
-const LOCATION_OPTIONS_VERSION=4;
-const STALE_THRESHOLD_MS = 2.5 * 60 * 1000; // 2.5 minuty
+const LOCATION_OPTIONS_VERSION=5;
+const STALE_THRESHOLD_MS = 4 * 60 * 1000; // brak lokalnego pomiaru przez 4 minuty
 const LOCATION_PENDING_QUEUE_KEY = '3gf-location-pending-queue-v1';
 const MAX_PENDING_GPS_POINTS = 250;
 const MAX_GPS_QUEUE_FLUSH_PER_PASS = 20;
+const RECOVERY_COOLDOWN_MS = 2 * 60 * 1000;
+let ensureTrackingPromise = null;
 
 export const normalizeVehicleId=value=>String(value||'').trim().toUpperCase().replace(/[^A-Z0-9ĄĆĘŁŃÓŚŹŻ]+/gi,'_').slice(0,40)||'SLUZBOWY';
 
@@ -51,7 +53,7 @@ const flushPendingGpsQueue=async(token,vehicleId)=>{
       queue.shift();
       sentThisPass++;
       await writePendingGpsQueue(queue);
-      await patchDiagnostics({lastQueueUploadAt:Date.now()});
+      await patchDiagnostics({lastQueueUploadAt:Date.now(),lastSuccessfulUploadAt:Date.now()});
     }catch(error){
       const message=String(error?.message||error||'unknown');
       await patchDiagnostics({lastUploadError:message.slice(0,240),lastUploadErrorAt:Date.now(),pendingGpsQueueLength:queue.length});
@@ -94,7 +96,7 @@ const getDeviceAssignment=async token=>{
 const LOCATION_OPTIONS={
   accuracy:Location.Accuracy.High,
   timeInterval:10000,
-  distanceInterval:10,
+  distanceInterval:0, // wymuszaj okresowy pomiar również podczas postoju
   deferredUpdatesInterval:0,
   deferredUpdatesDistance:0,
   pausesUpdatesAutomatically:false,
@@ -145,7 +147,7 @@ async function saveLocationInternal(location){
     return;
   }
   try{
-    await patchDiagnostics({lastUploadAt:Date.now(),lastLiveUploadAt:Date.now(),lastUploadError:null,lastUploadErrorAt:null});
+    await patchDiagnostics({lastUploadAt:Date.now(),lastLiveUploadAt:Date.now(),lastSuccessfulUploadAt:Date.now(),lastUploadError:null,lastUploadErrorAt:null});
     const assignedVehicleId=normalizeVehicleId(result.vehicleId||result.registration||cfg.vehicleId);
     const local={...payload,vehicleId:assignedVehicleId,registration:result.registration||cfg.registration||'',receivedAt:Date.now()};
     let previous=null;try{const raw=await AsyncStorage.getItem(LOCATION_CURRENT_KEY);previous=raw?JSON.parse(raw):null;}catch{}
@@ -169,11 +171,12 @@ if(Platform.OS!=='web'&&!TaskManager.isTaskDefined(LOCATION_TASK_NAME)){
       await patchDiagnostics({lastTaskError:String(error.message||error).slice(0,240),lastTaskErrorAt:Date.now()});
       return;
     }
+    await patchDiagnostics({lastTaskInvocationAt:Date.now(),lastTaskBatchSize:Array.isArray(data?.locations)?data.locations.length:0});
     if(!data?.locations?.length)return;
     for(const location of data.locations){
       const coords=location?.coords||{};
       await patchDiagnostics({lastTaskAt:Date.now(),lastTaskError:null,lastTaskErrorAt:null,lastLocalLatitude:Number(coords.latitude)||null,lastLocalLongitude:Number(coords.longitude)||null,lastLocalObservedAt:Number(location.timestamp)||Date.now()});
-      await saveLocation(location);
+      try{await saveLocation(location);}catch(saveError){await patchDiagnostics({lastSaveError:String(saveError?.message||saveError).slice(0,240),lastSaveErrorAt:Date.now()});}
     }
   });
 }
@@ -212,6 +215,8 @@ export async function startVehicleLocationTracking({vehicleId,registration}={}){
     await Location.startLocationUpdatesAsync(LOCATION_TASK_NAME,LOCATION_OPTIONS);
   }
   try{await saveLocation(await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Highest,mayShowUserSettingsDialog:true}));}catch(e){console.log('LOCATION_INITIAL_FIX_ERROR',e);}
+  const startedAt=Date.now();
+  await patchDiagnostics({lastTrackingStartedAt:startedAt,lastManualStartAt:startedAt,lastStartError:null});
   return {ok:true,vehicleId:assignment.vehicleId,registration:assignment.registration||''};
 }
 
@@ -222,7 +227,7 @@ export async function stopVehicleLocationTracking(){
   await AsyncStorage.removeItem(LOCATION_CURRENT_KEY);
 }
 
-export async function ensureVehicleLocationTracking() {
+async function ensureVehicleLocationTrackingInternal() {
   if (Platform.OS === 'web' || !API_BASE_URL) return { ok: false, reason: 'unsupported' };
 
   const cfg = await getConfig();
@@ -265,16 +270,20 @@ export async function ensureVehicleLocationTracking() {
     await patchDiagnostics({ lastTrackingStartedAt: now });
   }
   const trackingSince = Number(diagnostics.lastTrackingStartedAt || now);
-  const lastTaskAt = Number(diagnostics.lastTaskAt || 0);
-  const lastUploadAt = Number(diagnostics.lastUploadAt || 0);
-  // Check local fixes and server uploads independently; a fresh local fix
-  // must not mask a broken upload path to the second device.
-  const taskStale = lastTaskAt > 0 ? now - lastTaskAt > STALE_THRESHOLD_MS : now - trackingSince > STALE_THRESHOLD_MS;
+  const lastTaskAt = Number(diagnostics.lastTaskAt || diagnostics.lastLocalObservedAt || 0);
   const lastLiveUploadAt = Number(diagnostics.lastLiveUploadAt || 0);
-  const uploadStale = lastLiveUploadAt > 0 ? now - lastLiveUploadAt > STALE_THRESHOLD_MS : now - trackingSince > STALE_THRESHOLD_MS;
-  const isStale = taskStale || uploadStale;
-  const recoveryCooldown = now - Number(diagnostics.lastRecoveryAt || 0) < 60 * 1000;
-  const restartForStale = isStale && !recoveryCooldown;
+  // A previous session's timestamp must not make a newly started service look stale.
+  const freshTaskReference = lastTaskAt > trackingSince ? lastTaskAt : 0;
+  const taskAgeMs = freshTaskReference ? now - freshTaskReference : now - trackingSince;
+  const uploadReference = Math.max(lastLiveUploadAt, Number(diagnostics.lastQueueUploadAt || 0));
+  const uploadAgeMs = uploadReference ? now - uploadReference : now - trackingSince;
+  // Upload failures are a network/queue problem, not proof that GPS has stopped.
+  // Restarting the location service cannot repair an offline backend.
+  const taskStale = taskAgeMs > STALE_THRESHOLD_MS;
+  const uploadStale = uploadAgeMs > 5 * 60 * 1000;
+  const isStale = taskStale;
+  const recoveryCooldown = now - Number(diagnostics.lastRecoveryAt || 0) < RECOVERY_COOLDOWN_MS;
+  const restartForStale = taskStale && !recoveryCooldown;
 
   let running = await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME);
   let restarted = false;
@@ -283,19 +292,37 @@ export async function ensureVehicleLocationTracking() {
   if (running && (optionsChanged || restartForStale)) {
     try {
       await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
+      running = false;
     } catch (e) {
       await patchDiagnostics({
         lastRestartStopError: String(e?.message || e).slice(0, 200),
         lastRestartStopErrorAt: Date.now(),
       });
+      // Never attempt a second start if Android did not confirm the stop.
+      running = await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME);
+      if (running) {
+        await patchDiagnostics({
+          lastEnsureAt: Date.now(),
+          lastEnsureError: 'GPS_RESTART_STOP_FAILED',
+          lastEnsureErrorAt: Date.now(),
+          lastEnsureRestarted: false,
+        });
+        return {ok:false,reason:'restart-stop-failed'};
+      }
     }
-    running = false;
   }
 
   if (!running) {
     await Location.startLocationUpdatesAsync(LOCATION_TASK_NAME, LOCATION_OPTIONS);
     restarted = true;
-    await patchDiagnostics({ lastRecoveryAt: Date.now(), lastTrackingStartedAt: Date.now() });
+    const recoveredAt = Date.now();
+    const currentDiagnostics = await getLocationDiagnostics();
+    await patchDiagnostics({
+      lastRecoveryAt: recoveredAt,
+      lastTrackingStartedAt: recoveredAt,
+      recoveryCount: (Number(currentDiagnostics.recoveryCount) || 0) + 1,
+      lastRecoveryReason: optionsChanged ? 'options-outdated' : taskStale ? 'gps-measurements-stale' : 'task-missing',
+    });
   }
 
   // Zapisz bieżące przypisanie i wersję opcji niezależnie od tego, czy task już działał.
@@ -328,16 +355,31 @@ export async function ensureVehicleLocationTracking() {
     lastEnsureError: null,
     lastEnsureErrorAt: null,
     lastEnsureRestarted: restarted,
-    lastEnsureRestartReason: isStale ? 'stale' : optionsChanged ? 'options-outdated' : restarted ? 'task-missing' : 'healthy',
+    lastEnsureRestartReason: isStale ? 'gps-measurements-stale' : optionsChanged ? 'options-outdated' : restarted ? 'task-missing' : 'healthy',
+    lastEnsureTaskAgeMs: Math.max(0, taskAgeMs),
+    lastEnsureUploadAgeMs: Math.max(0, uploadAgeMs),
+    lastEnsureTaskStale: taskStale,
+    lastEnsureUploadStale: uploadStale,
   });
 
   return {
     ok: true,
     restarted,
     wasStale: isStale,
+    uploadStale,
     vehicleId: assignment.vehicleId,
     registration: assignment.registration || '',
   };
+}
+
+export async function ensureVehicleLocationTracking() {
+  if (ensureTrackingPromise) return ensureTrackingPromise;
+  ensureTrackingPromise = ensureVehicleLocationTrackingInternal();
+  try {
+    return await ensureTrackingPromise;
+  } finally {
+    ensureTrackingPromise = null;
+  }
 }
 
 /**

@@ -181,7 +181,7 @@ test('GPS stop failures prevent logout/reset from clearing its local assignment'
   const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
   const app = await fs.readFile(new URL('../AppRuntime.js', import.meta.url), 'utf8');
   const stopStart = service.indexOf('export async function stopVehicleLocationTracking()');
-  const stopEnd = service.indexOf('export async function ensureVehicleLocationTracking()', stopStart);
+  const stopEnd = service.indexOf('async function ensureVehicleLocationTrackingInternal()', stopStart);
   const stopBlock = service.slice(stopStart, stopEnd);
   assert.match(stopBlock, /await Location\.stopLocationUpdatesAsync\(LOCATION_TASK_NAME\)/);
   assert.doesNotMatch(stopBlock, /catch\s*\(/);
@@ -472,4 +472,71 @@ test('ECE secondary geofence survives a primary point calibration override', () 
   assert.equal(locations.length, 2);
   assert.ok(locations.some(location => location.latitude === 51.02 && location.longitude === 16.76));
   assert.ok(locations.some(location => location.latitude === 51.01866 && location.longitude === 16.74644));
+});
+
+
+test('GPS recovery is based on missing local fixes, never on an offline upload alone', async () => {
+  const fs = await import('node:fs/promises');
+  const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  assert.match(service, /const STALE_THRESHOLD_MS = 4 \* 60 \* 1000/);
+  assert.match(service, /distanceInterval:0/);
+  assert.match(service, /const isStale = taskStale;/);
+  assert.match(service, /const restartForStale = taskStale && !recoveryCooldown;/);
+  assert.match(service, /uploadStale,\s*vehicleId: assignment\.vehicleId/);
+  assert.doesNotMatch(service, /const isStale = taskStale \|\| uploadStale/);
+});
+
+test('GPS recovery calls are serialized to prevent overlapping stop/start operations', async () => {
+  const fs = await import('node:fs/promises');
+  const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  assert.match(service, /let ensureTrackingPromise = null/);
+  assert.match(service, /if \(ensureTrackingPromise\) return ensureTrackingPromise/);
+  assert.match(service, /ensureVehicleLocationTrackingInternal\(\)/);
+  assert.match(service, /ensureTrackingPromise = null/);
+});
+
+test('GPS diagnostics record queue uploads, recovery count and task invocations', async () => {
+  const fs = await import('node:fs/promises');
+  const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  const ui = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
+  assert.match(service, /lastSuccessfulUploadAt:Date\.now\(\)/);
+  assert.match(service, /lastTaskInvocationAt:Date\.now\(\)/);
+  assert.match(service, /recoveryCount:/);
+  assert.match(ui, /Automatyczne wznowienia usługi/);
+  assert.match(ui, /Ostatni powód wznowienia/);
+});
+
+
+test('GPS recovery does not start a duplicate native task when stopping the old task fails', async () => {
+  const fs = await import('node:fs/promises');
+  const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  assert.match(service, /Never attempt a second start if Android did not confirm the stop/);
+  assert.match(service, /GPS_RESTART_STOP_FAILED/);
+});
+
+test('3GF foreground watchdog checks GPS at a slower cadence and is cleaned up', async () => {
+  const fs = await import('node:fs/promises');
+  const app = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
+  assert.match(app, /const gpsWatchdog=setInterval\(/);
+  assert.match(app, /ensureVehicleLocationTracking\(\)/);
+  assert.match(app, /user\.role==='locator'&&AppState\.currentState==='active'/);
+  assert.match(app, /\},60000\)/);
+  assert.match(app, /clearInterval\(gpsWatchdog\)/);
+  assert.match(app, /native foreground location service/);
+});
+
+
+test('3GF location option version increments so existing installed tasks receive new settings', async () => {
+  const fs = await import('node:fs/promises');
+  const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  assert.match(service, /const LOCATION_OPTIONS_VERSION=5/);
+});
+
+
+test('3GF runtime diagnostics launch the actual installed Android package', () => {
+  const app = JSON.parse(fs.readFileSync(new URL('../app.json', import.meta.url), 'utf8'));
+  const workflow = fs.readFileSync(new URL('../../.github/workflows/android-apk.yml', import.meta.url), 'utf8');
+  assert.equal(app.expo.android.package, 'pl.grafikpracy.threegf');
+  assert.match(workflow, /monkey -p pl\.grafikpracy\.threegf 1/);
+  assert.doesNotMatch(workflow, /monkey -p pl\.grafikpracy\.app 1/);
 });
