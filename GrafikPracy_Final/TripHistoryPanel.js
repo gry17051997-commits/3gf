@@ -80,7 +80,6 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',isAdm
   useEffect(() => {
     let active = true;
     let inFlight = false;
-    const generation=++requestSequenceRef.current;
     // Never leave the previous vehicle's trips visible while the next vehicle loads.
     setTrips([]);
     setWarehouseStops([]);
@@ -92,18 +91,19 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',isAdm
     const loadTrips = async (manual = false) => {
       if (!vehicleId || inFlight) return;
       inFlight = true;
+      const requestId=++requestSequenceRef.current;
       if (manual && active) setRefreshing(true);
       try {
         const data = await apiGetGpsTrips(vehicleId,{range:historyRange});
-        if (active && generation===requestSequenceRef.current) {
+        if (active && requestId===requestSequenceRef.current) {
           if(String(data.vehicleId||'')!==String(vehicleId)) throw new Error('HISTORY_VEHICLE_MISMATCH');
           setTrips(data.trips || []); setWarehouseStops(data.warehouseStops || []); setError('');
         }
       } catch (e) {
-        if (active && generation===requestSequenceRef.current) setError(e?.message==='HISTORY_VEHICLE_MISMATCH'?'Serwer zwrócił historię innego pojazdu. Dane zostały zablokowane.':String(e?.message || 'Nie udało się pobrać historii tras'));
+        if (active && requestId===requestSequenceRef.current) setError(e?.message==='HISTORY_VEHICLE_MISMATCH'?'Serwer zwrócił historię innego pojazdu. Dane zostały zablokowane.':String(e?.message || 'Nie udało się pobrać historii tras'));
       } finally {
         inFlight = false;
-        if (manual && active) setRefreshing(false);
+        if (manual && active && requestId===requestSequenceRef.current) setRefreshing(false);
       }
     };
     if (!vehicleId) { setTrips([]); setWarehouseStops([]); return () => { active = false; }; }
