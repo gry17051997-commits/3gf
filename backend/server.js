@@ -51,6 +51,7 @@ async function auth(req,res,next){
   }catch(e){next(e);}
 }
 function admin(req,res,next){if(req.user.role!=='admin')return res.status(403).json({error:'ADMIN_REQUIRED'});next();}
+function fleetViewer(req,res,next){if(req.user.role==='guest')return res.status(403).json({error:'GUEST_FLEET_ACCESS_FORBIDDEN'});next();}
 
 function canStoreRead(name,user,payload={}){
   if(name==='audit')return user.role==='admin';
@@ -263,11 +264,11 @@ app.get('/api/gps/mine',auth,async(req,res)=>{
   const r=await q('SELECT v.id,v.registration,v.name,g.latitude,g.longitude,g.accuracy,g.altitude,g.speed,g.heading,g.observed_at,g.received_at FROM assignments a JOIN vehicles v ON v.id=a.vehicle_id AND v.active=true LEFT JOIN gps_current g ON g.vehicle_id=v.id WHERE a.user_id=$1 AND a.active=true ORDER BY a.updated_at DESC LIMIT 1',[req.user.id]);
   res.json({vehicle:r.rows[0]||null});
 });
-app.get('/api/gps/vehicles',auth,async(_req,res)=>{
+app.get('/api/gps/vehicles',auth,fleetViewer,async(_req,res)=>{
   const r=await q('SELECT v.id,v.registration,v.name,g.latitude,g.longitude,g.accuracy,g.altitude,g.speed,g.heading,g.observed_at,g.received_at FROM vehicles v LEFT JOIN gps_current g ON g.vehicle_id=v.id WHERE v.active=true ORDER BY v.registration');
   res.json({vehicles:r.rows});
 });
-app.get('/api/gps/:vehicleId/trips',auth,async(req,res)=>{
+app.get('/api/gps/:vehicleId/trips',auth,fleetViewer,async(req,res)=>{
   const r=await q("SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at FROM gps_history WHERE vehicle_id=$1 AND observed_at>=NOW()-INTERVAL '7 days' ORDER BY observed_at DESC LIMIT 60000",[req.params.vehicleId]);
   const {buildTrips,buildWarehouseStops}=await import('./tripHistory.js');
   const zones=await q("SELECT payload FROM documents WHERE collection_name='warehouseZones' AND doc_id='main' LIMIT 1").catch(()=>({rows:[]}));
@@ -289,7 +290,7 @@ const clearGpsTripHistory=async(req,res)=>{
 };
 app.post('/api/gps/:vehicleId/trips/clear',auth,admin,clearGpsTripHistory);
 app.delete('/api/gps/:vehicleId/trips',auth,admin,clearGpsTripHistory);
-app.get('/api/gps/:vehicleId/trips/:tripId',auth,async(req,res)=>{
+app.get('/api/gps/:vehicleId/trips/:tripId',auth,fleetViewer,async(req,res)=>{
   const r=await q("SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at FROM gps_history WHERE vehicle_id=$1 AND observed_at>=NOW()-INTERVAL '7 days' ORDER BY observed_at DESC LIMIT 60000",[req.params.vehicleId]);
   const {buildTrips}=await import('./tripHistory.js');
   const zones=await q("SELECT payload FROM documents WHERE collection_name='warehouseZones' AND doc_id='main' LIMIT 1").catch(()=>({rows:[]}));
@@ -302,7 +303,7 @@ app.get('/api/gps/:vehicleId/trips/:tripId',auth,async(req,res)=>{
   }
   res.json({trip});
 });
-app.get('/api/gps/:vehicleId/history',auth,async(req,res)=>{
+app.get('/api/gps/:vehicleId/history',auth,fleetViewer,async(req,res)=>{
   const r=await q("SELECT latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at FROM gps_history WHERE vehicle_id=$1 AND observed_at>=NOW()-INTERVAL '7 days' ORDER BY observed_at DESC LIMIT 5000",[req.params.vehicleId]);
   res.json({history:r.rows});
 });
