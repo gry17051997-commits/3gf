@@ -135,9 +135,10 @@ jobs:
             CODE="${REST%%:*}"
             APK="${REST#*:}"
             BADGING="$("$AAPT" dump badging "$APK" | sed -n '1p')"
-            echo "$BADGING" | grep -q "package: name='pl.grafikpracy.threegf'"
-            echo "$BADGING" | grep -q "versionCode='$CODE'"
-            echo "$BADGING" | grep -q "versionName='$VERSION'"
+            echo "APK metadata: $BADGING"
+            echo "$BADGING" | grep -q "package: name='pl.grafikpracy.threegf'" || { echo "::error::Unexpected Android package: $BADGING"; exit 1; }
+            echo "$BADGING" | grep -q "versionCode='$CODE'" || { echo "::error::Expected versionCode $CODE, got: $BADGING"; exit 1; }
+            echo "$BADGING" | grep -q "versionName='$VERSION'" || { echo "::error::Expected versionName $VERSION, got: $BADGING"; exit 1; }
             echo "Verified $VERSION (versionCode $CODE)"
           done
           echo "Upgrade signature compatibility from v1.3.9 verified."
@@ -152,7 +153,7 @@ jobs:
           script: |
             set -euo pipefail
             adb install "$RUNNER_TEMP/3gf-1.3.9.apk"
-            adb install -r android/app/build/outputs/apk/release/app-release.apk
+            adb install -r "$GITHUB_WORKSPACE/GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk"
             adb shell dumpsys package pl.grafikpracy.threegf | grep -E "versionCode=42|versionName=1.4.1"
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
