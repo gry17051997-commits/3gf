@@ -596,6 +596,7 @@ test('GPS trip attribution uses the schedule with SP3-only handover and long ret
   assert.match(schema, /ADD COLUMN IF NOT EXISTS driver_key TEXT/);
   assert.match(helper, /findNearestWarehouse\(point,warehouseGeo\)\?\.name==='SP3'/);
   assert.match(helper, /30\*60\*1000/);
+  assert.match(helper, /currentAtSp3&&previousAtSp3&&slowEnough\(point\.speed\)&&slowEnough\(previous\.speed\)/);
   assert.match(helper, /scheduled\?\.driverKey===previousDriver\?scheduled/);
   assert.match(server, /INTERVAL '400 days'/);
 });
