@@ -577,6 +577,22 @@ test('trip history is isolated by vehicle ID and clears stale routes before fetc
   assert.match(panel, /apiGetGpsTrips\(vehicleId,\{range:historyRange\}\)/);
 });
 
+test('GPS trip history response is explicitly bound to the selected vehicle and cannot be served from cache', async () => {
+  const fs = await import('node:fs/promises');
+  const app = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
+  const panel = await fs.readFile(new URL('../TripHistoryPanel.js', import.meta.url), 'utf8');
+  const api = await fs.readFile(new URL('../apiClient.js', import.meta.url), 'utf8');
+  const server = await fs.readFile(new URL('../../backend/server.js', import.meta.url), 'utf8');
+  assert.match(app, /vehicleRegistration=\{String\(selectedVehicle\.registration\|\|selectedVehicle\.name\|\|'\'\)\}/);
+  assert.match(panel, /HISTORIA TRAS · \{vehicleRegistration \|\| vehicleId\}/);
+  assert.match(panel, /String\(data\.vehicleId\|\|'\'\)!==String\(vehicleId\)/);
+  assert.match(panel, /requestSequenceRef\.current\+\+/);
+  assert.match(api, /new URLSearchParams\(\{v:String\(Date\.now\(\)\)\}\)/);
+  assert.match(server, /Cache-Control','no-store, no-cache, must-revalidate, proxy-revalidate/);
+  assert.match(server, /res\.json\(\{vehicleId:vehicle\.id,registration:vehicle\.registration,name:vehicle\.name,trips:/);
+  assert.match(server, /WHERE vehicle_id=\$1 AND observed_at>=NOW\(\)-INTERVAL '400 days'/);
+});
+ 
 test('3GF vehicle map is remounted and refreshed for the selected vehicle', async () => {
   const fs = await import('node:fs/promises');
   const app = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
