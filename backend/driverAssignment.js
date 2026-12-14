@@ -43,7 +43,10 @@ export async function resolveDriverForGps({vehicleId,observedAt,point,previousPo
  const upcoming=shifts.find(s=>s.start>at&&s.start-at<=30*60*1000)||null;
  const previous=previousPoint||null;
  const previousDriver=String(previous?.driver_key||'').toUpperCase();
- const atSp3=findNearestWarehouse(point,warehouseGeo)?.name==='SP3';
+ const currentAtSp3=findNearestWarehouse(point,warehouseGeo)?.name==='SP3';
+ const previousAtSp3=previous&&findNearestWarehouse(previous,warehouseGeo)?.name==='SP3';
+ const slowEnough=value=>value==null||Number(value)*3.6<5;
+ const atSp3=currentAtSp3&&previousAtSp3&&slowEnough(point.speed)&&slowEnough(previous.speed);
  let chosen=null;
  if(!previousDriver){
   chosen=scheduled||((atSp3&&upcoming)?upcoming:null);
