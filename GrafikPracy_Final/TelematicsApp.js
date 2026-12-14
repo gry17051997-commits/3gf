@@ -567,6 +567,10 @@ export default function TelematicsApp(){
       <Text style={styles.text}>Ostatnia wysyłka do serwera: {diagnostics.lastLiveUploadAt?new Date(diagnostics.lastLiveUploadAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Ostatnia wysyłka kolejki: {diagnostics.lastQueueUploadAt?new Date(diagnostics.lastQueueUploadAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Punkty oczekujące offline: {Number(diagnostics.pendingGpsQueueLength)||0}</Text>
+      <Text style={styles.text}>Ostatnia próba opróżnienia kolejki: {diagnostics.lastQueueFlushAttemptAt?new Date(diagnostics.lastQueueFlushAttemptAt).toLocaleString('pl-PL'):'brak danych'}</Text>
+      <Text style={styles.text}>Ostatnie udane opróżnienie kolejki: {diagnostics.lastSuccessfulQueueFlushAt?new Date(diagnostics.lastSuccessfulQueueFlushAt).toLocaleString('pl-PL'):'brak danych'}</Text>
+      <Text style={styles.text}>Ponowienia wysyłki kolejki: {Number(diagnostics.pendingGpsQueueRetries)||0} • Odrzucone: {(Number(diagnostics.pendingGpsQueueExpired)||0)+(Number(diagnostics.pendingGpsQueueDropped)||0)+(Number(diagnostics.pendingGpsQueueAssignmentDiscarded)||0)}</Text>
+      {!!diagnostics.lastQueueUploadError&&<Text style={styles.error}>Błąd kolejki GPS: {diagnostics.lastQueueUploadError}</Text>}
       <Text style={styles.text}>Automatyczne wznowienia usługi: {Number(diagnostics.recoveryCount)||0}</Text>
       <Text style={styles.text}>Ostatni powód wznowienia: {diagnostics.lastRecoveryReason||'brak'}</Text>
       {!!diagnostics.lastFreshFixError&&<Text style={styles.error}>Błąd pobierania GPS: {diagnostics.lastFreshFixError}</Text>}

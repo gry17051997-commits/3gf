@@ -233,7 +233,7 @@ test('GPS tracking requires a central device assignment and sends positions thro
   assert.ok(service.includes("fetch(API_BASE_URL+'/gps/device'"));
 assert.ok(service.includes("if(!assignment?.vehicleId)return null;"));
   assert.ok(service.includes("if(!assignment?.vehicleId)return {ok:false,reason:'device-not-assigned'};"));
-  assert.match(service, /apiPostGps\(payload,deviceToken\)/);
+  assert.match(service, /apiPostGps\(item\.payload,token\)/);
   assert.match(service, /normalizeVehicleId\(assignment\.vehicleId\)/);
 });
 
@@ -612,4 +612,44 @@ test('driver statistics expose daily, weekly, monthly and per-driver filters in 
   assert.match(server, /averageDurationSeconds/);
   assert.match(server, /averageSpeedKmh/);
   assert.match(server, /DISTINCT ON \(driver_key,shift_date,shift_number,floor\(extract\(epoch from observed_at\)\/30\)\)/);
+});
+
+
+test('offline GPS queue keeps durable bounded samples, expiry and exponential retry metadata', async () => {
+  const fs = await import('node:fs/promises');
+  const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  assert.match(service, /LOCATION_PENDING_QUEUE_KEY = '3gf-location-pending-queue-v1'/);
+  assert.match(service, /MAX_PENDING_GPS_POINTS = 250/);
+  assert.match(service, /MAX_PENDING_GPS_AGE_MS=48\*60\*60\*1000/);
+  assert.match(service, /GPS_QUEUE_RETRY_BASE_MS=15000/);
+  assert.match(service, /GPS_QUEUE_RETRY_MAX_MS=30\*60\*1000/);
+  assert.match(service, /nextAttemptAt/);
+  assert.match(service, /pendingGpsQueueExpired/);
+  assert.match(service, /lastSuccessfulQueueFlushAt/);
+});
+
+test('queued GPS samples replay in observedAt order with stable idempotency IDs', async () => {
+  const fs = await import('node:fs/promises');
+  const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  const server = await fs.readFile(new URL('../../backend/server.js', import.meta.url), 'utf8');
+  const schema = await fs.readFile(new URL('../../backend/schema.sql', import.meta.url), 'utf8');
+  assert.match(service, /queue\.sort\(\(a,b\)=>Number\(a\.payload\.observedAt\)-Number\(b\.payload\.observedAt\)\)/);
+  assert.match(service, /pointId:'gps-'/);
+  assert.match(service, /lastQueueFlushAttemptAt/);
+  assert.match(server, /GPS_POINT_ID_REQUIRED/);
+  assert.match(server, /ON CONFLICT\(vehicle_id,client_point_id\) DO NOTHING/);
+  assert.match(schema, /gps_history_vehicle_point_id_idx/);
+});
+
+test('older replayed GPS points cannot move the live vehicle position backwards', async () => {
+  const fs = await import('node:fs/promises');
+  const server = await fs.readFile(new URL('../../backend/server.js', import.meta.url), 'utf8');
+  assert.match(server, /WHERE EXCLUDED\.observed_at>=gps_current\.observed_at/);
+});
+
+test('GPS diagnostics do not write raw coordinates into the diagnostics store', async () => {
+  const fs = await import('node:fs/promises');
+  const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(service, /lastLocalLatitude:Number\(coords\.latitude\)/);
+  assert.doesNotMatch(service, /lastLocalLongitude:Number\(coords\.longitude\)/);
 });

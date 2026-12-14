@@ -256,12 +256,19 @@ app.post('/api/gps',async(req,res)=>{
   const altitude=Number.isFinite(Number(b.altitude))?Number(b.altitude):null;
   const speed=Number.isFinite(Number(b.speed))?Number(b.speed):null;
   const heading=Number.isFinite(Number(b.heading))?Number(b.heading):null;
-  await q('INSERT INTO gps_current(vehicle_id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,NOW()) ON CONFLICT(vehicle_id) DO UPDATE SET latitude=EXCLUDED.latitude,longitude=EXCLUDED.longitude,accuracy=EXCLUDED.accuracy,altitude=EXCLUDED.altitude,speed=EXCLUDED.speed,heading=EXCLUDED.heading,observed_at=EXCLUDED.observed_at,received_at=NOW()',[v.id,lat,lon,accuracy,altitude,speed,heading,observed]);
+  const pointId=String(b.pointId||'').trim().slice(0,160);
+  if(!pointId)return res.status(400).json({error:'GPS_POINT_ID_REQUIRED'});
   const zones=await q("SELECT payload FROM documents WHERE collection_name='warehouseZones' AND doc_id='main' LIMIT 1").catch(()=>({rows:[]}));
   const warehouseGeo=zones.rows[0]?.payload?.warehouseGeo||{};
+  const existing=await q('SELECT id FROM gps_history WHERE vehicle_id=$1 AND client_point_id=$2 LIMIT 1',[v.id,pointId]);
+  if(existing.rows[0]){
+    res.json({ok:true,duplicate:true,vehicleId:v.id,registration:v.registration,observedAt:observed.toISOString()});
+    return;
+  }
   const previousResult=await q('SELECT driver_key,shift_date,shift_number,latitude,longitude,speed,observed_at FROM gps_history WHERE vehicle_id=$1 ORDER BY observed_at DESC,id DESC LIMIT 1',[v.id]);
-  const driver=await resolveDriverForGps({vehicleId:v.id,observedAt:observ,point:{latitude:lat,longitude:lon,speed},previousPoint:previousResult.rows[0]||null,warehouseGeo,query:q});
-  await q('INSERT INTO gps_history(vehicle_id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,driver_key,shift_date,shift_number) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[v.id,lat,lon,accuracy,altitude,speed,heading,observed,driver.driverKey||null,driver.shiftDate,driver.shiftNumber]);
+  const driver=await resolveDriverForGps({vehicleId:v.id,observedAt:observed,point:{latitude:lat,longitude:lon,speed},previousPoint:previousResult.rows[0]||null,warehouseGeo,query:q});
+  await q('INSERT INTO gps_history(vehicle_id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,driver_key,shift_date,shift_number,client_point_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(vehicle_id,client_point_id) DO NOTHING',[v.id,lat,lon,accuracy,altitude,speed,heading,observed,driver.driverKey||null,driver.shiftDate,driver.shiftNumber,pointId]);
+  await q('INSERT INTO gps_current(vehicle_id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,NOW()) ON CONFLICT(vehicle_id) DO UPDATE SET latitude=EXCLUDED.latitude,longitude=EXCLUDED.longitude,accuracy=EXCLUDED.accuracy,altitude=EXCLUDED.altitude,speed=EXCLUDED.speed,heading=EXCLUDED.heading,observed_at=EXCLUDED.observed_at,received_at=NOW() WHERE EXCLUDED.observed_at>=gps_current.observed_at',[v.id,lat,lon,accuracy,altitude,speed,heading,observed]);
   await q('UPDATE phones p SET last_seen_at=NOW(),updated_at=NOW() FROM assignments a WHERE a.phone_id=p.id AND a.vehicle_id=$1 AND a.active=true',[v.id]);
   res.json({ok:true,vehicleId:v.id,registration:v.registration,observedAt:observed.toISOString()});
 });

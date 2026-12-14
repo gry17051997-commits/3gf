@@ -23,3 +23,9 @@ jobs:
       - run: npm install --ignore-scripts
       - run: node --check server.js
       - run: npm test
+      - name: Install mobile app dependencies
+        working-directory: GrafikPracy_Final
+        run: npm install --ignore-scripts
+      - name: Run mobile GPS regression suite
+        working-directory: GrafikPracy_Final
+        run: npm test
