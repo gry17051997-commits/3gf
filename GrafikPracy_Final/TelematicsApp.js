@@ -560,11 +560,16 @@ export default function TelematicsApp(){
     <View style={styles.card}>
       <Text style={styles.title}>Diagnostyka GPS</Text>
       <Text style={styles.text}>Ostatni pomiar lokalny: {diagnostics.lastTaskAt?new Date(diagnostics.lastTaskAt).toLocaleString('pl-PL'):'brak danych'}</Text>
+      <Text style={styles.text}>Ostatnie wywołanie zadania GPS: {diagnostics.lastTaskInvocationAt?new Date(diagnostics.lastTaskInvocationAt).toLocaleString('pl-PL'):'brak danych'}</Text>
+      <Text style={styles.text}>Liczba pomiarów w ostatniej paczce: {Number(diagnostics.lastTaskBatchSize)||0}</Text>
+      <Text style={styles.text}>Ostatnie ręczne pobranie GPS: {diagnostics.lastFreshFixRequestAt?new Date(diagnostics.lastFreshFixRequestAt).toLocaleString('pl-PL'):'brak danych'}</Text>
+      <Text style={styles.text}>Ostatnie udane ręczne pobranie: {diagnostics.lastFreshFixSuccessAt?new Date(diagnostics.lastFreshFixSuccessAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Ostatnia wysyłka do serwera: {diagnostics.lastLiveUploadAt?new Date(diagnostics.lastLiveUploadAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Ostatnia wysyłka kolejki: {diagnostics.lastQueueUploadAt?new Date(diagnostics.lastQueueUploadAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Punkty oczekujące offline: {Number(diagnostics.pendingGpsQueueLength)||0}</Text>
       <Text style={styles.text}>Automatyczne wznowienia usługi: {Number(diagnostics.recoveryCount)||0}</Text>
       <Text style={styles.text}>Ostatni powód wznowienia: {diagnostics.lastRecoveryReason||'brak'}</Text>
+      {!!diagnostics.lastFreshFixError&&<Text style={styles.error}>Błąd pobierania GPS: {diagnostics.lastFreshFixError}</Text>}
       {!!diagnostics.lastUploadError&&<Text style={styles.error}>Ostatni błąd wysyłki: {diagnostics.lastUploadError}</Text>}
       {!!diagnostics.lastTaskError&&<Text style={styles.error}>Ostatni błąd GPS: {diagnostics.lastTaskError}</Text>}
       <Text style={styles.muted}>GPS działa jako usługa pierwszoplanowa. W Xiaomi ustaw dla 3GF: Autostart włączony, oszczędzanie baterii „Bez ograniczeń” i dozwoloną aktywność w tle. Ręczne wymuszenie zatrzymania nadal zatrzymuje aplikację.</Text>
