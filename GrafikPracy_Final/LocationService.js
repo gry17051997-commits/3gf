@@ -337,15 +337,24 @@ async function ensureVehicleLocationTrackingInternal() {
     })
   );
 
-  // Don't force a high-accuracy GPS fix on every 5-second assignment poll.
-  // Request one after a restart or if native updates have not delivered a fix for 30s.
-  const shouldRequestFreshFix = restarted || isStale || !lastTaskAt || now - lastTaskAt > 30 * 1000;
-  if (shouldRequestFreshFix) {
+  // Ogranicz ręczne pobieranie pozycji: polling przypisania działa co 5 s,
+  // ale ponawianie getCurrentPositionAsync w każdym cyklu może przeciążać GPS.
+  // Po restarcie wykonaj jeden pomiar od razu, kolejne najwcześniej po 30 s.
+  const lastFreshFixRequestAt = Number(diagnostics.lastFreshFixRequestAt || 0);
+  const freshFixCooldownElapsed = now - lastFreshFixRequestAt >= 30 * 1000;
+  const needsFreshFix = restarted || isStale || !lastTaskAt || now - lastTaskAt > 30 * 1000;
+  if (needsFreshFix && (restarted || freshFixCooldownElapsed)) {
+    const requestedAt = Date.now();
+    await patchDiagnostics({ lastFreshFixRequestAt: requestedAt, lastFreshFixError: null });
     try {
-      await saveLocation(
-        await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High })
-      );
+      const freshLocation = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      await saveLocation(freshLocation);
+      await patchDiagnostics({ lastFreshFixSuccessAt: Date.now(), lastFreshFixError: null });
     } catch (e) {
+      await patchDiagnostics({
+        lastFreshFixError: String(e?.message || e).slice(0, 240),
+        lastFreshFixErrorAt: Date.now(),
+      });
       console.log('LOCATION_REFRESH_ERROR', e);
     }
   }

@@ -615,7 +615,10 @@ export default function App() {
         if(!mounted)return;
         const result=await syncLocatorGpsFromCentralAssignment(c.registration||c.vehicleId||'');
         if(!mounted)return;
-        if(handlingResume && (result?.wasStale || !result?.ok)){
+        // ensureVehicleLocationTracking already restarts a stale running task.
+        // Do not immediately stop/start it a second time on the same resume.
+        // Force restart only if ensure failed, or stale state remained without recovery.
+        if(handlingResume && (!result?.ok || (result?.wasStale && !result?.restarted))){
           const hard=await forceRestartVehicleLocationTracking();
           if(mounted)setLocationTracking(hard.ok===true);
         }else if(handlingResume){
