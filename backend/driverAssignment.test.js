@@ -12,17 +12,18 @@ const schedule={
   config:{hours:10,times:{s1:'06:00',e1:'16:00',s2:'16:00',e2:'02:00'}}
 };
 const query=async()=>({rows:[{week_id:'2026-10-12',payload:schedule}]});
-const previous={driver_key:'P',shift_date:'2026-10-12',shift_number:1};
+const previous={driver_key:'P',shift_date:'2026-10-12',shift_number:1,latitude:sp3.latitude,longitude:sp3.longitude,speed:0};
+const previousAway={...previous,latitude:51.01,longitude:16.80};
 
 test('driver stays assigned after scheduled change until vehicle arrives at SP3',async()=>{
-  const result=await resolveDriverForGps({observedAt:'2026-10-12T14:30:00Z',point:{latitude:51.01,longitude:16.80},previousPoint:previous,query});
+  const result=await resolveDriverForGps({observedAt:'2026-10-12T14:30:00Z',point:{latitude:51.01,longitude:16.80},previousPoint:previousAway,query});
   assert.equal(result.driverKey,'P');
   assert.equal(result.shiftDate,'2026-10-12');
   assert.equal(result.shiftNumber,1);
 });
 
 test('driver changes to the scheduled worker when the vehicle reaches SP3 after shift start',async()=>{
-  const result=await resolveDriverForGps({observedAt:'2026-10-12T14:30:00Z',point:{latitude:sp3.latitude,longitude:sp3.longitude},previousPoint:previous,query});
+  const result=await resolveDriverForGps({observedAt:'2026-10-12T14:30:00Z',point:{latitude:sp3.latitude,longitude:sp3.longitude,speed:0},previousPoint:previous,query});
   assert.equal(result.driverKey,'M');
   assert.equal(result.shiftNumber,2);
 });
