@@ -201,12 +201,12 @@ test('warehouse stop of at least ten minutes splits two legs of the same shift',
 
 test('warehouse dwell is a separate ten-minute history event, not trip duration', () => {
   const rows=[
-    point(300,'2026-10-17T07:59:30Z',50.9961,16.9644,10),
-    point(301,'2026-10-17T08:00:00Z',50.9990,16.9644,10),
-    point(302,'2026-10-17T08:01:00Z',50.9990,16.9644,0),
-    point(303,'2026-10-17T08:06:00Z',50.9991,16.9644,0),
-    point(304,'2026-10-17T08:12:00Z',50.9990,16.9644,0),
-    point(305,'2026-10-17T08:13:00Z',51.0020,16.9644,10)
+    point(300,'2026-10-17T07:59:30Z',50.9961,16.9680,10),
+    point(301,'2026-10-17T08:00:00Z',50.9990,16.9680,10),
+    point(302,'2026-10-17T08:01:00Z',50.9990,16.9680,0),
+    point(303,'2026-10-17T08:06:00Z',50.9991,16.9680,0),
+    point(304,'2026-10-17T08:12:00Z',50.9990,16.9680,0),
+    point(305,'2026-10-17T08:13:00Z',51.0020,16.9680,10)
   ];
   const stops=buildWarehouseStops(rows);
   assert.equal(stops.length,1);
