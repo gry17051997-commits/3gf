@@ -41,7 +41,7 @@ export const DEFAULT_WAREHOUSE_GEO = Object.freeze({
   'GLP C': {...polygonCenter(GLP_C_BOUNDARY), radius:345, boundary:GLP_C_BOUNDARY},
   'SP3': {latitude:51.0047273, longitude:16.8875672, radius:260},
   'UNICO': {latitude:51.0074463, longitude:16.8946666, radius:260},
-  'ECE': {latitude:51.0169755, longitude:16.7504107, radius:310},
+  'ECE': {latitude:51.0169755, longitude:16.7504107, radius:310, additionalPoints:[{latitude:51.01866, longitude:16.74644, radius:220}]},
   'DC1': {latitude:51.0150493, longitude:16.7373467, radius:85},
   'DC2': {latitude:51.0143134, longitude:16.7397359, radius:54},
   'DC3': {latitude:51.0145933, longitude:16.7413817, radius:54}
