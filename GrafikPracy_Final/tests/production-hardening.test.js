@@ -442,7 +442,7 @@ test('all eleven warehouse locations and KML polygon boundaries are available by
     assert.ok(Array.isArray(actual?.boundary) && actual.boundary.length >= 3, name + ' should use its KML polygon');
   }
   for (const name of ['DC1','DC2','DC3']) {
-    const point = DEFAULT_WAREHOUSE_GEO[name].boundary[0];
+    const point = DEFAULT_WAREHOUSE_GEO[name];
     assert.equal(findNearestWarehouse(point)?.name, name);
   }
   for (const [name, point] of Object.entries(DEFAULT_WAREHOUSE_GEO)) {
