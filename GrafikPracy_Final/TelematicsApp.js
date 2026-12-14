@@ -8,7 +8,7 @@ import TripHistoryPanel from './TripHistoryPanel';
 import {getWarehouseLocations} from './warehouseLocations';
 
 const USER_CACHE_KEY='3gf-cached-user-v1';
-const PIN_DISABLED_KEY='3gf-pin-disabled-local-v1';
+const PIN_DISABLED_KEY='3gf-local-access-mode-v1';
 const APP_VERSION=require('./app.json').expo.version;
 const APP_UPDATE_CHECK_KEY='threegf-app-update-check-v1';
 function isNewerVersion(remote,current){
