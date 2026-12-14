@@ -304,27 +304,27 @@ app.get('/api/gps/:vehicleId/stats',auth,fleetViewer,async(req,res)=>{
   const params=[req.params.vehicleId],where=["vehicle_id=$1"];
   if(from){params.push(from);where.push("observed_at >= ($"+params.length+"::date AT TIME ZONE 'Europe/Warsaw')");}
   if(to){params.push(to);where.push("observed_at < (($"+params.length+"::date + INTERVAL '1 day') AT TIME ZONE 'Europe/Warsaw')");}
-  if(driverKey){params.push(driverKey);where.push("driver_key=$"+params.length);}
   const rows=await q('SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at,driver_key,shift_date,shift_number FROM gps_history WHERE '+where.join(' AND ')+' ORDER BY observed_at ASC LIMIT 300000',params);
   const zones=await q("SELECT payload FROM documents WHERE collection_name='warehouseZones' AND doc_id='main' LIMIT 1").catch(()=>({rows:[]}));
   const warehouseGeo=zones.rows[0]?.payload?.warehouseGeo||{};
   const {buildTrips}=await import('./tripHistory.js');
-  const trips=buildTrips(rows.rows,{vehicleId:req.params.vehicleId,includePoints:false,warehouseGeo,requireWarehouseEndpoints:true});
+  const allTrips=buildTrips(rows.rows,{vehicleId:req.params.vehicleId,includePoints:false,warehouseGeo,requireWarehouseEndpoints:true});
+  const trips=driverKey?allTrips.filter(trip=>trip.driverKey===driverKey):allTrips;
   const drivers={P:{driverKey:'P',driverName:'Paweł',trips:0,distanceKm:0,drivingSeconds:0,speedSum:0,speedCount:0,averageSpeedKmh:0},M:{driverKey:'M',driverName:'Mateusz',trips:0,distanceKm:0,drivingSeconds:0,speedSum:0,speedCount:0,averageSpeedKmh:0},L:{driverKey:'L',driverName:'Łukasz',trips:0,distanceKm:0,drivingSeconds:0,speedSum:0,speedCount:0,averageSpeedKmh:0}};
   const routes={};
   for(const trip of trips){
     const key=trip.driverKey;
     if(!drivers[key])continue;
     const d=drivers[key];d.trips++;d.distanceKm+=Number(trip.distanceKm)||0;d.drivingSeconds+=Number(trip.durationSeconds)||0;
-    if(Number(trip.averageSpeedKmh)>0){d.speedSum+=Number(trip.averageSpeedKmh);d.speedCount++;}
+    if(Number(trip.durationSeconds)>0){d.speedSum+=((Number(trip.distanceKm)||0)/(Number(trip.durationSeconds)/3600));d.speedCount+=Number(trip.durationSeconds);}
     const fromWh=trip.startWarehouse||'Poza magazynem',toWh=trip.endWarehouse||'Poza magazynem',routeKey=fromWh+' → '+toWh;
     if(!routes[key])routes[key]={};
     if(!routes[key][routeKey])routes[key][routeKey]={route:routeKey,trips:0,durationSeconds:0,averageSpeedSum:0,speedCount:0};
     const route=routes[key][routeKey];route.trips++;route.durationSeconds+=Number(trip.durationSeconds)||0;
-    if(Number(trip.averageSpeedKmh)>0){route.averageSpeedSum+=Number(trip.averageSpeedKmh);route.speedCount++;}
+    if(Number(trip.durationSeconds)>0){route.averageSpeedSum+=((Number(trip.distanceKm)||0)/(Number(trip.durationSeconds)/3600))*Number(trip.durationSeconds);route.speedCount+=Number(trip.durationSeconds);}
   }
-  Object.values(drivers).forEach(d=>{d.distanceKm=Number(d.distanceKm.toFixed(2));d.averageSpeedKmh=d.speedCount?Number((d.speedSum/d.speedCount).toFixed(1)):0;delete d.speedSum;delete d.speedCount;});
-  const routeStats=Object.fromEntries(Object.entries(routes).map(([key,items])=>[key,Object.values(items).map(route=>({route:route.route,trips:route.trips,averageDurationSeconds:Math.round(route.durationSeconds/route.trips),averageSpeedKmh:route.speedCount?Number((route.averageSpeedSum/route.speedCount).toFixed(1)):0}))]));
+  Object.values(drivers).forEach(d=>{d.distanceKm=Number(d.distanceKm.toFixed(2));d.averageSpeedKmh=d.speedCount?Number((d.speedSum/(d.speedCount/3600)).toFixed(1)):0;delete d.speedSum;delete d.speedCount;});
+  const routeStats=Object.fromEntries(Object.entries(routes).map(([key,items])=>[key,Object.values(items).map(route=>({route:route.route,trips:route.trips,averageDurationSeconds:Math.round(route.durationSeconds/route.trips),averageSpeedKmh:route.speedCount?Number((route.averageSpeedSum/(route.speedCount/3600)).toFixed(1)):0}))]));
   res.json({from:from||null,to:to||null,driverKey:driverKey||null,drivers:Object.values(drivers),routes:routeStats,totalTrips:trips.length,retentionDays:400});
 });
 app.get('/api/gps/:vehicleId/trips/:tripId',auth,fleetViewer,async(req,res)=>{
