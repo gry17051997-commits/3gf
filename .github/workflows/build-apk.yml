@@ -150,6 +150,8 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
+          env:
+            ANDROID_I_WANT_MY_TCG: "yes"
           script: |
             set -euo pipefail
             adb install "$RUNNER_TEMP/3gf-1.4.0.apk"
