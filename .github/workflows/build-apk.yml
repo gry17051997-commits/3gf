@@ -97,21 +97,21 @@ jobs:
       - name: Verify in-place upgrade compatibility
         run: |
           set -euo pipefail
-          OLD_APK_139="$RUNNER_TEMP/3gf-1.3.9.apk"
+          OLD_APK_140="$RUNNER_TEMP/3gf-1.4.0.apk"
           NEW_APK="android/app/build/outputs/apk/release/app-release.apk"
-          curl -fL --retry 3 "https://github.com/gry17051997-commits/3gf/releases/download/v1.3.9/app-release.apk" -o "$OLD_APK_139"
+          curl -fL --retry 3 "https://github.com/gry17051997-commits/3gf/releases/download/v1.4.0/app-release.apk" -o "$OLD_APK_140"
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           APKSIGNER="$BUILD_TOOLS/apksigner"
           AAPT="$BUILD_TOOLS/aapt"
           test -x "$APKSIGNER"
           test -x "$AAPT"
-          for APK in "$OLD_APK_139" "$NEW_APK"; do
+          for APK in "$OLD_APK_140" "$NEW_APK"; do
             echo "Checking APK signature: $APK"
             "$APKSIGNER" verify --verbose "$APK"
           done
           OLD_REPORT="$RUNNER_TEMP/old-apksigner-report.txt"
           NEW_REPORT="$RUNNER_TEMP/new-apksigner-report.txt"
-          "$APKSIGNER" verify --verbose --print-certs "$OLD_APK_139" > "$OLD_REPORT" 2>&1
+          "$APKSIGNER" verify --verbose --print-certs "$OLD_APK_140" > "$OLD_REPORT" 2>&1
           "$APKSIGNER" verify --verbose --print-certs "$NEW_APK" > "$NEW_REPORT" 2>&1
           echo "Previous APK signer report:"
           cat "$OLD_REPORT"
@@ -126,10 +126,10 @@ jobs:
           echo "Certificate SHA-256 v1.3.9: $CERT_138"
           echo "Certificate SHA-256 new:    $CERT_NEW"
           if [ "$CERT_138" != "$CERT_NEW" ]; then
-            echo "::error::New APK signing certificate differs from v1.3.9. In-place update would fail."
+            echo "::error::New APK signing certificate differs from v1.4.0. In-place update would fail."
             exit 1
           fi
-          for EXPECTED in "1.3.9:40:$OLD_APK_139" "1.4.1:42:$NEW_APK"; do
+          for EXPECTED in "1.4.0:41:$OLD_APK_140" "1.4.1:42:$NEW_APK"; do
             VERSION="${EXPECTED%%:*}"
             REST="${EXPECTED#*:}"
             CODE="${REST%%:*}"
@@ -141,9 +141,9 @@ jobs:
             echo "$BADGING" | grep -q "versionName='$VERSION'" || { echo "::error::Expected versionName $VERSION, got: $BADGING"; exit 1; }
             echo "Verified $VERSION (versionCode $CODE)"
           done
-          echo "Upgrade signature compatibility from v1.3.9 verified."
+          echo "Upgrade signature compatibility from v1.4.0 verified."
 
-      - name: Install and upgrade APK on Android emulator
+      - name: Install 1.4.0 and upgrade to 1.4.1 on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -152,7 +152,7 @@ jobs:
           profile: pixel_2
           script: |
             set -euo pipefail
-            adb install "$RUNNER_TEMP/3gf-1.3.9.apk"
+            adb install "$RUNNER_TEMP/3gf-1.4.0.apk"
             adb install -r "$GITHUB_WORKSPACE/GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk"
             adb shell dumpsys package pl.grafikpracy.threegf | grep -E "versionCode=42|versionName=1.4.1"
       - name: Upload APK artifact
