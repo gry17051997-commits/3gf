@@ -2,6 +2,12 @@ name: Build Android APK
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "GrafikPracy_Final/**"
+      - ".github/workflows/build-apk.yml"
 
 permissions:
   contents: write
@@ -129,7 +135,7 @@ jobs:
             echo "::error::New APK signing certificate differs from v1.4.0. In-place update would fail."
             exit 1
           fi
-          for EXPECTED in "1.4.0:41:$OLD_APK_140" "1.4.6:47:$NEW_APK"; do
+          for EXPECTED in "1.4.0:41:$OLD_APK_140" "1.4.7:48:$NEW_APK"; do
             VERSION="${EXPECTED%%:*}"
             REST="${EXPECTED#*:}"
             CODE="${REST%%:*}"
@@ -162,7 +168,7 @@ jobs:
           overwrite_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Install 1.4.0 and upgrade to 1.4.6 on Android emulator
+      - name: Install 1.4.0 and upgrade to 1.4.7 on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
@@ -172,7 +178,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           script: |
-            set -euo pipefail
+            set -eu
             adb install "$RUNNER_TEMP/3gf-1.4.0.apk"
             adb install -r "$GITHUB_WORKSPACE/GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk"
-            adb shell dumpsys package pl.grafikpracy.threegf | grep -E "versionCode=47|versionName=1.4.6"
+            adb shell dumpsys package pl.grafikpracy.threegf | grep -E "versionCode=48|versionName=1.4.7"
