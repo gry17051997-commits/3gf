@@ -448,7 +448,7 @@ test('manual warehouse calibration overrides defaults without removing other war
   const locations = getWarehouseLocations({
     'PNT A': {latitude:51.1, longitude:16.1, radius:90}
   });
-  assert.equal(locations.length, 11);
+  assert.equal(locations.length, 12);
   const pntA = locations.find(location => location.name === 'PNT A');
   assert.equal(pntA.latitude, 51.1);
   assert.equal(pntA.longitude, 16.1);
