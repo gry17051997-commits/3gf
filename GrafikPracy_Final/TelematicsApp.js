@@ -238,9 +238,9 @@ export default function TelematicsApp(){
     if(!user)return;
     setLoading(true);
     try{
-      const rows=user.role==='locator'
-        ? [await apiGetMyGps()].filter(Boolean)
-        : (await apiGetGps()||[]);
+      // Każdy zalogowany użytkownik poza gościem widzi całą aktywną flotę.
+      // apiGetMyGps pozostaje wyłącznie mechanizmem przypisania urządzenia GPS.
+      const rows=await apiGetGps()||[];
       setVehicles(rows);
       setSelectedVehicleId(current=>current&&rows.some(v=>String(v.id)===String(current))?current:String(rows[0]?.id||''));
       setError('');
@@ -507,7 +507,7 @@ export default function TelematicsApp(){
 
     <View style={styles.card}>
       <View style={styles.row}><Text style={[styles.title,{marginBottom:0,flex:1}]}>Lokalizacja na żywo</Text><TouchableOpacity onPress={refreshAll} disabled={loading}><Text style={{color:'#75a8ff',fontWeight:'800'}}>{loading?'ODŚWIEŻANIE…':'ODŚWIEŻ'}</Text></TouchableOpacity></View>
-      {user.role!=='locator'&&vehicles.length>0&&<View style={{flexDirection:'row',flexWrap:'wrap',marginTop:10}}>{vehicles.map(v=><TouchableOpacity key={v.id} onPress={()=>setSelectedVehicleId(String(v.id))} style={[styles.pill,String(selectedVehicle?.id)===String(v.id)&&styles.selected]}><Text style={styles.buttonText}>{v.registration||v.name||v.id}</Text></TouchableOpacity>)}</View>}
+      {vehicles.length>0&&<View style={{flexDirection:'row',flexWrap:'wrap',marginTop:10}}>{vehicles.map(v=><TouchableOpacity key={v.id} onPress={()=>setSelectedVehicleId(String(v.id))} style={[styles.pill,String(selectedVehicle?.id)===String(v.id)&&styles.selected]}><Text style={styles.buttonText}>{v.registration||v.name||v.id}</Text></TouchableOpacity>)}</View>}
       {selectedVehicle?<><Text style={styles.text}>{selectedVehicle.registration||selectedVehicle.name||'Pojazd'} · {selectedVehicle.speed==null?'brak prędkości':Math.round(Number(selectedVehicle.speed)*3.6)+' km/h'}</Text>
         <Text style={styles.muted}>{hasPosition?latitude.toFixed(5)+', '+longitude.toFixed(5):'Brak odebranej pozycji GPS'}{ageMinutes!==null?' · '+ageMinutes+' min temu':''}</Text>
         <View style={styles.map}>{Platform.OS==='web'?<iframe title="Mapa 3gf" srcDoc={MAP_HTML} style={{width:'100%',height:'100%',border:0}}/>:<WebView ref={mapRef} originWhitelist={['*']} source={{html:MAP_HTML}} javaScriptEnabled domStorageEnabled onLoadEnd={()=>setMapReady(true)} onError={()=>setMapReady(false)} style={{flex:1,backgroundColor:'#0d131d'}}/>}</View>
