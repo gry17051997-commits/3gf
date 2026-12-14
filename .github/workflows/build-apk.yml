@@ -129,7 +129,7 @@ jobs:
             echo "::error::New APK signing certificate differs from v1.4.0. In-place update would fail."
             exit 1
           fi
-          for EXPECTED in "1.4.0:41:$OLD_APK_140" "1.4.5:46:$NEW_APK"; do
+          for EXPECTED in "1.4.0:41:$OLD_APK_140" "1.4.6:47:$NEW_APK"; do
             VERSION="${EXPECTED%%:*}"
             REST="${EXPECTED#*:}"
             CODE="${REST%%:*}"
@@ -162,7 +162,7 @@ jobs:
           overwrite_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Install 1.4.0 and upgrade to 1.4.5 on Android emulator
+      - name: Install 1.4.0 and upgrade to 1.4.6 on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
@@ -175,4 +175,4 @@ jobs:
             set -euo pipefail
             adb install "$RUNNER_TEMP/3gf-1.4.0.apk"
             adb install -r "$GITHUB_WORKSPACE/GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk"
-            adb shell dumpsys package pl.grafikpracy.threegf | grep -E "versionCode=46|versionName=1.4.5"
+            adb shell dumpsys package pl.grafikpracy.threegf | grep -E "versionCode=47|versionName=1.4.6"
