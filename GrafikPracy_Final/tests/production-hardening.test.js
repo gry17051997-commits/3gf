@@ -432,9 +432,19 @@ test('live and trip maps render configured warehouse pins and map links', () => 
 });
 
 
-test('all ten warehouse coordinates are available by default without manual calibration', () => {
+test('all eleven warehouse locations and KML polygon boundaries are available by default', () => {
   const locations = getWarehouseLocations({});
-  assert.equal(locations.length, 12);
+  assert.equal(locations.length, 11);
+  const expectedPolygonWarehouses = ['PNT A','PNT B','PNT C','GLP B','GLP C','SP3','UNICO','ECE','DC1','DC2','DC3'];
+  assert.deepEqual(Object.keys(DEFAULT_WAREHOUSE_GEO).sort(), expectedPolygonWarehouses.slice().sort());
+  for (const name of expectedPolygonWarehouses) {
+    const actual = locations.find(location => location.name === name);
+    assert.ok(Array.isArray(actual?.boundary) && actual.boundary.length >= 3, name + ' should use its KML polygon');
+  }
+  for (const name of ['DC1','DC2','DC3']) {
+    const point = DEFAULT_WAREHOUSE_GEO[name].boundary[0];
+    assert.equal(findNearestWarehouse(point)?.name, name);
+  }
   for (const [name, point] of Object.entries(DEFAULT_WAREHOUSE_GEO)) {
     const actual = locations.find(location => location.name === name);
     assert.ok(actual, name + ' should be rendered on maps');
@@ -456,23 +466,6 @@ test('manual warehouse calibration overrides defaults without removing other war
   assert.equal(locations.find(location => location.name === 'ECE').latitude, DEFAULT_WAREHOUSE_GEO.ECE.latitude);
 });
 
-
-test('ECE geofence includes the second coordinate supplied from the live GPS screenshot', () => {
-  const ece = getWarehouseLocations({}).filter(location => location.name === 'ECE');
-  assert.equal(ece.length, 2);
-  assert.ok(ece.some(location => location.latitude === 51.01866 && location.longitude === 16.74644));
-  assert.ok(ece.some(location => location.latitude === 51.0169755 && location.longitude === 16.7504107));
-});
-
-
-test('ECE secondary geofence survives a primary point calibration override', () => {
-  const locations = getWarehouseLocations({
-    'ECE': {latitude:51.02, longitude:16.76, radius:180}
-  }).filter(location => location.name === 'ECE');
-  assert.equal(locations.length, 2);
-  assert.ok(locations.some(location => location.latitude === 51.02 && location.longitude === 16.76));
-  assert.ok(locations.some(location => location.latitude === 51.01866 && location.longitude === 16.74644));
-});
 
 
 test('GPS recovery is based on missing local fixes, never on an offline upload alone', async () => {
