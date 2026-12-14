@@ -1,5 +1,6 @@
 import express from 'express';
 import {matchGpsPoints} from './mapMatching.js';
+import {resolveDriverForGps} from './driverAssignment.js';
 import cors from 'cors';
 import crypto from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -256,7 +257,11 @@ app.post('/api/gps',async(req,res)=>{
   const speed=Number.isFinite(Number(b.speed))?Number(b.speed):null;
   const heading=Number.isFinite(Number(b.heading))?Number(b.heading):null;
   await q('INSERT INTO gps_current(vehicle_id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,NOW()) ON CONFLICT(vehicle_id) DO UPDATE SET latitude=EXCLUDED.latitude,longitude=EXCLUDED.longitude,accuracy=EXCLUDED.accuracy,altitude=EXCLUDED.altitude,speed=EXCLUDED.speed,heading=EXCLUDED.heading,observed_at=EXCLUDED.observed_at,received_at=NOW()',[v.id,lat,lon,accuracy,altitude,speed,heading,observed]);
-  await q('INSERT INTO gps_history(vehicle_id,latitude,longitude,accuracy,altitude,speed,heading,observed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[v.id,lat,lon,accuracy,altitude,speed,heading,observed]);
+  const zones=await q("SELECT payload FROM documents WHERE collection_name='warehouseZones' AND doc_id='main' LIMIT 1").catch(()=>({rows:[]}));
+  const warehouseGeo=zones.rows[0]?.payload?.warehouseGeo||{};
+  const previousResult=await q('SELECT driver_key,shift_date,shift_number FROM gps_history WHERE vehicle_id=$1 ORDER BY observed_at DESC,id DESC LIMIT 1',[v.id]);
+  const driver=await resolveDriverForGps({vehicleId:v.id,observedAt:observ,point:{latitude:lat,longitude:lon},previousPoint:previousResult.rows[0]||null,warehouseGeo,query:q});
+  await q('INSERT INTO gps_history(vehicle_id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,driver_key,shift_date,shift_number) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[v.id,lat,lon,accuracy,altitude,speed,heading,observed,driver.driverKey||null,driver.shiftDate,driver.shiftNumber]);
   await q('UPDATE phones p SET last_seen_at=NOW(),updated_at=NOW() FROM assignments a WHERE a.phone_id=p.id AND a.vehicle_id=$1 AND a.active=true',[v.id]);
   res.json({ok:true,vehicleId:v.id,registration:v.registration,observedAt:observed.toISOString()});
 });
@@ -269,7 +274,7 @@ app.get('/api/gps/vehicles',auth,fleetViewer,async(_req,res)=>{
   res.json({vehicles:r.rows});
 });
 app.get('/api/gps/:vehicleId/trips',auth,fleetViewer,async(req,res)=>{
-  const r=await q("SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at FROM gps_history WHERE vehicle_id=$1 AND observed_at>=NOW()-INTERVAL '7 days' ORDER BY observed_at DESC LIMIT 60000",[req.params.vehicleId]);
+  const r=await q("SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at,driver_key,shift_date,shift_number FROM gps_history WHERE vehicle_id=$1 AND observed_at>=NOW()-INTERVAL '400 days' ORDER BY observed_at DESC LIMIT 300000",[req.params.vehicleId]);
   const {buildTrips,buildWarehouseStops}=await import('./tripHistory.js');
   const zones=await q("SELECT payload FROM documents WHERE collection_name='warehouseZones' AND doc_id='main' LIMIT 1").catch(()=>({rows:[]}));
   const warehouseGeo=zones.rows[0]?.payload?.warehouseGeo||{};
@@ -290,8 +295,40 @@ const clearGpsTripHistory=async(req,res)=>{
 };
 app.post('/api/gps/:vehicleId/trips/clear',auth,admin,clearGpsTripHistory);
 app.delete('/api/gps/:vehicleId/trips',auth,admin,clearGpsTripHistory);
+app.get('/api/gps/:vehicleId/stats',auth,fleetViewer,async(req,res)=>{
+  const from=String(req.query.from||'');
+  const to=String(req.query.to||'');
+  const driverKey=String(req.query.driverKey||'').toUpperCase();
+  const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+'T00:00:00Z'));
+  if((from&&!validDate(from))||(to&&!validDate(to))||!['','P','M','L'].includes(driverKey))return res.status(400).json({error:'INVALID_STATS_FILTER'});
+  const params=[req.params.vehicleId],where=["vehicle_id=$1"];
+  if(from){params.push(from);where.push("observed_at >= ($"+params.length+"::date AT TIME ZONE 'Europe/Warsaw')");}
+  if(to){params.push(to);where.push("observed_at < (($"+params.length+"::date + INTERVAL '1 day') AT TIME ZONE 'Europe/Warsaw')");}
+  if(driverKey){params.push(driverKey);where.push("driver_key=$"+params.length);}
+  const rows=await q('SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at,driver_key,shift_date,shift_number FROM gps_history WHERE '+where.join(' AND ')+' ORDER BY observed_at ASC LIMIT 300000',params);
+  const zones=await q("SELECT payload FROM documents WHERE collection_name='warehouseZones' AND doc_id='main' LIMIT 1").catch(()=>({rows:[]}));
+  const warehouseGeo=zones.rows[0]?.payload?.warehouseGeo||{};
+  const {buildTrips}=await import('./tripHistory.js');
+  const trips=buildTrips(rows.rows,{vehicleId:req.params.vehicleId,includePoints:false,warehouseGeo,requireWarehouseEndpoints:true});
+  const drivers={P:{driverKey:'P',driverName:'Paweł',trips:0,distanceKm:0,drivingSeconds:0,speedSum:0,speedCount:0,averageSpeedKmh:0},M:{driverKey:'M',driverName:'Mateusz',trips:0,distanceKm:0,drivingSeconds:0,speedSum:0,speedCount:0,averageSpeedKmh:0},L:{driverKey:'L',driverName:'Łukasz',trips:0,distanceKm:0,drivingSeconds:0,speedSum:0,speedCount:0,averageSpeedKmh:0}};
+  const routes={};
+  for(const trip of trips){
+    const key=trip.driverKey;
+    if(!drivers[key])continue;
+    const d=drivers[key];d.trips++;d.distanceKm+=Number(trip.distanceKm)||0;d.drivingSeconds+=Number(trip.durationSeconds)||0;
+    if(Number(trip.averageSpeedKmh)>0){d.speedSum+=Number(trip.averageSpeedKmh);d.speedCount++;}
+    const fromWh=trip.startWarehouse||'Poza magazynem',toWh=trip.endWarehouse||'Poza magazynem',routeKey=fromWh+' → '+toWh;
+    if(!routes[key])routes[key]={};
+    if(!routes[key][routeKey])routes[key][routeKey]={route:routeKey,trips:0,durationSeconds:0,averageSpeedSum:0,speedCount:0};
+    const route=routes[key][routeKey];route.trips++;route.durationSeconds+=Number(trip.durationSeconds)||0;
+    if(Number(trip.averageSpeedKmh)>0){route.averageSpeedSum+=Number(trip.averageSpeedKmh);route.speedCount++;}
+  }
+  Object.values(drivers).forEach(d=>{d.distanceKm=Number(d.distanceKm.toFixed(2));d.averageSpeedKmh=d.speedCount?Number((d.speedSum/d.speedCount).toFixed(1)):0;delete d.speedSum;delete d.speedCount;});
+  const routeStats=Object.fromEntries(Object.entries(routes).map(([key,items])=>[key,Object.values(items).map(route=>({route:route.route,trips:route.trips,averageDurationSeconds:Math.round(route.durationSeconds/route.trips),averageSpeedKmh:route.speedCount?Number((route.averageSpeedSum/route.speedCount).toFixed(1)):0}))]));
+  res.json({from:from||null,to:to||null,driverKey:driverKey||null,drivers:Object.values(drivers),routes:routeStats,totalTrips:trips.length,retentionDays:400});
+});
 app.get('/api/gps/:vehicleId/trips/:tripId',auth,fleetViewer,async(req,res)=>{
-  const r=await q("SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at FROM gps_history WHERE vehicle_id=$1 AND observed_at>=NOW()-INTERVAL '7 days' ORDER BY observed_at DESC LIMIT 60000",[req.params.vehicleId]);
+  const r=await q("SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at,driver_key,shift_date,shift_number FROM gps_history WHERE vehicle_id=$1 AND observed_at>=NOW()-INTERVAL '400 days' ORDER BY observed_at DESC LIMIT 300000",[req.params.vehicleId]);
   const {buildTrips}=await import('./tripHistory.js');
   const zones=await q("SELECT payload FROM documents WHERE collection_name='warehouseZones' AND doc_id='main' LIMIT 1").catch(()=>({rows:[]}));
   const warehouseGeo=zones.rows[0]?.payload?.warehouseGeo||{};
@@ -467,7 +504,7 @@ app.use((err,_req,res,_next)=>{
 });
 
 async function cleanupGpsHistory(){
-  try{const result=await q("DELETE FROM gps_history WHERE observed_at < NOW()-INTERVAL '7 days'");console.log('GPS history cleanup',result.rowCount);}
+  try{const result=await q("DELETE FROM gps_history WHERE observed_at < NOW()-INTERVAL '400 days'");console.log('GPS history cleanup',result.rowCount);}
   catch(error){console.error('GPS history cleanup failed',error);}
 }
 setInterval(cleanupGpsHistory,6*60*60*1000);
