@@ -304,7 +304,7 @@ app.get('/api/gps/:vehicleId/stats',auth,fleetViewer,async(req,res)=>{
   const params=[req.params.vehicleId],where=["vehicle_id=$1"];
   if(from){params.push(from);where.push("observed_at >= ($"+params.length+"::date AT TIME ZONE 'Europe/Warsaw')");}
   if(to){params.push(to);where.push("observed_at < (($"+params.length+"::date + INTERVAL '1 day') AT TIME ZONE 'Europe/Warsaw')");}
-  const rows=await q('SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at,driver_key,shift_date,shift_number FROM gps_history WHERE '+where.join(' AND ')+' ORDER BY observed_at ASC LIMIT 300000',params);
+  const rows=await q('SELECT DISTINCT ON (driver_key,shift_date,shift_number,floor(extract(epoch from observed_at)/30)) id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at,driver_key,shift_date,shift_number FROM gps_history WHERE '+where.join(' AND ')+' ORDER BY driver_key,shift_date,shift_number,floor(extract(epoch from observed_at)/30),observed_at ASC LIMIT 1200000',params);
   const zones=await q("SELECT payload FROM documents WHERE collection_name='warehouseZones' AND doc_id='main' LIMIT 1").catch(()=>({rows:[]}));
   const warehouseGeo=zones.rows[0]?.payload?.warehouseGeo||{};
   const {buildTrips}=await import('./tripHistory.js');
