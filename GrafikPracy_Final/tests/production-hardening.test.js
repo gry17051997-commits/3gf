@@ -566,3 +566,22 @@ test('Android trip detail map uses the responsive tile-and-SVG renderer instead 
   assert.match(webview,/alignSelf:'stretch'/);
   assert.match(webview,/setTripMapSize/);
 });
+
+test('3GF vehicle map is remounted and refreshed for the selected vehicle', async () => {
+  const fs = await import('node:fs/promises');
+  const app = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
+  assert.match(app, /key=\{\s*'vehicle-map-'/);
+  assert.match(app, /\},\[mapReady,latitude,longitude,hasPosition,selectedVehicleId\]\)/);
+  assert.match(app, /setMapReady\(false\);\},\[selectedVehicleId\]\)/);
+});
+
+test('3GF PIN can be disabled locally without deleting the shared administrator PIN', async () => {
+  const fs = await import('node:fs/promises');
+  const app = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
+  assert.match(app, /const PIN_DISABLED_KEY='3gf-pin-disabled-local-v1'/);
+  assert.match(app, /AsyncStorage\.setItem\(PIN_DISABLED_KEY,'true'\)/);
+  assert.match(app, /AsyncStorage\.removeItem\(PIN_DISABLED_KEY\)/);
+  assert.match(app, /WYŁĄCZ BLOKADĘ PIN NA TYM URZĄDZENIU/);
+  assert.match(app, /WŁĄCZ BLOKADĘ PIN/);
+  assert.match(app, /if\(!pinUnlocked&&!pinDisabled\)/);
+});
