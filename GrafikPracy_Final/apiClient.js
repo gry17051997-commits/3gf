@@ -173,3 +173,5 @@ export async function apiSetAdminPin(pin){
 export async function apiVerifyAdminPin(pin){
   return api('/security/pin/verify',{method:'POST',body:{pin:String(pin||'')}});
 }
+
+export async function apiGetGpsStats(vehicleId,{from='',to='',driverKey=''}={}){const params=new URLSearchParams();if(from)params.set('from',from);if(to)params.set('to',to);if(driverKey)params.set('driverKey',driverKey);const suffix=params.toString()?'?'+params.toString():'';return api('/gps/'+encodeURIComponent(vehicleId)+'/stats'+suffix);}
