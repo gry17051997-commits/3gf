@@ -192,7 +192,7 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
       previous = row;
       continue;
     }
-    if (!requireWarehouseEndpoints && (rowDriver !== previousDriver
+    if ((rowDriver !== previousDriver
       || String(previous.shift_date || '') !== String(row.shift_date || '')
       || String(previous.shift_number || '') !== String(row.shift_number || ''))) {
       if (stationary.length && !splitAfterWarehouseStop) current.push(...stationary);
