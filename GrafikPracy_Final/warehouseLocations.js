@@ -152,9 +152,9 @@ export const getWarehouseLocations = warehouseGeo => {
   for (const [name, point] of Object.entries(overrides)) {
     const defaults = DEFAULT_WAREHOUSE_GEO[name];
     merged[name] = {...(defaults || {}), ...(point || {})};
-    const coordinatesChanged = defaults
-      && (Number(point?.latitude) !== Number(defaults.latitude)
-        || Number(point?.longitude) !== Number(defaults.longitude));
+    const coordinatesChanged = defaults && validPoint(point)
+      && (Number(point.latitude) !== Number(defaults.latitude)
+        || Number(point.longitude) !== Number(defaults.longitude));
     if (Array.isArray(point?.boundary) && point.boundary.length >= 3) {
       merged[name].boundary = point.boundary;
     } else if (coordinatesChanged) {
