@@ -610,4 +610,5 @@ test('driver statistics expose daily, weekly, monthly and per-driver filters in 
   assert.match(api, /apiGetGpsStats/);
   assert.match(server, /averageDurationSeconds/);
   assert.match(server, /averageSpeedKmh/);
+  assert.match(server, /DISTINCT ON \(driver_key,shift_date,shift_number,floor\(extract\(epoch from observed_at\)\/30\)\)/);
 });
