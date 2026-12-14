@@ -152,7 +152,18 @@ export const getWarehouseLocations = warehouseGeo => {
   for (const [name, point] of Object.entries(overrides)) {
     const defaults = DEFAULT_WAREHOUSE_GEO[name];
     merged[name] = {...(defaults || {}), ...(point || {})};
-    if (defaults?.boundary?.length && !Array.isArray(point?.boundary)) merged[name].boundary=defaults.boundary;
+    const coordinatesChanged = defaults
+      && (Number(point?.latitude) !== Number(defaults.latitude)
+        || Number(point?.longitude) !== Number(defaults.longitude));
+    if (Array.isArray(point?.boundary) && point.boundary.length >= 3) {
+      merged[name].boundary = point.boundary;
+    } else if (coordinatesChanged) {
+      // Manual coordinate calibration moves the geofence center. Do not keep
+      // the old KML polygon at a different location; use the configured radius.
+      merged[name].boundary = null;
+    } else if (defaults?.boundary?.length) {
+      merged[name].boundary = defaults.boundary;
+    }
     if (defaults?.additionalPoints?.length && !Array.isArray(point?.additionalPoints)) merged[name].additionalPoints=defaults.additionalPoints;
   }
   const valid = Object.entries(merged)
