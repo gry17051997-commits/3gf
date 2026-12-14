@@ -578,7 +578,7 @@ test('3GF vehicle map is remounted and refreshed for the selected vehicle', asyn
 test('3GF PIN can be disabled locally without deleting the shared administrator PIN', async () => {
   const fs = await import('node:fs/promises');
   const app = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
-  assert.match(app, /const PIN_DISABLED_KEY='3gf-pin-disabled-local-v1'/);
+  assert.match(app, /const PIN_DISABLED_KEY='3gf-local-access-mode-v1'/);
   assert.match(app, /AsyncStorage\.setItem\(PIN_DISABLED_KEY,'true'\)/);
   assert.match(app, /AsyncStorage\.removeItem\(PIN_DISABLED_KEY\)/);
   assert.match(app, /WYŁĄCZ BLOKADĘ PIN NA TYM URZĄDZENIU/);
