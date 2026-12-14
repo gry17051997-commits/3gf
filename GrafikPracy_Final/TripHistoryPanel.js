@@ -79,6 +79,14 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false,warehouseGeo={
   useEffect(() => {
     let active = true;
     let inFlight = false;
+    // Never leave the previous vehicle's trips visible while the next vehicle loads.
+    setTrips([]);
+    setWarehouseStops([]);
+    setSelected(null);
+    setSelectedPoint(null);
+    setMatchedSegments([]);
+    setMatchingStatus('');
+    setError('');
     const loadTrips = async (manual = false) => {
       if (!vehicleId || inFlight) return;
       inFlight = true;
