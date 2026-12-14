@@ -52,9 +52,9 @@ export async function resolveDriverForGps({vehicleId,observedAt,point,previousPo
   if(atSp3){
    if(scheduled&&scheduled.driverKey!==previousDriver)chosen=scheduled;
    else if(upcoming&&upcoming.driverKey!==previousDriver)chosen=upcoming;
-   else chosen=previousShift||scheduled;
+   else chosen=scheduled?.driverKey===previousDriver?scheduled:(previousShift||scheduled);
   }else{
-   chosen=previousShift||shifts.find(s=>s.driverKey===previousDriver&&s.start<=at&&s.end>at)||null;
+   chosen=scheduled?.driverKey===previousDriver?scheduled:(previousShift||shifts.find(s=>s.driverKey===previousDriver&&s.start<=at&&s.end>at)||null);
   }
  }
  if(!chosen&&previousDriver)return {driverKey:previousDriver,shiftDate:previous?.shift_date?String(previous.shift_date).slice(0,10):null,shiftNumber:previous?.shift_number==null?null:Number(previous.shift_number)};
