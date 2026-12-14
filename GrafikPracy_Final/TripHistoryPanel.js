@@ -1,7 +1,8 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Alert, Linking, Modal, Platform, ScrollView, Text, TouchableOpacity, View} from 'react-native';
 import {WebView} from 'react-native-webview';
-import {apiGetGpsTrips, apiGetGpsTrip, apiClearGpsTripHistory, apiGetGpsStats} from './apiClient';
+import {apiGetGpsTrips, apiGetGpsTrip, apiClearGpsTripHistory} from './apiClient';
+import {buildDriverStats} from './driverStats';
 
 import {getTripWarehouseRoute, getWarehouseLocations} from './warehouseLocations';
 
@@ -75,9 +76,6 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false,warehouseGeo={
   const [matchingStatus, setMatchingStatus] = useState('');
   const [statsPeriod,setStatsPeriod]=useState('week');
   const [statsDriver,setStatsDriver]=useState('');
-  const [stats,setStats]=useState(null);
-  const [statsError,setStatsError]=useState('');
-  const [statsLoading,setStatsLoading]=useState(false);
   useEffect(() => {
     let active = true;
     let inFlight = false;
@@ -100,18 +98,7 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false,warehouseGeo={
     const timer = setInterval(() => loadTrips(), 30000);
     return () => { active = false; clearInterval(timer); };
   }, [vehicleId,historyRange]);
-  useEffect(()=>{
-    let active=true;
-    const now=new Date(),date=d=>{const x=new Date(d);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');};
-    let from='',to=date(now);
-    if(statsPeriod==='day')from=to;
-    else if(statsPeriod==='week'){const d=new Date(now);const wd=d.getDay();d.setDate(d.getDate()-(wd===0?6:wd-1));from=date(d);}
-    else if(statsPeriod==='month')from=date(new Date(now.getFullYear(),now.getMonth(),1));
-    else if(statsPeriod==='year')from=date(new Date(now.getFullYear(),0,1));
-    setStatsLoading(true);setStatsError('');
-    apiGetGpsStats(vehicleId,{from,to,driverKey:statsDriver}).then(data=>{if(active)setStats(data);}).catch(e=>{if(active){setStats(null);setStatsError(String(e?.message||'Nie udało się pobrać statystyk'));}}).finally(()=>{if(active)setStatsLoading(false);});
-    return()=>{active=false;};
-  },[vehicleId,statsPeriod,statsDriver]);
+  const stats = useMemo(()=>buildDriverStats(trips,statsPeriod,statsDriver),[trips,statsPeriod,statsDriver]);
   const refreshTrips = async () => {
     if (refreshing || !vehicleId) return;
     setRefreshing(true);
@@ -187,9 +174,7 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false,warehouseGeo={
       <View style={{flexDirection:'row',flexWrap:'wrap',gap:6,marginTop:8}}>
         {[['','Wszyscy'],['P','Paweł'],['M','Mateusz'],['L','Łukasz']].map(([key,label])=><TouchableOpacity key={key||'all'} onPress={()=>setStatsDriver(key)} style={{paddingVertical:8,paddingHorizontal:11,borderRadius:9,backgroundColor:statsDriver===key?'#42536a':'#202a38'}}><Text style={{color:'#fff',fontWeight:'800',fontSize:12}}>{label}</Text></TouchableOpacity>)}
       </View>
-      {statsLoading?<Text style={sub}>Ładowanie statystyk…</Text>:null}
-      {statsError?<Text style={[sub,{color:'#f0b35a'}]}>{statsError}</Text>:null}
-      {stats&&!statsLoading?<View>
+      {stats?<View>
         <Text style={[sub,{marginTop:10}]}>Łącznie tras: {stats.totalTrips||0}</Text>
         {(stats.drivers||[]).filter(d=>!statsDriver||d.driverKey===statsDriver).map(d=><View key={d.driverKey} style={{backgroundColor:'#202a38',borderRadius:12,padding:12,marginTop:8}}>
           <Text style={{color:'#fff',fontWeight:'900',fontSize:15}}>{d.driverName}</Text>
