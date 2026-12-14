@@ -143,7 +143,7 @@ export default function TelematicsApp(){
   const selectedVehicle=useMemo(()=>vehicles.find(v=>String(v.id)===String(selectedVehicleId))||vehicles[0]||null,[vehicles,selectedVehicleId]);
   const latitude=Number(selectedVehicle?.latitude);
   const longitude=Number(selectedVehicle?.longitude);
-  const hasPosition=Number.isFinite(latitude)&&Number.isFinite(longitude);
+  const hasPosition=selectedVehicle?.latitude!=null&&selectedVehicle?.longitude!=null&&selectedVehicle.latitude!==''&&selectedVehicle.longitude!==''&&Number.isFinite(latitude)&&Number.isFinite(longitude);
   const observedAt=selectedVehicle?.observed_at||selectedVehicle?.updatedAt||null;
   const ageMinutes=observedAt?Math.max(0,Math.floor((Date.now()-new Date(observedAt).getTime())/60000)):null;
 
