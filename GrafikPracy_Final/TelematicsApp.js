@@ -8,6 +8,7 @@ import TripHistoryPanel from './TripHistoryPanel';
 import {getWarehouseLocations} from './warehouseLocations';
 
 const USER_CACHE_KEY='3gf-cached-user-v1';
+const PIN_DISABLED_KEY='3gf-pin-disabled-local-v1';
 const APP_VERSION=require('./app.json').expo.version;
 const APP_UPDATE_CHECK_KEY='threegf-app-update-check-v1';
 function isNewerVersion(remote,current){
@@ -74,6 +75,8 @@ export default function TelematicsApp(){
   const [updateDownloaded,setUpdateDownloaded]=useState(false);
   const [updateInstallStatus,setUpdateInstallStatus]=useState('');
   const [pinUnlocked,setPinUnlocked]=useState(false);
+  const [pinDisabled,setPinDisabled]=useState(false);
+  const [pinPreferenceLoaded,setPinPreferenceLoaded]=useState(false);
   const [pinConfigured,setPinConfigured]=useState(false);
   const [pinStatusLoading,setPinStatusLoading]=useState(true);
   const [pinValue,setPinValue]=useState('');
@@ -158,10 +161,19 @@ export default function TelematicsApp(){
   },[user]);
 
   useEffect(()=>{
-    if(!user)return;
-    setPinUnlocked(false);
+    let active=true;
+    if(!user){setPinPreferenceLoaded(false);setPinDisabled(false);return;}
+    setPinPreferenceLoaded(false);
+    AsyncStorage.getItem(PIN_DISABLED_KEY).then(value=>{
+      if(!active)return;
+      const disabled=value==='true';
+      setPinDisabled(disabled);
+      setPinUnlocked(disabled);
+      setPinPreferenceLoaded(true);
+    }).catch(()=>{if(active){setPinDisabled(false);setPinUnlocked(false);setPinPreferenceLoaded(true);}});
     setPinValue('');
     refreshPinStatus();
+    return()=>{active=false;};
   },[user,refreshPinStatus]);
 
   const saveAdminPin=async()=>{
@@ -301,7 +313,7 @@ export default function TelematicsApp(){
     },60000);
     const subscription=AppState.addEventListener('change',async state=>{
       if(state==='background'){
-        setPinUnlocked(false);
+        if(!pinDisabled)setPinUnlocked(false);
         setPinValue('');
         setPinConfirm('');
         setPinChangeValue('');
@@ -323,11 +335,13 @@ export default function TelematicsApp(){
     return()=>{clearInterval(timer);clearInterval(gpsWatchdog);subscription.remove();};
   },[user,refreshAll,refreshVehicles,refreshDiagnostics]);
 
+  useEffect(()=>{setMapReady(false);},[selectedVehicleId]);
+
   useEffect(()=>{
     if(!mapReady||!mapRef.current)return;
     if(!hasPosition){mapRef.current.injectJavaScript('window.clearVehiclePoint&&window.clearVehiclePoint(); true;');return;}
     mapRef.current.injectJavaScript('window.setVehiclePoint&&window.setVehiclePoint('+latitude+','+longitude+'); true;');
-  },[mapReady,latitude,longitude,hasPosition]);
+  },[mapReady,latitude,longitude,hasPosition,selectedVehicleId]);
 
   useEffect(()=>{
     const applyDeepLink=rawUrl=>{
@@ -421,7 +435,9 @@ export default function TelematicsApp(){
   </ScrollView></SafeAreaView>;
 
 
-  if(!pinUnlocked)return <SafeAreaView style={[styles.root,{justifyContent:'center'}]}>
+  if(!pinPreferenceLoaded)return <SafeAreaView style={styles.root}><ActivityIndicator color="#75a8ff" size="large" /></SafeAreaView>;
+
+  if(!pinUnlocked&&!pinDisabled)return <SafeAreaView style={[styles.root,{justifyContent:'center'}]}>
     <ScrollView contentContainerStyle={[styles.page,{flexGrow:1,justifyContent:'center'}]}>
       <View style={styles.header}>
         <Text style={styles.brand}>3gf</Text>
@@ -493,6 +509,25 @@ export default function TelematicsApp(){
       {!!pinChangeMessage&&<Text style={pinChangeMessage.startsWith('PIN administratora został')?styles.good:styles.error}>{pinChangeMessage}</Text>}
     </View>}
 
+    <View style={styles.card}>
+      <Text style={styles.title}>Blokada PIN aplikacji</Text>
+      <Text style={styles.text}>{pinDisabled?'Blokada PIN jest wyłączona na tym urządzeniu.':'Blokada PIN jest aktywna na tym urządzeniu.'}</Text>
+      <TouchableOpacity style={[styles.button,pinDisabled?styles.secondary:styles.danger]} onPress={async()=>{
+        try{
+          if(pinDisabled){
+            await AsyncStorage.removeItem(PIN_DISABLED_KEY);
+            setPinDisabled(false);setPinUnlocked(false);setPinValue('');
+          }else{
+            await AsyncStorage.setItem(PIN_DISABLED_KEY,'true');
+            setPinDisabled(true);setPinUnlocked(true);
+          }
+        }catch(e){Alert.alert('Blokada PIN',String(e?.message||'Nie udało się zmienić ustawienia.'));}
+      }}>
+        <Text style={styles.buttonText}>{pinDisabled?'WŁĄCZ BLOKADĘ PIN':'WYŁĄCZ BLOKADĘ PIN NA TYM URZĄDZENIU'}</Text>
+      </TouchableOpacity>
+      <Text style={styles.muted}>Ustawienie dotyczy tylko tego telefonu. Wspólny PIN administratora pozostaje aktywny na pozostałych urządzeniach.</Text>
+    </View>
+
     {user.role==='locator'&&<View style={styles.card}>
       <Text style={styles.title}>Urządzenie GPS</Text>
       <Text style={styles.text}>Wklej token urządzenia przypisany przez administratora do tego telefonu i pojazdu. Token urządzenia jest oddzielny od hasła konta.</Text>
@@ -510,7 +545,7 @@ export default function TelematicsApp(){
       {vehicles.length>0&&<View style={{flexDirection:'row',flexWrap:'wrap',marginTop:10}}>{vehicles.map(v=><TouchableOpacity key={v.id} onPress={()=>setSelectedVehicleId(String(v.id))} style={[styles.pill,String(selectedVehicle?.id)===String(v.id)&&styles.selected]}><Text style={styles.buttonText}>{v.registration||v.name||v.id}</Text></TouchableOpacity>)}</View>}
       {selectedVehicle?<><Text style={styles.text}>{selectedVehicle.registration||selectedVehicle.name||'Pojazd'} · {selectedVehicle.speed==null?'brak prędkości':Math.round(Number(selectedVehicle.speed)*3.6)+' km/h'}</Text>
         <Text style={styles.muted}>{hasPosition?latitude.toFixed(5)+', '+longitude.toFixed(5):'Brak odebranej pozycji GPS'}{ageMinutes!==null?' · '+ageMinutes+' min temu':''}</Text>
-        <View style={styles.map}>{Platform.OS==='web'?<iframe title="Mapa 3gf" srcDoc={MAP_HTML} style={{width:'100%',height:'100%',border:0}}/>:<WebView ref={mapRef} originWhitelist={['*']} source={{html:MAP_HTML}} javaScriptEnabled domStorageEnabled onLoadEnd={()=>setMapReady(true)} onError={()=>setMapReady(false)} style={{flex:1,backgroundColor:'#0d131d'}}/>}</View>
+        <View style={styles.map}>{Platform.OS==='web'?<iframe title="Mapa 3gf" srcDoc={MAP_HTML} style={{width:'100%',height:'100%',border:0}}/>:<WebView key={'vehicle-map-'+String(selectedVehicle.id)} ref={mapRef} originWhitelist={['*']} source={{html:MAP_HTML}} javaScriptEnabled domStorageEnabled onLoadEnd={()=>setMapReady(true)} onError={()=>setMapReady(false)} style={{flex:1,width:'100%',alignSelf:'stretch',backgroundColor:'#0d131d'}}/>}</View>
       </>:<Text style={styles.muted}>Brak przypisanego pojazdu lub brak dostępu do lokalizacji.</Text>}
     </View>
 
