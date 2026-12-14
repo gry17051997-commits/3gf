@@ -281,11 +281,17 @@ app.get('/api/gps/vehicles',auth,fleetViewer,async(_req,res)=>{
   res.json({vehicles:r.rows});
 });
 app.get('/api/gps/:vehicleId/trips',auth,fleetViewer,async(req,res)=>{
-  const r=await q("SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at,driver_key,shift_date,shift_number FROM gps_history WHERE vehicle_id=$1 AND observed_at>=NOW()-INTERVAL '400 days' ORDER BY observed_at DESC LIMIT 300000",[req.params.vehicleId]);
+  res.set('Cache-Control','no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma','no-cache');
+  res.set('Expires','0');
+  const vehicleResult=await q('SELECT id,registration,name FROM vehicles WHERE id=$1 AND active=true',[req.params.vehicleId]);
+  const vehicle=vehicleResult.rows[0];
+  if(!vehicle)return res.status(404).json({error:'VEHICLE_NOT_FOUND'});
+  const r=await q("SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at,driver_key,shift_date,shift_number FROM gps_history WHERE vehicle_id=$1 AND observed_at>=NOW()-INTERVAL '400 days' ORDER BY observed_at DESC LIMIT 300000",[vehicle.id]);
   const {buildTrips,buildWarehouseStops}=await import('./tripHistory.js');
   const zones=await q("SELECT payload FROM documents WHERE collection_name='warehouseZones' AND doc_id='main' LIMIT 1").catch(()=>({rows:[]}));
   const warehouseGeo=zones.rows[0]?.payload?.warehouseGeo||{};
-  res.json({trips:buildTrips(r.rows,{vehicleId:req.params.vehicleId,includePoints:false,warehouseGeo,requireWarehouseEndpoints:true}),warehouseStops:buildWarehouseStops(r.rows,{warehouseGeo}).map(stop=>({...stop,vehicleId:req.params.vehicleId}))});
+  res.json({vehicleId:vehicle.id,registration:vehicle.registration,name:vehicle.name,trips:buildTrips(r.rows,{vehicleId:vehicle.id,includePoints:false,warehouseGeo,requireWarehouseEndpoints:true}),warehouseStops:buildWarehouseStops(r.rows,{warehouseGeo}).map(stop=>({...stop,vehicleId:vehicle.id}))});
 });
 const clearGpsTripHistory=async(req,res)=>{
   try{
@@ -335,17 +341,23 @@ app.get('/api/gps/:vehicleId/stats',auth,fleetViewer,async(req,res)=>{
   res.json({from:from||null,to:to||null,driverKey:driverKey||null,drivers:Object.values(drivers),routes:routeStats,totalTrips:trips.length,retentionDays:400});
 });
 app.get('/api/gps/:vehicleId/trips/:tripId',auth,fleetViewer,async(req,res)=>{
-  const r=await q("SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at,driver_key,shift_date,shift_number FROM gps_history WHERE vehicle_id=$1 AND observed_at>=NOW()-INTERVAL '400 days' ORDER BY observed_at DESC LIMIT 300000",[req.params.vehicleId]);
+  res.set('Cache-Control','no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma','no-cache');
+  res.set('Expires','0');
+  const vehicleResult=await q('SELECT id,registration,name FROM vehicles WHERE id=$1 AND active=true',[req.params.vehicleId]);
+  const vehicle=vehicleResult.rows[0];
+  if(!vehicle)return res.status(404).json({error:'VEHICLE_NOT_FOUND'});
+  const r=await q("SELECT id,latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at,driver_key,shift_date,shift_number FROM gps_history WHERE vehicle_id=$1 AND observed_at>=NOW()-INTERVAL '400 days' ORDER BY observed_at DESC LIMIT 300000",[vehicle.id]);
   const {buildTrips}=await import('./tripHistory.js');
   const zones=await q("SELECT payload FROM documents WHERE collection_name='warehouseZones' AND doc_id='main' LIMIT 1").catch(()=>({rows:[]}));
   const warehouseGeo=zones.rows[0]?.payload?.warehouseGeo||{};
-  const trip=buildTrips(r.rows,{vehicleId:req.params.vehicleId,includePoints:true,warehouseGeo,requireWarehouseEndpoints:true}).find(x=>x.id===req.params.tripId);
+  const trip=buildTrips(r.rows,{vehicleId:vehicle.id,includePoints:true,warehouseGeo,requireWarehouseEndpoints:true}).find(x=>x.id===req.params.tripId);
   if(!trip)return res.status(404).json({error:'TRIP_NOT_FOUND'});
   if(req.query.matched==='1'){
-    const matching=await matchGpsPoints(trip.points.map(point=>({...point,observed_at:point.observedAt})),{vehicleId:req.params.vehicleId,tripId:req.params.tripId});
-    return res.json({trip,matchedSegments:matching.matchedSegments,matched:matching.matched});
+    const matching=await matchGpsPoints(trip.points.map(point=>({...point,observed_at:point.observedAt})),{vehicleId:vehicle.id,tripId:req.params.tripId});
+    return res.json({vehicleId:vehicle.id,registration:vehicle.registration,trip,matchedSegments:matching.matchedSegments,matched:matching.matched});
   }
-  res.json({trip});
+  res.json({vehicleId:vehicle.id,registration:vehicle.registration,trip});
 });
 app.get('/api/gps/:vehicleId/history',auth,fleetViewer,async(req,res)=>{
   const r=await q("SELECT latitude,longitude,accuracy,altitude,speed,heading,observed_at,received_at FROM gps_history WHERE vehicle_id=$1 AND observed_at>=NOW()-INTERVAL '7 days' ORDER BY observed_at DESC LIMIT 5000",[req.params.vehicleId]);
