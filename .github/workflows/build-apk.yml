@@ -123,13 +123,13 @@ jobs:
             echo "::error::Could not extract SHA-256 signing certificate digest. Full apksigner reports are printed above."
             exit 1
           fi
-          echo "Certificate SHA-256 v1.3.9: $CERT_138"
+          echo "Certificate SHA-256 v1.4.0: $CERT_138"
           echo "Certificate SHA-256 new:    $CERT_NEW"
           if [ "$CERT_138" != "$CERT_NEW" ]; then
             echo "::error::New APK signing certificate differs from v1.4.0. In-place update would fail."
             exit 1
           fi
-          for EXPECTED in "1.4.0:41:$OLD_APK_140" "1.4.1:42:$NEW_APK"; do
+          for EXPECTED in "1.4.0:41:$OLD_APK_140" "1.4.2:43:$NEW_APK"; do
             VERSION="${EXPECTED%%:*}"
             REST="${EXPECTED#*:}"
             CODE="${REST%%:*}"
@@ -143,7 +143,7 @@ jobs:
           done
           echo "Upgrade signature compatibility from v1.4.0 verified."
 
-      - name: Install 1.4.0 and upgrade to 1.4.1 on Android emulator
+      - name: Install 1.4.0 and upgrade to 1.4.2 on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -154,7 +154,7 @@ jobs:
             set -euo pipefail
             adb install "$RUNNER_TEMP/3gf-1.4.0.apk"
             adb install -r "$GITHUB_WORKSPACE/GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk"
-            adb shell dumpsys package pl.grafikpracy.threegf | grep -E "versionCode=42|versionName=1.4.1"
+            adb shell dumpsys package pl.grafikpracy.threegf | grep -E "versionCode=43|versionName=1.4.2"
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
