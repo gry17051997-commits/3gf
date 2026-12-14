@@ -160,7 +160,8 @@ async function saveLocationInternal(location){
     altitude:Number(c.altitude||0),
     speed:Number.isFinite(c.speed)?Number(c.speed):null,
     heading:Number.isFinite(c.heading)?Number(c.heading):null,
-    observedAt:Number(location.timestamp||now)
+    observedAt:Number(location.timestamp||now),
+    pointId:'gps-'+Number(location.timestamp||now)+'-'+Number(c.latitude).toFixed(6)+'-'+Number(c.longitude).toFixed(6)
   };
 
   // Preserve FIFO order while offline; don't let new points leapfrog old ones.
