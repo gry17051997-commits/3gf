@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS gps_history (
 );
 ALTER TABLE gps_history ADD COLUMN IF NOT EXISTS driver_key TEXT;
 ALTER TABLE gps_history ADD COLUMN IF NOT EXISTS shift_date DATE;
-ALTER TABLE gps_history ADD COLUMN IF NOT EXISTS shift_number SMALLINT;
+ALTER TABLE gps_history ADD COLUMN IF NOT EXISTS shift_number SMALLINT;\nALTER TABLE gps_history ADD COLUMN IF NOT EXISTS client_point_id TEXT;\nCREATE UNIQUE INDEX IF NOT EXISTS gps_history_vehicle_point_id_idx ON gps_history(vehicle_id,client_point_id) WHERE client_point_id IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS gps_history_vehicle_time_idx ON gps_history(vehicle_id, observed_at DESC);
 
