@@ -164,39 +164,30 @@ async function saveLocationInternal(location){
     pointId:'gps-'+Number(location.timestamp||now)+'-'+Number(c.latitude).toFixed(6)+'-'+Number(c.longitude).toFixed(6)
   };
 
-  // Preserve FIFO order while offline; don't let new points leapfrog old ones.
-  const queueFlushed=await flushPendingGpsQueue(deviceToken,cfg.vehicleId);
-  if(!queueFlushed){
-    await enqueuePendingGps(payload,cfg.vehicleId);
-    return;
+  // Trwały zapis lokalny musi zakończyć się przed jakąkolwiek próbą sieciową.
+  await enqueuePendingGps(payload,cfg.vehicleId);
+  try{await flushPendingGpsQueue(deviceToken,cfg.vehicleId);}catch(error){
+    await patchDiagnostics({lastQueueFlushError:String(error?.message||error).slice(0,240),lastQueueFlushErrorAt:Date.now()});
   }
+  const remaining=await readPendingGpsQueue();
+  const currentPointWasSent=!remaining.some(item=>item.payload?.pointId===payload.pointId);
+  if(!currentPointWasSent)return;
 
-  let result=null,lastError=null;
-  for(let attempt=0;attempt<3;attempt++){
-    try{result=await apiPostGps(payload,deviceToken);lastError=null;break;}
-    catch(error){lastError=error;if(attempt<2)await new Promise(resolve=>setTimeout(resolve,750*(attempt+1)));}
-  }
-  if(!result){
-    const message=String(lastError?.message||lastError||'unknown');
-    await enqueuePendingGps(payload,cfg.vehicleId);
-    await patchDiagnostics({lastUploadError:message.slice(0,240),lastUploadErrorAt:Date.now(),pendingGpsQueueLength:(await readPendingGpsQueue()).length});
-    console.log('LOCATION_API_WRITE_ERROR_AFTER_RETRIES',message);
-    return;
-  }
   try{
     await patchDiagnostics({lastUploadAt:Date.now(),lastLiveUploadAt:Date.now(),lastSuccessfulUploadAt:Date.now(),lastUploadError:null,lastUploadErrorAt:null});
-    const assignedVehicleId=normalizeVehicleId(result.vehicleId||result.registration||cfg.vehicleId);
-    const local={...payload,vehicleId:assignedVehicleId,registration:result.registration||cfg.registration||'',receivedAt:Date.now()};
-    let previous=null;try{const raw=await AsyncStorage.getItem(LOCATION_CURRENT_KEY);previous=raw?JSON.parse(raw):null;}catch{}
-    const moved=previous?distanceMeters(previous,payload):Infinity;
-    const historyAt=Number(previous?.historyAt||0);
-    local.historyAt=!previous||moved>=80||now-historyAt>=120000?now:historyAt;
-    await AsyncStorage.setItem(LOCATION_CURRENT_KEY,JSON.stringify(local));
-    await AsyncStorage.setItem(LOCATION_CONFIG_KEY,JSON.stringify({...cfg,enabled:true,vehicleId:assignedVehicleId,registration:local.registration}));
+    const assignedVehicleId=normalizeVehicleId(cfg.vehicleId);
+    const local={...payload,vehicleId:assignedVehicleId,registration:cfg.registration||'',receivedAt:Date.now()};
+    let previous=null;
+    try{const raw=await AsyncStorage.getItem(LOCATION_CURRENT_KEY);previous=raw?JSON.parse(raw):null;}catch{}
+    if(!previous||Number(payload.observedAt)>=Number(previous.observedAt||0)){
+      const moved=previous?distanceMeters(previous,payload):Infinity;
+      const historyAt=Number(previous?.historyAt||0);
+      local.historyAt=!previous||moved>=80||now-historyAt>=120000?now:historyAt;
+      await AsyncStorage.setItem(LOCATION_CURRENT_KEY,JSON.stringify(local));
+    }
   }catch(error){
     const message=String(error?.message||error||'unknown');
     await patchDiagnostics({lastUploadError:message.slice(0,240),lastUploadErrorAt:Date.now()});
-    console.log('LOCATION_LOCAL_SAVE_ERROR',message);
   }
 }
 function saveLocation(location){const run=saveQueue.then(()=>saveLocationInternal(location));saveQueue=run.catch(()=>{});return run;}
