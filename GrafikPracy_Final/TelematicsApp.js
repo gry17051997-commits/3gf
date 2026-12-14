@@ -579,7 +579,7 @@ export default function TelematicsApp(){
       <Text style={styles.muted}>GPS działa jako usługa pierwszoplanowa. W Xiaomi ustaw dla 3GF: Autostart włączony, oszczędzanie baterii „Bez ograniczeń” i dozwoloną aktywność w tle. Ręczne wymuszenie zatrzymania nadal zatrzymuje aplikację.</Text>
     </View>
 
-    {selectedVehicle?.id?<TripHistoryPanel key={'trip-history-'+String(selectedVehicle.id)} vehicleId={String(selectedVehicle.id)} initialTripId={initialTripVehicleId===String(selectedVehicle.id)?initialTripId:''} isAdmin={user.role==='admin'}/>:null}
+    {selectedVehicle?.id?<TripHistoryPanel key={'trip-history-'+String(selectedVehicle.id)} vehicleId={String(selectedVehicle.id)} vehicleRegistration={String(selectedVehicle.registration||selectedVehicle.name||'')} initialTripId={initialTripVehicleId===String(selectedVehicle.id)?initialTripId:''} isAdmin={user.role==='admin'}/>:null}
     {!!error&&<Text style={styles.error}>{error}</Text>}
     </>}
   </ScrollView>
