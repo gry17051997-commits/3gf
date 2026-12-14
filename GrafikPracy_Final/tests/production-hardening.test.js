@@ -585,3 +585,28 @@ test('3GF PIN can be disabled locally without deleting the shared administrator 
   assert.match(app, /WŁĄCZ BLOKADĘ PIN/);
   assert.match(app, /if\(!pinUnlocked&&!pinDisabled\)/);
 });
+
+test('GPS trip attribution uses the schedule with SP3-only handover and long retention', async () => {
+  const fs = await import('node:fs/promises');
+  const server = await fs.readFile(new URL('../../backend/server.js', import.meta.url), 'utf8');
+  const schema = await fs.readFile(new URL('../../backend/schema.sql', import.meta.url), 'utf8');
+  const helper = await fs.readFile(new URL('../../backend/driverAssignment.js', import.meta.url), 'utf8');
+  assert.match(server, /resolveDriverForGps/);
+  assert.match(server, /driver_key,shift_date,shift_number/);
+  assert.match(schema, /ADD COLUMN IF NOT EXISTS driver_key TEXT/);
+  assert.match(helper, /findNearestWarehouse\(point,warehouseGeo\)\?\.name==='SP3'/);
+  assert.match(helper, /30\*60\*1000/);
+  assert.match(server, /INTERVAL '400 days'/);
+});
+
+test('driver statistics expose daily, weekly, monthly and per-driver filters in the app', async () => {
+  const fs = await import('node:fs/promises');
+  const panel = await fs.readFile(new URL('../TripHistoryPanel.js', import.meta.url), 'utf8');
+  const api = await fs.readFile(new URL('../apiClient.js', import.meta.url), 'utf8');
+  const server = await fs.readFile(new URL('../../backend/server.js', import.meta.url), 'utf8');
+  for (const period of ['day','week','month','year','all']) assert.ok(panel.includes("['"+period+"'"));
+  assert.match(panel, /STATYSTYKI KIEROWCÓW/);
+  assert.match(api, /apiGetGpsStats/);
+  assert.match(server, /averageDurationSeconds/);
+  assert.match(server, /averageSpeedKmh/);
+});
