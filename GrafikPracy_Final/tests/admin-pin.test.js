@@ -6,7 +6,7 @@ const app = await readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf
 const api = await readFile(new URL('../apiClient.js', import.meta.url), 'utf8');
 
 test('3gf requires administrator PIN before showing its application interface', () => {
-  assert.match(app, /if\(!pinUnlocked\)return/);
+  assert.match(app, /if\(!pinUnlocked&&!pinDisabled\)/);
   assert.match(app, /Wymagany PIN administratora/);
   assert.match(app, /setPinUnlocked\(false\)/);
   assert.match(app, /state==='background'/);
@@ -15,7 +15,10 @@ test('3gf requires administrator PIN before showing its application interface', 
 test('3gf PIN is checked by the central API and never stored in local app storage', () => {
   assert.match(app, /apiVerifyAdminPin\(pinValue\)/);
   assert.match(api, /api\('\/security\/pin\/verify'/);
-  assert.doesNotMatch(app, /AsyncStorage\.setItem\([^\n]*pin/i);
+  assert.doesNotMatch(app, /AsyncStorage\.setItem\([^\n]*adminPin/i);
+  assert.match(app, /const PIN_DISABLED_KEY='3gf-local-access-mode-v1'/);
+  assert.match(app, /AsyncStorage\.setItem\(PIN_DISABLED_KEY,'true'\)/);
+  assert.match(app, /AsyncStorage\.removeItem\(PIN_DISABLED_KEY\)/);
 });
 
 test('administrator setup is available only to the admin role', () => {
