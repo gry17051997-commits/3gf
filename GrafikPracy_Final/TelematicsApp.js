@@ -333,7 +333,7 @@ export default function TelematicsApp(){
       refreshAll();
     });
     return()=>{clearInterval(timer);clearInterval(gpsWatchdog);subscription.remove();};
-  },[user,refreshAll,refreshVehicles,refreshDiagnostics]);
+  },[user,refreshAll,refreshVehicles,refreshDiagnostics,pinDisabled]);
 
   useEffect(()=>{setMapReady(false);},[selectedVehicleId]);
 
