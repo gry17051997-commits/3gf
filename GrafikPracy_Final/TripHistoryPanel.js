@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Alert, Modal, Platform, ScrollView, Text, TouchableOpacity, View} from 'react-native';
+import {Alert, Linking, Modal, Platform, ScrollView, Text, TouchableOpacity, View} from 'react-native';
 import {WebView} from 'react-native-webview';
 import {apiGetGpsTrips, apiGetGpsTrip, apiClearGpsTripHistory} from './apiClient';
 
@@ -140,6 +140,19 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false,warehouseGeo={
     finally { setLoading(false); }
   };
   const historyStats = trips.reduce((a,t)=>({km:a.km+(Number(t.distanceKm)||0),seconds:a.seconds+(Number(t.durationSeconds)||0),count:a.count+1}),{km:0,seconds:0,count:0});
+  const openTripInGoogleMaps = () => {
+    const points = (selected?.points || []).filter(point =>
+      Number.isFinite(Number(point.latitude)) && Number.isFinite(Number(point.longitude))
+    );
+    if (points.length < 2) {
+      Alert.alert('Brak punktów trasy', 'Nie ma wystarczających współrzędnych, aby otworzyć trasę w Google Maps.');
+      return;
+    }
+    const first = points[0], last = points[points.length - 1];
+    const origin = Number(first.latitude) + ',' + Number(first.longitude);
+    const destination = Number(last.latitude) + ',' + Number(last.longitude);
+    Linking.openURL('https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent(origin) + '&destination=' + encodeURIComponent(destination) + '&travelmode=driving');
+  };
   const timeline = [...trips.map(item=>({...item,type:'trip'})),...warehouseStops].sort((a,b)=>new Date(b.startedAt)-new Date(a.startedAt));
   const card = {backgroundColor:'#141922',borderRadius:18,padding:14,marginBottom:10,borderWidth:1,borderColor:'#303a4a'};
   const title = {color:'#fff',fontSize:16,fontWeight:'900',marginBottom:7};
@@ -189,7 +202,9 @@ export default function TripHistoryPanel({vehicleId,isAdmin=false,warehouseGeo={
               <View style={{height:260,width:'100%',marginTop:12,borderRadius:12,overflow:'hidden',backgroundColor:'#101722'}}>
                 {Platform.OS === 'web' ? <iframe title="Mapa wybranego przejazdu" srcDoc={tripMapHtml(selected.points, selected.id, matchedSegments, '#2d7cff', warehouseGeo)} style={{width:'100%',height:'100%',border:0}} /> : <WebView ref={detailMapRef} key={selected.id} originWhitelist={['*']} mixedContentMode="compatibility" setSupportMultipleWindows={false} scrollEnabled={false} source={{html:tripMapHtml(selected.points, selected.id, matchedSegments, '#2d7cff', warehouseGeo),baseUrl:'https://www.openstreetmap.org/'}} javaScriptEnabled domStorageEnabled androidLayerType="hardware" onLayout={event=>{const {width,height}=event.nativeEvent.layout;if(width>0&&height>0)detailMapRef.current?.injectJavaScript('window.setTripMapSize&&window.setTripMapSize('+Math.round(width)+','+Math.round(height)+'); true;');}} onLoadEnd={()=>{detailMapRef.current?.injectJavaScript('window.setTripMapSize&&window.setTripMapSize(window.innerWidth,window.innerHeight); setTimeout(()=>window.setTripMapSize&&window.setTripMapSize(window.innerWidth,window.innerHeight),250); true;');}} onMessage={event => { try { const message = JSON.parse(event.nativeEvent.data); if (message?.type === "gpsPoint" && message.point) setSelectedPoint(message.point); } catch {} }} style={{flex:1,width:'100%',alignSelf:'stretch',backgroundColor:'#101722'}} />}
               </View>
-
+              <TouchableOpacity style={button} onPress={openTripInGoogleMaps}>
+                <Text style={buttonText}>Otwórz w Google Maps</Text>
+              </TouchableOpacity>
             </> : null}
           </ScrollView>
           <TouchableOpacity style={button} onPress={() => setSelected(null)}><Text style={buttonText}>ZAMKNIJ PRZEJAZD</Text></TouchableOpacity>
