@@ -33,16 +33,12 @@ const polygonCenter = boundary => ({
   longitude: boundary.reduce((sum,p)=>sum+p.longitude,0)/boundary.length
 });
 
-const polygonRadius = (center,boundary) => Math.max(
-  ...boundary.map(point=>warehouseDistanceMeters(center,point))
-);
-
 export const DEFAULT_WAREHOUSE_GEO = Object.freeze({
   'PNT A': {latitude:50.9961422, longitude:16.9643789, radius:125},
   'PNT B': {latitude:50.9980866, longitude:16.9668673, radius:105},
   'PNT C': {latitude:50.9988285, longitude:16.9700280, radius:110},
-  'GLP B': {...polygonCenter(GLP_B_BOUNDARY), radius:polygonRadius(polygonCenter(GLP_B_BOUNDARY),GLP_B_BOUNDARY), boundary:GLP_B_BOUNDARY},
-  'GLP C': {...polygonCenter(GLP_C_BOUNDARY), radius:polygonRadius(polygonCenter(GLP_C_BOUNDARY),GLP_C_BOUNDARY), boundary:GLP_C_BOUNDARY},
+  'GLP B': {...polygonCenter(GLP_B_BOUNDARY), radius:240, boundary:GLP_B_BOUNDARY},
+  'GLP C': {...polygonCenter(GLP_C_BOUNDARY), radius:345, boundary:GLP_C_BOUNDARY},
   'SP3': {latitude:51.0047273, longitude:16.8875672, radius:260},
   'UNICO': {latitude:51.0074463, longitude:16.8946666, radius:260},
   'ECE': {latitude:51.0169755, longitude:16.7504107, radius:310},
