@@ -43,6 +43,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Setup Gradle dependency cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
       - name: Install dependencies
         run: npm ci
 
@@ -76,16 +81,17 @@ jobs:
         working-directory: GrafikPracy_Final/android
         run: |
           set -e
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4 5; do
             if ./gradlew assembleRelease --no-daemon --console=plain --max-workers=2; then
               exit 0
             fi
-            if [ "$attempt" -lt 3 ]; then
-              echo "Gradle dependency/build attempt $attempt failed. Retrying after a short cooldown..."
-              sleep $((attempt * 20))
+            if [ "$attempt" -lt 5 ]; then
+              delay=$((attempt * 60))
+              echo "Gradle build attempt $attempt failed. Keeping dependency cache and waiting ${delay}s before retry."
+              sleep "$delay"
             fi
           done
-          echo "::error::Gradle build failed after 3 attempts."
+          echo "::error::Gradle build failed after 5 attempts."
           exit 1
 
       - name: Verify APK
