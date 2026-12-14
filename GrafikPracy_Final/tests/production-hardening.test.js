@@ -544,3 +544,25 @@ test('GLP B and GLP C use separate exact KML polygon boundaries and generic GLP 
   assert.equal(findNearestWarehouse({latitude:50.994642057813245,longitude:16.94825338255272})?.name,'GLP B');
   assert.equal(findNearestWarehouse({latitude:50.995952345633995,longitude:16.94560910214745})?.name,'GLP C');
 });
+
+
+test('Android trip detail map uses the responsive tile-and-SVG renderer instead of Leaflet', () => {
+  const panel=fs.readFileSync(new URL('../TripHistoryPanel.js',import.meta.url),'utf8');
+  const start=panel.indexOf('const tripMapHtml =');
+  const end=panel.indexOf('export default function TripHistoryPanel',start);
+  const map=panel.slice(start,end);
+  assert.match(map,/tile\.openstreetmap\.org/);
+  assert.match(map,/tile\.openstreetmap\.fr\/osmfr/);
+  assert.match(map,/document\.createElementNS/);
+  assert.match(map,/stroke-width/);
+  assert.match(map,/rawSegments/);
+  assert.match(map,/matched\.length\?matched:rawSegments/);
+  assert.doesNotMatch(map,/L\.map\(|L\.tileLayer|leaflet\.js|unpkg\.com\/leaflet/);
+  const viewStart=panel.indexOf('<WebView ref={detailMapRef}');
+  const viewEnd=panel.indexOf('/>',viewStart);
+  const webview=panel.slice(viewStart,viewEnd);
+  assert.match(webview,/androidLayerType="hardware"/);
+  assert.match(webview,/scrollEnabled=\{false\}/);
+  assert.match(webview,/alignSelf:'stretch'/);
+  assert.match(webview,/setTripMapSize/);
+});
