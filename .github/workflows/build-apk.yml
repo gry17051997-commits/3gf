@@ -53,7 +53,9 @@ jobs:
 
       - name: Read app version
         id: app_version
-        run: echo "value=$(node -p 'require("./app.json").expo.version')" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "value=$(node -p 'require("./app.json").expo.version')" >> "$GITHUB_OUTPUT"
+          echo "code=$(node -p 'require("./app.json").expo.android.versionCode')" >> "$GITHUB_OUTPUT"
 
       - name: Run application tests
         run: npm test
@@ -135,7 +137,9 @@ jobs:
             echo "::error::New APK signing certificate differs from v1.4.0. In-place update would fail."
             exit 1
           fi
-          for EXPECTED in "1.4.0:41:$OLD_APK_140" "1.4.7:48:$NEW_APK"; do
+          CURRENT_VERSION="${{ steps.app_version.outputs.value }}"
+          CURRENT_CODE="${{ steps.app_version.outputs.code }}"
+          for EXPECTED in "1.4.0:41:$OLD_APK_140" "$CURRENT_VERSION:$CURRENT_CODE:$NEW_APK"; do
             VERSION="${EXPECTED%%:*}"
             REST="${EXPECTED#*:}"
             CODE="${REST%%:*}"
@@ -168,7 +172,7 @@ jobs:
           overwrite_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Install 1.4.0 and upgrade to 1.4.7 on Android emulator
+      - name: Install 1.4.0 and upgrade to current version on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
@@ -181,4 +185,5 @@ jobs:
             set -eu
             adb install "$RUNNER_TEMP/3gf-1.4.0.apk"
             adb install -r "$GITHUB_WORKSPACE/GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk"
-            adb shell dumpsys package pl.grafikpracy.threegf | grep -E "versionCode=48|versionName=1.4.7"
+            adb shell dumpsys package pl.grafikpracy.threegf | grep -F "versionCode=${{ steps.app_version.outputs.code }}"
+            adb shell dumpsys package pl.grafikpracy.threegf | grep -F "versionName=${{ steps.app_version.outputs.value }}"
