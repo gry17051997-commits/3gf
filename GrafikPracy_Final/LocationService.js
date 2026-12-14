@@ -31,7 +31,7 @@ const readPendingGpsQueue=async()=>{
   try{
     const raw=await AsyncStorage.getItem(LOCATION_PENDING_QUEUE_KEY);
     const parsed=raw?JSON.parse(raw):[];
-    return Array.isArray(parsed)?parsed.filter(x=>x&&x.payload&&Number.isFinite(Number(x.payload.observedAt))):[];
+    return Array.isArray(parsed)?parsed.filter(x=>x&&x.payload&&Number.isFinite(Number(x.payload.observedAt))).map(x=>({...x,payload:{...x.payload,pointId:String(x.payload.pointId||('gps-'+Number(x.payload.observedAt)+'-'+Number(x.payload.latitude).toFixed(6)+'-'+Number(x.payload.longitude).toFixed(6)))}})):[];
   }catch{return[];}
 };
 const writePendingGpsQueue=async queue=>{
