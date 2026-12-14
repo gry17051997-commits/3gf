@@ -12,12 +12,27 @@ export const WAREHOUSE_MAP_LINKS = {
   'DC3': 'https://maps.app.goo.gl/73Kjvd4k5emc1Edi8'
 };
 
-const GLP_C_BOUNDARY = [
-  {latitude:50.99408090053486, longitude:16.94173246079787},
-  {latitude:50.99331492661603, longitude:16.94584748505615},
-  {latitude:50.99650737300374, longitude:16.94738440645242},
-  {latitude:50.9976110790068, longitude:16.94809851803821},
-  {latitude:50.99824744900857, longitude:16.94498264039259}
+const PNT_A_BOUNDARY = [
+  {latitude:51.00092244425366, longitude:16.96295530339478},
+  {latitude:50.99433061680912, longitude:16.96309661708455},
+  {latitude:50.99439546401481, longitude:16.96667459602905},
+  {latitude:51.00111501981846, longitude:16.96655708477643},
+  {latitude:51.00127872861038, longitude:16.96595305530273},
+  {latitude:51.00124940575977, longitude:16.96316764599988}
+];
+
+const PNT_B_BOUNDARY = [
+  {latitude:50.99454632403404, longitude:16.96980001207488},
+  {latitude:51.00022804143826, longitude:16.96966772002403},
+  {latitude:51.00106622554704, longitude:16.96661807181572},
+  {latitude:50.99437504042949, longitude:16.96672789304345}
+];
+
+const PNT_C_BOUNDARY = [
+  {latitude:50.99468747575032, longitude:16.96993051105804},
+  {latitude:50.99484673508343, longitude:16.97313147744563},
+  {latitude:50.99946617383709, longitude:16.9734456909899},
+  {latitude:51.00023548608601, longitude:16.96970431417822}
 ];
 
 const GLP_B_BOUNDARY = [
@@ -28,23 +43,76 @@ const GLP_B_BOUNDARY = [
   {latitude:50.99639564115787, longitude:16.94742529791558}
 ];
 
+const GLP_C_BOUNDARY = [
+  {latitude:50.99408090053486, longitude:16.94173246079787},
+  {latitude:50.99331492661603, longitude:16.94584748505615},
+  {latitude:50.99650737300374, longitude:16.94738440645242},
+  {latitude:50.9976110790068, longitude:16.94809851803821},
+  {latitude:50.99824744900857, longitude:16.94498264039259}
+];
+
+const SP3_BOUNDARY = [
+  {latitude:51.00325643042164, longitude:16.88789349934925},
+  {latitude:51.00284635440038, longitude:16.89188780075597},
+  {latitude:51.00591016880645, longitude:16.89330390529187},
+  {latitude:51.00621566582071, longitude:16.89226416662179},
+  {latitude:51.00397926336303, longitude:16.88827906351844}
+];
+
+const UNICO_BOUNDARY = [
+  {latitude:51.00638293794492, longitude:16.89219594820094},
+  {latitude:51.00835784022443, longitude:16.89548940141566},
+  {latitude:51.00972795599791, longitude:16.89232027249306},
+  {latitude:51.0061325266343, longitude:16.88651234327492}
+];
+
+const ECE_BOUNDARY = [
+  {latitude:51.01565877131112, longitude:16.75167043168619},
+  {latitude:51.01707773220922, longitude:16.75281708909787},
+  {latitude:51.01803594218468, longitude:16.75044997640288},
+  {latitude:51.01978157706989, longitude:16.74530540418575},
+  {latitude:51.01707644412245, longitude:16.74396866725201}
+];
+
+const DC1_BOUNDARY = [
+  {latitude:51.01761216633263, longitude:16.73972676106436},
+  {latitude:51.01821347444675, longitude:16.73585110542152},
+  {latitude:51.01122358732897, longitude:16.73512459900827},
+  {latitude:51.01094047759263, longitude:16.73862530919151}
+];
+
+const DC2_BOUNDARY = [
+  {latitude:51.01725950488888, longitude:16.74152178865259},
+  {latitude:51.01762792213405, longitude:16.73979028623786},
+  {latitude:51.01601317709451, longitude:16.73942936183339},
+  {latitude:51.01103214216718, longitude:16.73869341135442},
+  {latitude:51.01183482585515, longitude:16.74070293742295}
+];
+
+const DC3_BOUNDARY = [
+  {latitude:51.01727694742373, longitude:16.7416064969832},
+  {latitude:51.01193582806895, longitude:16.74077712601577},
+  {latitude:51.01349273421189, longitude:16.74564108108245},
+  {latitude:51.01641622505928, longitude:16.74619314432783}
+];
+
 const polygonCenter = boundary => ({
   latitude: boundary.reduce((sum,p)=>sum+p.latitude,0)/boundary.length,
   longitude: boundary.reduce((sum,p)=>sum+p.longitude,0)/boundary.length
 });
 
 export const DEFAULT_WAREHOUSE_GEO = Object.freeze({
-  'PNT A': {latitude:50.9961422, longitude:16.9643789, radius:125},
-  'PNT B': {latitude:50.9980866, longitude:16.9668673, radius:105},
-  'PNT C': {latitude:50.9988285, longitude:16.9700280, radius:110},
+  'PNT A': {...polygonCenter(PNT_A_BOUNDARY), radius:125, boundary:PNT_A_BOUNDARY},
+  'PNT B': {...polygonCenter(PNT_B_BOUNDARY), radius:105, boundary:PNT_B_BOUNDARY},
+  'PNT C': {...polygonCenter(PNT_C_BOUNDARY), radius:110, boundary:PNT_C_BOUNDARY},
   'GLP B': {...polygonCenter(GLP_B_BOUNDARY), radius:240, boundary:GLP_B_BOUNDARY},
   'GLP C': {...polygonCenter(GLP_C_BOUNDARY), radius:345, boundary:GLP_C_BOUNDARY},
-  'SP3': {latitude:51.0047273, longitude:16.8875672, radius:260},
-  'UNICO': {latitude:51.0074463, longitude:16.8946666, radius:260},
-  'ECE': {latitude:51.0169755, longitude:16.7504107, radius:310, additionalPoints:[{latitude:51.01866, longitude:16.74644, radius:220}]},
-  'DC1': {latitude:51.0150493, longitude:16.7373467, radius:85},
-  'DC2': {latitude:51.0143134, longitude:16.7397359, radius:54},
-  'DC3': {latitude:51.0145933, longitude:16.7413817, radius:54}
+  'SP3': {...polygonCenter(SP3_BOUNDARY), radius:260, boundary:SP3_BOUNDARY},
+  'UNICO': {...polygonCenter(UNICO_BOUNDARY), radius:260, boundary:UNICO_BOUNDARY},
+  'ECE': {...polygonCenter(ECE_BOUNDARY), radius:310, boundary:ECE_BOUNDARY},
+  'DC1': {...polygonCenter(DC1_BOUNDARY), radius:85, boundary:DC1_BOUNDARY},
+  'DC2': {...polygonCenter(DC2_BOUNDARY), radius:54, boundary:DC2_BOUNDARY},
+  'DC3': {...polygonCenter(DC3_BOUNDARY), radius:54, boundary:DC3_BOUNDARY}
 });
 
 const validPoint = point => {
