@@ -567,6 +567,16 @@ test('Android trip detail map uses the responsive tile-and-SVG renderer instead 
   assert.match(webview,/setTripMapSize/);
 });
 
+test('trip history is isolated by vehicle ID and clears stale routes before fetching the next vehicle', async () => {
+  const fs = await import('node:fs/promises');
+  const app = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
+  const panel = await fs.readFile(new URL('../TripHistoryPanel.js', import.meta.url), 'utf8');
+  assert.match(app, /key=\{\s*'trip-history-'\+String\(selectedVehicle\.id\)\}/);
+  assert.match(app, /vehicleId=\{String\(selectedVehicle\.id\)\}/);
+  assert.match(panel, /setTrips\(\[\]\);\s*setWarehouseStops\(\[\]\);\s*setSelected\(null\)/);
+  assert.match(panel, /apiGetGpsTrips\(vehicleId,\{range:historyRange\}\)/);
+});
+
 test('3GF vehicle map is remounted and refreshed for the selected vehicle', async () => {
   const fs = await import('node:fs/promises');
   const app = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
