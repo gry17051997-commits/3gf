@@ -38,7 +38,7 @@ const writePendingGpsQueue=async queue=>{
   await AsyncStorage.setItem(LOCATION_PENDING_QUEUE_KEY,JSON.stringify(queue));
   await patchDiagnostics({pendingGpsQueueLength:queue.length});
 };
-const incrementDiagnostic=async key,amount=1=>{
+const incrementDiagnostic=async (key,amount=1)=>{
   const d=await getLocationDiagnostics();
   await patchDiagnostics({[key]:(Number(d[key])||0)+amount});
 };
