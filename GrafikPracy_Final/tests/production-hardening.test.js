@@ -390,7 +390,7 @@ test('warehouse map locations include configured coordinates and Google Maps lin
     'ECE':{latitude:51.01,longitude:16.01,radius:250},
     'UNKNOWN':{latitude:51.02,longitude:16.02}
   });
-  assert.equal(locations.length,11);
+  assert.equal(locations.length,12);
   assert.equal(locations.find(x=>x.name==='PNT A').latitude,51);
   assert.equal(locations.find(x=>x.name==='PNT A').longitude,16);
   assert.equal(locations.find(x=>x.name==='PNT A').mapUrl,'https://maps.app.goo.gl/7AE6U1L3m8qJDAiWA');
@@ -434,7 +434,7 @@ test('live and trip maps render configured warehouse pins and map links', () => 
 
 test('all ten warehouse coordinates are available by default without manual calibration', () => {
   const locations = getWarehouseLocations({});
-  assert.equal(locations.length, 11);
+  assert.equal(locations.length, 12);
   for (const [name, point] of Object.entries(DEFAULT_WAREHOUSE_GEO)) {
     const actual = locations.find(location => location.name === name);
     assert.ok(actual, name + ' should be rendered on maps');
@@ -539,4 +539,15 @@ test('3GF runtime diagnostics launch the actual installed Android package', () =
   assert.equal(app.expo.android.package, 'pl.grafikpracy.threegf');
   assert.match(workflow, /monkey -p pl\.grafikpracy\.threegf 1/);
   assert.doesNotMatch(workflow, /monkey -p pl\.grafikpracy\.app 1/);
+});
+
+test('GLP B and GLP C use separate exact KML polygon boundaries and generic GLP is removed', () => {
+  const locations=getWarehouseLocations({});
+  const glpB=locations.find(location=>location.name==='GLP B');
+  const glpC=locations.find(location=>location.name==='GLP C');
+  assert.ok(glpB?.boundary?.length===5);
+  assert.ok(glpC?.boundary?.length===5);
+  assert.equal(locations.some(location=>location.name==='GLP'),false);
+  assert.equal(findNearestWarehouse({latitude:50.994642057813245,longitude:16.94825338255272})?.name,'GLP B');
+  assert.equal(findNearestWarehouse({latitude:50.995952345633995,longitude:16.94560910214745})?.name,'GLP C');
 });
