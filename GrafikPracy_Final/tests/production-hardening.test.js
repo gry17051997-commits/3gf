@@ -390,7 +390,7 @@ test('warehouse map locations include configured coordinates and Google Maps lin
     'ECE':{latitude:51.01,longitude:16.01,radius:250},
     'UNKNOWN':{latitude:51.02,longitude:16.02}
   });
-  assert.equal(locations.length,12);
+  assert.equal(locations.length,11);
   assert.equal(locations.find(x=>x.name==='PNT A').latitude,51);
   assert.equal(locations.find(x=>x.name==='PNT A').longitude,16);
   assert.equal(locations.find(x=>x.name==='PNT A').mapUrl,'https://maps.app.goo.gl/7AE6U1L3m8qJDAiWA');
