@@ -587,6 +587,7 @@ test('GPS trip history response is explicitly bound to the selected vehicle and 
   assert.match(panel, /HISTORIA TRAS · \{vehicleRegistration \|\| vehicleId\}/);
   assert.match(panel, /String\(data\.vehicleId\|\|'\'\)!==String\(vehicleId\)/);
   assert.match(panel, /requestSequenceRef\.current\+\+/);
+  assert.match(panel, /const requestId=\+\+requestSequenceRef\.current/);
   assert.match(api, /new URLSearchParams\(\{v:String\(Date\.now\(\)\)\}\)/);
   assert.match(server, /Cache-Control','no-store, no-cache, must-revalidate, proxy-revalidate/);
   assert.match(server, /res\.json\(\{vehicleId:vehicle\.id,registration:vehicle\.registration,name:vehicle\.name,trips:/);
