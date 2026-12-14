@@ -35,7 +35,7 @@ const tripMapHtml = (points, routeId = '', matchedSegments = [], assignedColor =
     .filter(w=>Number.isFinite(w.latitude)&&Number.isFinite(w.longitude));
   const payload=JSON.stringify({segments,warehouses,color:assignedColor}).replace(/</g,'\\u003c');
   const script=[
-    '(()=>{const data=',payload,';const root=document.getElementById("map");',
+    '(()=>{const data=',payload,';const root=document.getElementById("map");const render=()=>{',
     'const W=Math.max(280,root.clientWidth||320),H=Math.max(220,root.clientHeight||260),tile=256;',
     'const all=data.segments.flat();const bounds=all.length?all:data.warehouses.map(w=>[w.latitude,w.longitude]);',
     'const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));',
@@ -56,7 +56,7 @@ const tripMapHtml = (points, routeId = '', matchedSegments = [], assignedColor =
     'data.warehouses.forEach(w=>{const p=xy([w.latitude,w.longitude]),dot=document.createElementNS(svg.namespaceURI,"circle");dot.setAttribute("cx",p[0]);dot.setAttribute("cy",p[1]);dot.setAttribute("r","4");dot.setAttribute("fill","#f59e0b");dot.setAttribute("stroke","#fff");dot.setAttribute("stroke-width","2");svg.appendChild(dot)});',
     'const attribution=document.createElement("div");attribution.textContent="© OpenStreetMap contributors";attribution.style.cssText="position:absolute;right:3px;bottom:2px;padding:2px 4px;background:rgba(255,255,255,.82);color:#222;font:10px sans-serif;border-radius:3px";root.appendChild(attribution);',
     'if(!data.segments.length){const note=document.createElement("div");note.textContent="Brak poprawnych punktów GPS dla tego przejazdu";note.style.cssText="position:absolute;left:8px;top:8px;padding:6px 8px;background:rgba(15,23,42,.86);color:#fff;font:12px sans-serif;border-radius:5px";root.appendChild(note)}',
-    '})();'
+    '};window.setTripMapSize=render;window.addEventListener("resize",render);render();})();'
   ].join('');
   return '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=3,user-scalable=yes"><style>html,body,#map{height:100%;width:100%;min-height:100%;margin:0;padding:0;overflow:hidden;background:#182333}*{box-sizing:border-box}</style></head><body><div id="map"></div><script>'+script+'</script></body></html>';
 };
