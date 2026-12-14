@@ -4,7 +4,7 @@ export const WAREHOUSE_MAP_LINKS = {
   'PNT C': 'https://maps.app.goo.gl/tT2todf4xTTQSNgP7',
   'GLP B': 'https://maps.app.goo.gl/AexPaxuQP9KZgzGL8',
   'GLP C': 'https://maps.app.goo.gl/AexPaxuQP9KZgzGL8',
-  'SP3': 'https://maps.app.goo.gl/YfLUD18CzjSBtJZbA',
+  'SP3': 'https://www.google.com/maps/search/?api=1&query=51.00444%2C16.89073',
   'UNICO': 'https://maps.app.goo.gl/XSyTPLQNozBMBfUT8',
   'ECE': 'https://maps.app.goo.gl/Y2pDxfZDbvM1zcEH6',
   'DC1': 'https://maps.app.goo.gl/pAXyE2rPKpEHTsGv8',
