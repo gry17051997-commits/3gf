@@ -751,7 +751,7 @@ test('APK release gate requires a new versionName and strictly higher Android ve
   assert.ok(workflow.includes('CURRENT_CODE'));
   assert.ok(workflow.includes('OLD_CODE'));
   assert.ok(workflow.includes('[ "$CURRENT_CODE" -le "$OLD_CODE" ]'));
-  assert.ok(workflow.includes('Release must change versionName and increase Android versionCode'));
+  assert.ok(workflow.includes('Release must increase versionName and Android versionCode'));
 });
 
 
