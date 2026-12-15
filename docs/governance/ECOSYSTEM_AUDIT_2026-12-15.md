@@ -101,3 +101,12 @@ Audyt wstępny zapisany na gałęzi audytowej. Brak zmian w kodzie aplikacji i b
 
 ### Stan
 To jest audyt read-only plus dokumentacja na gałęzi audytowej. Nie zmieniono main, nie usunięto gałęzi, nie scalono PR i nie wykonano deploymentu.
+
+## Addendum 2: status PR i CI (15.12.2026)
+- Wyszukiwanie zwróciło 27 otwartych PR.
+- PR #62 `fix/trip-detail-map-render-2026-12` ma zielone CodeQL oraz zielony workflow Validate Web + Android + Stage 3. Jest lepszym aktualnym kandydatem do przeglądu niż stary PR #100 w GrafikPracyApp, ale nadal wymaga testu wizualnego i zgodności z aktualnym main przed merge.
+- PR #53 (usunięcie czatu i Mój tydzień) ma zielone CodeQL i Validate Web + Android + Stage 3. Sprawdzić, czy funkcja jest już obecna w main, zanim uznamy PR za potrzebny.
+- PR #41 standardów rozwoju jest odpowiednikiem PR #92 w GrafikPracyApp; ujednolicić dokument zamiast utrzymywać kopie o różnej historii.
+- PR #23 architektury HYBRID ma udany build-apk na historycznym head, ale branch app.json zawiera version 1.2.8/versionCode 29, podczas gdy main ma 1.4.9/versionCode 50. Nie scalać w całości. Odzyskać tylko aktualne, nadal brakujące decyzje i testy.
+- Issue #66 śledzi rozdzielenie Firebase Hosting; issue #67 śledzi weryfikację EAS i Render.
+- Nie wykonywać merge PR #23 ani #39 w całości. Najpierw porównać aktualne drzewo, selektywnie odzyskać logikę i uruchomić testy.
