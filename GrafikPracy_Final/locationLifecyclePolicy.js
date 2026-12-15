@@ -3,13 +3,13 @@ export function evaluateTrackingStart({
   appActive = true,
   apiConfigured = true,
   tokenPresent = true,
-  assignmentVehicleId = 'assigned'
+  assignmentVehicleId = null
 }) {
   if (platform === 'web') return {ok:false,reason:'web'};
   if (!appActive) return {ok:false,reason:'app-not-active'};
   if (!apiConfigured) return {ok:false,reason:'api-not-configured'};
   if (!tokenPresent) return {ok:false,reason:'device-token-missing'};
-  if (assignmentVehicleId !== undefined && !assignmentVehicleId) return {ok:false,reason:'device-not-assigned'};
+  if (!assignmentVehicleId) return {ok:false,reason:'device-not-assigned'};
   return {ok:true,reason:null};
 }
 
