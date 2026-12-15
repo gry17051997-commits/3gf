@@ -8,7 +8,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "test": "node --test tests/location-options.test.js tests/location-queue-policy.test.js tests/location-geo.test.js tests/production-hardening.test.js tests/admin-pin.test.js tests/driver-stats.test.js ../backend/tripHistory.test.js ../backend/driverAssignment.test.js",
+    "test": "node --test tests/location-recovery-policy.test.js tests/location-options.test.js tests/location-queue-policy.test.js tests/location-geo.test.js tests/production-hardening.test.js tests/admin-pin.test.js tests/driver-stats.test.js ../backend/tripHistory.test.js ../backend/driverAssignment.test.js",
     "check": "npm test",
     "postinstall": "node scripts/fix-app-build.js && node scripts/fix-chat-build.js"
   },
