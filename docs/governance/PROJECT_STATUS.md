@@ -51,7 +51,7 @@ Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i
 
 - Centralny PR [#108: SP3 driver handover](https://github.com/gry17051997-commits/GrafikPracyApp/pull/108) jest Draft; 3GF pozostaje klientem centralnego API.
 
-- Centralny PR [#110: idempotent GPS ingest](https://github.com/gry17051997-commits/GrafikPracyApp/pull/110) jest Draft; 3GF zachowuje stabilny pointId podczas retry.
+- Centralny PR [#110: idempotent GPS ingest](https://github.com/gry17051997-commits/GrafikPracyApp/pull/110) jest Draft; 3GF zachowuje stabilny pointId podczas retry. Wcześniejsze PR #107 i #108 zamknięto jako zastąpione, bez merge.
 
 - [Mapa architektury ekosystemu](ARCHITECTURE_MAP.md)
 
