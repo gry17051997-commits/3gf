@@ -6,6 +6,7 @@ import {API_BASE_URL, apiPostGps} from './apiClient';
 import {normalizeVehicleId, distanceMeters} from './locationGeo';
 import {buildGpsPointId, normalizePendingGpsQueue, getGpsQueueRetryDelay, isGpsQueueItemExpired} from './locationQueuePolicy';
 import {createLocationOptions} from './locationOptions';
+import {evaluateTrackingHealth} from './locationRecoveryPolicy';
 export {normalizeVehicleId} from './locationGeo';
 
 export const LOCATION_TASK_NAME='3gf-vehicle-location-v2';
@@ -290,18 +291,10 @@ async function ensureVehicleLocationTrackingInternal() {
   const trackingSince = Number(diagnostics.lastTrackingStartedAt || now);
   const lastTaskAt = Number(diagnostics.lastTaskAt || diagnostics.lastLocalObservedAt || 0);
   const lastLiveUploadAt = Number(diagnostics.lastLiveUploadAt || 0);
-  // A previous session's timestamp must not make a newly started service look stale.
-  const freshTaskReference = lastTaskAt > trackingSince ? lastTaskAt : 0;
-  const taskAgeMs = freshTaskReference ? now - freshTaskReference : now - trackingSince;
-  const uploadReference = Math.max(lastLiveUploadAt, Number(diagnostics.lastQueueUploadAt || 0));
-  const uploadAgeMs = uploadReference ? now - uploadReference : now - trackingSince;
-  // Upload failures are a network/queue problem, not proof that GPS has stopped.
-  // Restarting the location service cannot repair an offline backend.
-  const taskStale = taskAgeMs > STALE_THRESHOLD_MS;
-  const uploadStale = uploadAgeMs > 5 * 60 * 1000;
-  const isStale = taskStale;
-  const recoveryCooldown = now - Number(diagnostics.lastRecoveryAt || 0) < RECOVERY_COOLDOWN_MS;
-  const restartForStale = taskStale && !recoveryCooldown;
+  const {taskAgeMs,uploadAgeMs,taskStale,uploadStale,isStale,restartForStale} = evaluateTrackingHealth({
+    now,trackingSince,lastTaskAt,lastLiveUploadAt,lastQueueUploadAt:diagnostics.lastQueueUploadAt,
+    lastRecoveryAt:diagnostics.lastRecoveryAt,staleThresholdMs:STALE_THRESHOLD_MS,recoveryCooldownMs:RECOVERY_COOLDOWN_MS
+  });
 
   let running = await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME);
   let restarted = false;
