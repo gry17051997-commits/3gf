@@ -783,3 +783,11 @@ test('APK release workflow is restricted to main', async () => {
   const workflow = await fs.readFile(new URL('../../.github/workflows/build-apk.yml', import.meta.url), 'utf8');
   assert.ok(workflow.includes("if: github.ref == 'refs/heads/main'"));
 });
+
+
+test('APK release gate requires versionName to increase semantically', async () => {
+  const fs = await import('node:fs/promises');
+  const workflow = await fs.readFile(new URL('../../.github/workflows/build-apk.yml', import.meta.url), 'utf8');
+  assert.ok(workflow.includes('sort -V'));
+  assert.ok(workflow.includes('CURRENT_VERSION" != "$HIGHEST_VERSION"'));
+});
