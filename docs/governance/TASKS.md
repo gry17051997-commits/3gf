@@ -37,4 +37,4 @@ Aktualizacja: 2026-12-15
 
 - [ ] [#77 Rozdzielić Firebase Hosting 3GF od Grafik Pracy](https://github.com/gry17051997-commits/3gf/issues/77) • Draft PR [#78](https://github.com/gry17051997-commits/3gf/pull/78), CI PASS; nadal wymaga potwierdzenia dwóch różnych Hosting site IDs i konfiguracji trzech sekretów przed deployem.
 
-- [ ] [#79 Refaktoryzacja LocationService: czyste helpery GPS](https://github.com/gry17051997-commits/3gf/issues/79) • Draft PR [#80](https://github.com/gry17051997-commits/3gf/pull/80), wydzielono normalizację ID pojazdu i Haversine; testy i web export PASS, build APK w toku, CodeQL PASS.
+- [ ] [#79 Refaktoryzacja LocationService: czyste helpery GPS](https://github.com/gry17051997-commits/3gf/issues/79) • Draft PR [#80](https://github.com/gry17051997-commits/3gf/pull/80), wydzielono normalizację ID pojazdu i Haversine; production hardening tests, web export i CodeQL PASS, build release APK w toku.
