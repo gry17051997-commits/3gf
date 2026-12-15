@@ -16,3 +16,5 @@ Aktualizacja: 2026-12-15
 - Zmiana statusu zadania wymaga aktualizacji GitHub Issue i tego indeksu.
 - Nie uruchamiać oddzielnego produkcyjnego backendu 3GF bez jawnej decyzji architektonicznej.
 - Nie publikować WWW/APK przed końcową weryfikacją.
+
+- [ ] [#71 Rozdzielić AppRuntime i LocationService 3GF na testowalne moduły](https://github.com/gry17051997-commits/3gf/issues/71)
