@@ -41,3 +41,6 @@ Nie publikować APK ani WWW przed zielonymi testami, buildem APK i eksportem WWW
 
 ## Następny krok
 Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i konfigurację EAS, następnie rozdzielić Firebase Hosting.
+
+- [#68 Kontrakt historii GPS i magazynowa segmentacja tras](https://github.com/gry17051997-commits/3gf/issues/68)
+- [#69 Przypisanie kierowcy po postoju w SP3](https://github.com/gry17051997-commits/3gf/issues/69)
