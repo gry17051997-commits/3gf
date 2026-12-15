@@ -476,10 +476,12 @@ test('GPS recovery is based on missing local fixes, never on an offline upload a
   assert.match(service, /createLocationOptions\(Location\.Accuracy\.High\)/);
   assert.match(optionsModule, /distanceInterval:0/);
   assert.match(optionsModule, /pausesUpdatesAutomatically:false/);
-  assert.match(service, /const isStale = taskStale;/);
-  assert.match(service, /const restartForStale = taskStale && !recoveryCooldown;/);
+  const recoveryPolicy = await fs.readFile(new URL('../locationRecoveryPolicy.js', import.meta.url), 'utf8');
+  assert.match(service, /evaluateTrackingHealth\(/);
+  assert.match(recoveryPolicy, /const isStale = taskStale/);
+  assert.match(recoveryPolicy, /const restartForStale = taskStale && !recoveryCooldown/);
   assert.match(service, /uploadStale,\s*vehicleId: assignment\.vehicleId/);
-  assert.doesNotMatch(service, /const isStale = taskStale \|\| uploadStale/);
+  assert.doesNotMatch(recoveryPolicy, /taskStale\s*\|\|\s*uploadStale/);
 });
 
 test('GPS recovery calls are serialized to prevent overlapping stop/start operations', async () => {
