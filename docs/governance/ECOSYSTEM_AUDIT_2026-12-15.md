@@ -206,7 +206,7 @@ Dodano `TASKS.md` i `DECISIONS.md` w gałęzi audytowej. Szczegóły zadań pozo
 - PR #115 aktualizuje nieaktualny test centralnego endpointu floty, zachowując obecną politykę admin/employee/locator.
 
 ## Addendum 20: mapa szczegółów trasy 3GF WWW
-- PR #62 nie był mergeable na aktualnym main. Zmianę iframe resize przeniesiono na aktualny main w Draft PR [#73](https://github.com/gry17051997-commits/3gf/pull/73). PR #62 zamknięto jako zastąpiony, bez merge; jego gałąź pozostaje zachowana.
+- PR #62 nie był mergeable na aktualnym main. Zmianę iframe resize oraz Android WebView software layer/fixed dimensions przeniesiono na aktualny main w Draft PR [#73](https://github.com/gry17051997-commits/3gf/pull/73). PR #62 zamknięto jako zastąpiony, bez merge; jego gałąź pozostaje zachowana.
 
 
 ## Addendum 3: wznowienie audytu, porównanie gałęzi i infrastruktura (15.12.2026)
