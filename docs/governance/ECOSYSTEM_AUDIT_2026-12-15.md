@@ -186,3 +186,7 @@ Dodano `TASKS.md` i `DECISIONS.md` w gałęzi audytowej. Szczegóły zadań pozo
 
 ## Addendum 14: bezpieczeństwo assignments
 - Centralny `GET /api/assignments` obecnie zwraca wszystkie aktywne przypisania dla dowolnego zalogowanego użytkownika. Zakres dostępu jest weryfikowany w issue [GrafikPracyApp #113](https://github.com/gry17051997-commits/GrafikPracyApp/issues/113).
+
+## Addendum 15: CI i Maven Central
+- W repo GrafikPracyApp równoległy Diagnostic APK zakończył się HTTP 429 z Maven Central podczas pobierania Gson.
+- Repo 3GF ma już Diagnostic APK manual-only; to konfiguracja, którą należy przyjąć także w GrafikPracyApp, aby uniknąć dublowania buildów.
