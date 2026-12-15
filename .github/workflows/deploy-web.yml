@@ -46,8 +46,33 @@ jobs:
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
           node -e "JSON.parse(require('fs').readFileSync(process.env.RUNNER_TEMP + '/firebase-service-account.json','utf8')); console.log('JSON konta serwisowego: OK')"
 
+      - name: Zweryfikuj dedykowaną witrynę 3GF
+        working-directory: GrafikPracy_Final
+        env:
+          FIREBASE_HOSTING_SITE_ID: ${{ secrets.FIREBASE_HOSTING_SITE_ID }}
+          GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID: ${{ secrets.GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID }}
+          FIREBASE_HOSTING_DEPLOY_APPROVED: ${{ secrets.FIREBASE_HOSTING_DEPLOY_APPROVED }}
+        run: |
+          test "$FIREBASE_HOSTING_DEPLOY_APPROVED" = "3gf" || { echo "Deploy wymaga FIREBASE_HOSTING_DEPLOY_APPROVED=3gf po potwierdzeniu site IDs."; exit 1; }
+          test -n "$FIREBASE_HOSTING_SITE_ID" || { echo "Brak dedykowanego FIREBASE_HOSTING_SITE_ID dla 3GF; deploy przerwany."; exit 1; }
+          test -n "$GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID" || { echo "Brak GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID; nie można potwierdzić izolacji."; exit 1; }
+          test "$FIREBASE_HOSTING_SITE_ID" != "$GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID" || { echo "Odmowa deployu: 3GF i Grafik Pracy wskazują ten sam Hosting site."; exit 1; }
+          test "$FIREBASE_HOSTING_SITE_ID" != "grafik-pracy-c9006" || { echo "Odmowa deployu na domyślny site ID projektu."; exit 1; }
+          test "$GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID" != "grafik-pracy-c9006" || { echo "Odmowa deployu: Grafik Pracy wskazuje domyślny site ID projektu."; exit 1; }
+          node -e "const fs=require('fs'); const project='grafik-pracy-c9006'; const site=process.env.FIREBASE_HOSTING_SITE_ID; const p='firebase.json'; const c=JSON.parse(fs.readFileSync(p,'utf8')); c.hosting.target='3gf'; delete c.hosting.site; fs.writeFileSync(p,JSON.stringify(c,null,2)+'\n'); fs.writeFileSync('.firebaserc',JSON.stringify({projects:{default:project},targets:{[project]:{hosting:{'3gf':[site]}}}},null,2)+'\n'); console.log('Dedicated 3GF Hosting deploy target configured.')"
+
+      - name: Zweryfikuj istnienie obu dedykowanych witryn Firebase Hosting
+        working-directory: GrafikPracy_Final
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
+          FIREBASE_HOSTING_SITE_ID: ${{ secrets.FIREBASE_HOSTING_SITE_ID }}
+          GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID: ${{ secrets.GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID }}
+        run: |
+          firebase hosting:sites:list --project grafik-pracy-c9006 --json > "$RUNNER_TEMP/firebase-hosting-sites.json"
+          node -e "const fs=require('fs'); const data=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/firebase-hosting-sites.json','utf8')); const sites=data.result?.sites||data.sites||[]; const ids=sites.map(site=>site.site||String(site.name||'').split('/').pop()); for (const id of [process.env.FIREBASE_HOSTING_SITE_ID,process.env.GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID]) if(!ids.includes(id)) throw new Error('Firebase Hosting site does not exist: '+id); console.log('Both dedicated Hosting sites exist and are distinct.')"
+
       - name: Wdróż Firebase Hosting
         working-directory: GrafikPracy_Final
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
-        run: firebase deploy --only hosting --project grafik-pracy-c9006 --non-interactive
+        run: firebase deploy --only hosting:3gf --project grafik-pracy-c9006 --non-interactive

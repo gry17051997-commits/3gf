@@ -7,6 +7,9 @@ on:
     branches: ['main']
     paths:
       - 'GrafikPracy_Final/**'
+      - '!GrafikPracy_Final/tests/**'
+      - '!GrafikPracy_Final/**/*.test.js'
+      - '!GrafikPracy_Final/**/__tests__/**'
       - '.github/workflows/**'
 
 permissions:
@@ -26,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      EXPO_PUBLIC_API_URL: ${{ secrets.EXPO_PUBLIC_API_URL }}
+      EXPO_PUBLIC_API_URL: https://grafik-pracy-api-fra.onrender.com
       EXPO_PUBLIC_MAPTILER_KEY: ${{ secrets.EXPO_PUBLIC_MAPTILER_KEY }}
     defaults:
       run:
@@ -134,7 +137,10 @@ jobs:
             echo "::error::New APK signing certificate differs from v1.3.9. In-place update would fail."
             exit 1
           fi
-          for EXPECTED in "1.3.9:40:$OLD_APK_139" "1.4.6:47:$NEW_APK"; do
+          CURRENT_VERSION="$(node -p 'require("./app.json").expo.version')"
+          CURRENT_VERSION_CODE="$(node -p 'require("./app.json").expo.android.versionCode')"
+          echo "Current app.json version: $CURRENT_VERSION (versionCode $CURRENT_VERSION_CODE)"
+          for EXPECTED in "1.3.9:40:$OLD_APK_139" "$CURRENT_VERSION:$CURRENT_VERSION_CODE:$NEW_APK"; do
             VERSION="${EXPECTED%%:*}"
             REST="${EXPECTED#*:}"
             CODE="${REST%%:*}"

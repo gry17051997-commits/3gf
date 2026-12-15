@@ -6,20 +6,20 @@ on:
     branches:
       - main
     paths:
-      - "GrafikPracy_Final/**"
-      - ".github/workflows/build-apk.yml"
+      - "GrafikPracy_Final/app.json"
 
 permissions:
   contents: write
 
 jobs:
   build-apk:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       EXPO_NO_DOCTOR: "1"
       CI: "1"
-      EXPO_PUBLIC_API_URL: ${{ secrets.EXPO_PUBLIC_API_URL }}
+      EXPO_PUBLIC_API_URL: https://grafik-pracy-api-fra.onrender.com
       EXPO_PUBLIC_MAPTILER_KEY: ${{ secrets.EXPO_PUBLIC_MAPTILER_KEY }}
 
     defaults:
@@ -29,6 +29,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -51,11 +53,53 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Run production regression tests
+        run: npm test
+
+      - name: Verify central API health
+        run: curl --fail --silent --show-error --retry 5 --retry-delay 5 --retry-all-errors "$EXPO_PUBLIC_API_URL/api/health"
+
       - name: Read app version
         id: app_version
         run: |
           echo "value=$(node -p 'require("./app.json").expo.version')" >> "$GITHUB_OUTPUT"
           echo "code=$(node -p 'require("./app.json").expo.android.versionCode')" >> "$GITHUB_OUTPUT"
+
+      - name: Verify release version and Android versionCode increase
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            BASE_SHA="$(git -C "$GITHUB_WORKSPACE" log -2 --format=%H -- GrafikPracy_Final/app.json | tail -n1)"
+          else
+            BASE_SHA="${{ github.event.before }}"
+          fi
+          if [ -z "$BASE_SHA" ] || [[ "$BASE_SHA" =~ ^0+$ ]]; then
+            echo "::error::Cannot identify the previous app.json version."
+            exit 1
+          fi
+          OLD_CONFIG="$(git show "$BASE_SHA:GrafikPracy_Final/app.json")"
+          OLD_VERSION="$(printf '%s' "$OLD_CONFIG" | node -e "let s='';process.stdin.on('data',c=>s+=c).on('end',()=>console.log(JSON.parse(s).expo.version))")"
+          OLD_CODE="$(printf '%s' "$OLD_CONFIG" | node -e "let s='';process.stdin.on('data',c=>s+=c).on('end',()=>console.log(JSON.parse(s).expo.android.versionCode))")"
+          CURRENT_VERSION="${{ steps.app_version.outputs.value }}"
+          CURRENT_CODE="${{ steps.app_version.outputs.code }}"
+          HIGHEST_VERSION="$(printf '%s\n' "$OLD_VERSION" "$CURRENT_VERSION" | sort -V | tail -n1)"
+          if [ "$CURRENT_VERSION" != "$HIGHEST_VERSION" ] || [ "$CURRENT_VERSION" = "$OLD_VERSION" ] || [ "$CURRENT_CODE" -le "$OLD_CODE" ]; then
+            echo "::error::Release must increase versionName and Android versionCode (previous $OLD_VERSION/$OLD_CODE, current $CURRENT_VERSION/$CURRENT_CODE)."
+            exit 1
+          fi
+          echo "Release version increased: $OLD_VERSION/$OLD_CODE -> $CURRENT_VERSION/$CURRENT_CODE"
+
+      - name: Refuse to overwrite an existing APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RELEASE_TAG="v${{ steps.app_version.outputs.value }}"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::error::Release $RELEASE_TAG already exists. Refusing to overwrite a published APK."
+            exit 1
+          fi
+          echo "Release tag $RELEASE_TAG is unused."
 
       - name: Run application tests
         run: npm test
@@ -102,56 +146,77 @@ jobs:
           unzip -t android/app/build/outputs/apk/release/app-release.apk >/dev/null
           ls -lh android/app/build/outputs/apk/release/app-release.apk
 
-      - name: Verify in-place upgrade compatibility
+      - name: Verify in-place upgrade compatibility with latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          OLD_APK_140="$RUNNER_TEMP/3gf-1.4.0.apk"
+          LATEST_TAG="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [ -z "$LATEST_TAG" ]; then
+            echo "::error::Latest GitHub release is missing."
+            exit 1
+          fi
+          echo "Using installed baseline $LATEST_TAG"
+          gh release download "$LATEST_TAG" --pattern app-release.apk --dir "$RUNNER_TEMP"
+          test -s "$RUNNER_TEMP/app-release.apk"
+          cp "$RUNNER_TEMP/app-release.apk" "$RUNNER_TEMP/latest-3gf.apk"
+          OLD_APK="$RUNNER_TEMP/latest-3gf.apk"
           NEW_APK="android/app/build/outputs/apk/release/app-release.apk"
-          curl -fL --retry 3 "https://github.com/gry17051997-commits/3gf/releases/download/v1.4.0/app-release.apk" -o "$OLD_APK_140"
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           APKSIGNER="$BUILD_TOOLS/apksigner"
           AAPT="$BUILD_TOOLS/aapt"
           test -x "$APKSIGNER"
           test -x "$AAPT"
-          for APK in "$OLD_APK_140" "$NEW_APK"; do
+          for APK in "$OLD_APK" "$NEW_APK"; do
             echo "Checking APK signature: $APK"
             "$APKSIGNER" verify --verbose "$APK"
           done
           OLD_REPORT="$RUNNER_TEMP/old-apksigner-report.txt"
           NEW_REPORT="$RUNNER_TEMP/new-apksigner-report.txt"
-          "$APKSIGNER" verify --verbose --print-certs "$OLD_APK_140" > "$OLD_REPORT" 2>&1
+          "$APKSIGNER" verify --verbose --print-certs "$OLD_APK" > "$OLD_REPORT" 2>&1
           "$APKSIGNER" verify --verbose --print-certs "$NEW_APK" > "$NEW_REPORT" 2>&1
-          echo "Previous APK signer report:"
-          cat "$OLD_REPORT"
-          echo "New APK signer report:"
-          cat "$NEW_REPORT"
-          CERT_138="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' "$OLD_REPORT")"
+          CERT_OLD="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' "$OLD_REPORT")"
           CERT_NEW="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' "$NEW_REPORT")"
-          if [ -z "$CERT_138" ] || [ -z "$CERT_NEW" ]; then
-            echo "::error::Could not extract SHA-256 signing certificate digest. Full apksigner reports are printed above."
+          if [ -z "$CERT_OLD" ] || [ -z "$CERT_NEW" ] || [ "$CERT_OLD" != "$CERT_NEW" ]; then
+            echo "::error::APK signing certificate differs from the latest published release."
+            cat "$OLD_REPORT"
+            cat "$NEW_REPORT"
             exit 1
           fi
-          echo "Certificate SHA-256 v1.4.0: $CERT_138"
-          echo "Certificate SHA-256 new:    $CERT_NEW"
-          if [ "$CERT_138" != "$CERT_NEW" ]; then
-            echo "::error::New APK signing certificate differs from v1.4.0. In-place update would fail."
-            exit 1
-          fi
+          OLD_BADGING="$("$AAPT" dump badging "$OLD_APK" | sed -n '1p')"
+          NEW_BADGING="$("$AAPT" dump badging "$NEW_APK" | sed -n '1p')"
+          OLD_VERSION="$(printf '%s' "$OLD_BADGING" | sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p")"
+          OLD_CODE="$(printf '%s' "$OLD_BADGING" | sed -n "s/.*versionCode='\\([^']*\\)'.*/\\1/p")"
           CURRENT_VERSION="${{ steps.app_version.outputs.value }}"
           CURRENT_CODE="${{ steps.app_version.outputs.code }}"
-          for EXPECTED in "1.4.0:41:$OLD_APK_140" "$CURRENT_VERSION:$CURRENT_CODE:$NEW_APK"; do
-            VERSION="${EXPECTED%%:*}"
-            REST="${EXPECTED#*:}"
-            CODE="${REST%%:*}"
-            APK="${REST#*:}"
-            BADGING="$("$AAPT" dump badging "$APK" | sed -n '1p')"
-            echo "APK metadata: $BADGING"
-            echo "$BADGING" | grep -q "package: name='pl.grafikpracy.threegf'" || { echo "::error::Unexpected Android package: $BADGING"; exit 1; }
-            echo "$BADGING" | grep -q "versionCode='$CODE'" || { echo "::error::Expected versionCode $CODE, got: $BADGING"; exit 1; }
-            echo "$BADGING" | grep -q "versionName='$VERSION'" || { echo "::error::Expected versionName $VERSION, got: $BADGING"; exit 1; }
-            echo "Verified $VERSION (versionCode $CODE)"
-          done
-          echo "Upgrade signature compatibility from v1.4.0 verified."
+          HIGHEST_VERSION="$(printf '%s\n' "$OLD_VERSION" "$CURRENT_VERSION" | sort -V | tail -n1)"
+          if [ -z "$OLD_VERSION" ] || ! [[ "$OLD_CODE" =~ ^[0-9]+$ ]] || ! [[ "$CURRENT_CODE" =~ ^[0-9]+$ ]] || [ "$CURRENT_VERSION" != "$HIGHEST_VERSION" ] || [ "$CURRENT_VERSION" = "$OLD_VERSION" ] || [ "$CURRENT_CODE" -le "$OLD_CODE" ]; then
+            echo "::error::New APK must increase versionName and versionCode over the latest release ($OLD_VERSION/$OLD_CODE)."
+            echo "Old APK: $OLD_BADGING"
+            echo "New APK: $NEW_BADGING"
+            exit 1
+          fi
+          echo "$OLD_BADGING" | grep -q "package: name='pl.grafikpracy.threegf'"
+          echo "$NEW_BADGING" | grep -q "package: name='pl.grafikpracy.threegf'"
+          echo "$NEW_BADGING" | grep -q "versionCode='$CURRENT_CODE'"
+          echo "$NEW_BADGING" | grep -q "versionName='$CURRENT_VERSION'"
+          echo "Latest-release upgrade verified: $OLD_VERSION/$OLD_CODE -> $CURRENT_VERSION/$CURRENT_CODE"
+
+      - name: Install latest release and upgrade to current version on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            set -eu
+            adb install "$RUNNER_TEMP/latest-3gf.apk"
+            adb install -r "$GITHUB_WORKSPACE/GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk"
+            adb shell dumpsys package pl.grafikpracy.threegf | grep -F "versionCode=${{ steps.app_version.outputs.code }}"
+            adb shell dumpsys package pl.grafikpracy.threegf | grep -F "versionName=${{ steps.app_version.outputs.value }}"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -172,18 +237,3 @@ jobs:
           overwrite_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Install 1.4.0 and upgrade to current version on Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          script: |
-            set -eu
-            adb install "$RUNNER_TEMP/3gf-1.4.0.apk"
-            adb install -r "$GITHUB_WORKSPACE/GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk"
-            adb shell dumpsys package pl.grafikpracy.threegf | grep -F "versionCode=${{ steps.app_version.outputs.code }}"
-            adb shell dumpsys package pl.grafikpracy.threegf | grep -F "versionName=${{ steps.app_version.outputs.value }}"
