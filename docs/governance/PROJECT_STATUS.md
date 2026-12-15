@@ -60,3 +60,5 @@ Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i
 - 3GF pozostaje nadajnikiem GPS i klientem centralnego API. Nie wymaga obecnie zmiany algorytmu kolejki.
 
 - [Pełny inwentarz gałęzi](BRANCH_INVENTORY_2026-12-15.md)
+
+- [#71 Refaktoryzacja AppRuntime i LocationService](https://github.com/gry17051997-commits/3gf/issues/71) zapisany jako etap po stabilizacji centralnego GPS.
