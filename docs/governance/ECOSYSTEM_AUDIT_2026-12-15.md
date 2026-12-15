@@ -170,7 +170,7 @@ Dodano `TASKS.md` i `DECISIONS.md` w gałęzi audytowej. Szczegóły zadań pozo
 ## Addendum 11: doprecyzowanie zdarzeń postojowych
 - Zwykłe postoje poza magazynami nie tworzą osobnych zdarzeń w historii. Ich czas pozostaje w statystyce `stopSeconds`.
 - Osobne zdarzenia historii tworzą tylko postoje magazynowe co najmniej 10 minut.
-- Central API Check PR #110: **54/54 testy, 0 błędów**. Pełny Web/Android QA nadal trwa.
+- Central API Check PR #110 na SHA `1f6567b3`: **54/54 testy, 0 błędów**. Pełny Web/Android QA nadal trwa.
 
 - [Inwentarz otwartych Pull Requestów](OPEN_PR_INVENTORY_2026-12-15.md)
 
