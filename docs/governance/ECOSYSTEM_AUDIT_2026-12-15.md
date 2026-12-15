@@ -158,3 +158,6 @@ Dodano `TASKS.md` i `DECISIONS.md` w gałęzi audytowej. Szczegóły zadań pozo
 - Testy i publikacja 3GF pozostają wstrzymane do czasu zielonego CI i końcowej weryfikacji centralnego API.
 
 - [Pełny inwentarz gałęzi](BRANCH_INVENTORY_2026-12-15.md)
+
+## Addendum 9: plan refaktoryzacji 3GF
+- AppRuntime.js ma ok. 204 KB, a LocationService.js ok. 22.6 KB. Utworzono issue [#71](https://github.com/gry17051997-commits/3gf/issues/71) na etapowe rozdzielenie tracking lifecycle, kolejki offline, API i UI.
