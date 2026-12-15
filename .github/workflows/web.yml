@@ -5,7 +5,9 @@ on:
     branches: ['main']
     paths:
       - 'GrafikPracy_Final/**'
-      - '.github/workflows/web.yml'
+      - '!GrafikPracy_Final/tests/**'
+      - '!GrafikPracy_Final/**/*.test.js'
+      - '!GrafikPracy_Final/**/__tests__/**'
   workflow_dispatch:
 
 permissions:
@@ -100,9 +102,10 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           FIREBASE_HOSTING_SITE_ID: ${{ secrets.FIREBASE_HOSTING_SITE_ID }}
           GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID: ${{ secrets.GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID }}
+          FIREBASE_HOSTING_DEPLOY_APPROVED: ${{ secrets.FIREBASE_HOSTING_DEPLOY_APPROVED }}
         run: |
-          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ] || [ -z "$FIREBASE_HOSTING_SITE_ID" ] || [ -z "$GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID" ]; then
-            echo "Firebase deployment skipped: configure service account and both distinct Hosting site IDs."
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ] || [ -z "$FIREBASE_HOSTING_SITE_ID" ] || [ -z "$GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID" ] || [ "$FIREBASE_HOSTING_DEPLOY_APPROVED" != "3gf" ]; then
+            echo "Firebase deployment skipped: configure service account, both distinct Hosting site IDs and FIREBASE_HOSTING_DEPLOY_APPROVED=3gf after site verification."
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
