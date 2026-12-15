@@ -120,7 +120,7 @@ jobs:
           FIREBASE_HOSTING_SITE_ID: ${{ secrets.FIREBASE_HOSTING_SITE_ID }}
         working-directory: .
         run: |
-          node -e "const fs=require('fs'); const p='firebase.json'; const c=JSON.parse(fs.readFileSync(p,'utf8')); c.hosting.site=process.env.FIREBASE_HOSTING_SITE_ID; fs.writeFileSync(p,JSON.stringify(c,null,2)+'\\n'); console.log('Dedicated 3GF Hosting site configured.')"
+          node -e "const fs=require('fs'); const p='firebase.json'; const c=JSON.parse(fs.readFileSync(p,'utf8')); c.hosting.site=process.env.FIREBASE_HOSTING_SITE_ID; fs.writeFileSync(p,JSON.stringify(c,null,2)+'\n'); console.log('Dedicated 3GF Hosting site configured.')"
 
       - name: Install Firebase CLI
         if: steps.firebase_credentials.outputs.enabled == 'true'
