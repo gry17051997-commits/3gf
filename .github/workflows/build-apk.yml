@@ -53,6 +53,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Run production regression tests
+        run: npm test
+
       - name: Read app version
         id: app_version
         run: |
