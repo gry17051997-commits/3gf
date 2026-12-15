@@ -715,12 +715,12 @@ test('APK upgrade validation derives the current version and versionCode from ap
 });
 
 
-test('APK release workflow ignores test-only changes and remains manually runnable', async () => {
+test('APK release workflow runs automatically only when app.json version changes', async () => {
   const fs = await import('node:fs/promises');
   const workflow = await fs.readFile(new URL('../../.github/workflows/build-apk.yml', import.meta.url), 'utf8');
+  const pushBlock = workflow.slice(workflow.indexOf('  push:'), workflow.indexOf('permissions:'));
   assert.ok(workflow.includes('workflow_dispatch:'));
-  assert.ok(workflow.includes('"GrafikPracy_Final/**"'));
-  assert.ok(workflow.includes('"!GrafikPracy_Final/tests/**"'));
-  assert.ok(workflow.includes('"!GrafikPracy_Final/**/*.test.js"'));
-  assert.ok(workflow.includes('"!GrafikPracy_Final/**/__tests__/**"'));
+  assert.ok(pushBlock.includes('"GrafikPracy_Final/app.json"'));
+  assert.ok(!pushBlock.includes('"GrafikPracy_Final/**"'));
+  assert.ok(!pushBlock.includes('tests/'));
 });
