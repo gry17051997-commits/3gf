@@ -176,3 +176,10 @@ Dodano `TASKS.md` i `DECISIONS.md` w gałęzi audytowej. Szczegóły zadań pozo
 
 ## Addendum 12: kontrakt API po stronie 3GF
 - Utworzono issue [#72](https://github.com/gry17051997-commits/3gf/issues/72), zależne od centralnego kontraktu API #112 w GrafikPracyApp.
+
+## Addendum 13: szczegółowa weryfikacja 3GF main
+- Aktualny main `1a5de247` ma zielony Build Android APK #290.
+- Workflow potwierdził application tests, Expo config, APK verification, in-place upgrade compatibility oraz instalację i aktualizację na emulatorze Android.
+- Build #290 opublikował GitHub Release w ramach istniejącego workflow.
+- Deploy Web #143 zakończył się sukcesem, ale na SHA `670aadc1`, więc nie jest to jeden zweryfikowany zestaw Web+APK dla identycznego commita.
+- Link do APK workflow: https://github.com/gry17051997-commits/3gf/actions/runs/49414103080
