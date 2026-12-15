@@ -22,10 +22,10 @@ const distanceMeters = (a,b) => {
 
 export const cleanTripMapPoints = points => (Array.isArray(points)?points:[])
   .filter(point=>validCoordinate(point)
-    &&pointTimestamp(point)!==null
+    &&Number.isFinite(Date.parse(point?.observedAt||point?.observed_at))
     &&!(point?.accuracy!=null&&Number.isFinite(Number(point.accuracy))&&Number(point.accuracy)>100))
   .slice()
-  .sort((a,b)=>pointTimestamp(a)-pointTimestamp(b));
+  .sort((a,b)=>Date.parse(a.observedAt||a.observed_at)-Date.parse(b.observedAt||b.observed_at));
 
 export const buildRawTripMapSegments = points => {
   const clean=cleanTripMapPoints(points);
