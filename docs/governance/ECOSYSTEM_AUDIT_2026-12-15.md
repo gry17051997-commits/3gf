@@ -53,7 +53,7 @@ Audyt wstępny zapisany na gałęzi audytowej. Brak zmian w kodzie aplikacji i b
 ## Addendum: audyt gałęzi, PR i konfiguracji (15.12.2026)
 
 ### Gałęzie
-- Aktualny wynik paginowanego wyszukiwania: 153 gałęzie, w tym `main` i gałąź audytowa.
+- Aktualny wynik paginowanego wyszukiwania: 154 gałęziee, w tym `main` i gałąź audytowa.
 - Nie usuwać backupów GPS/map ani gałęzi z poprawkami historii tras bez porównania tree/blob i klasyfikacji zmian.
 - Priorytetowe gałęzie do przeglądu:
   - `fix/warehouse-stop-trip-splitting-and-map-2026-12-10`: 10 commitów ahead, zmiany tripHistory.js, server.js, TripHistoryPanel i testów.
@@ -113,7 +113,7 @@ To jest audyt read-only plus dokumentacja na gałęzi audytowej. Nie zmieniono m
 
 ## Addendum 3: grupowanie końcówek gałęzi
 Na podstawie pełnej listy refs GitHub:
-- 153 gałęzie, 148 unikalnych SHA commitów.
+- 154 gałęziee, 148 unikalnych SHA commitów.
 - 5 grup gałęzi wskazuje dokładnie ten sam commit:
   - `backup/2026-10-17-working-maps-gps` i `fix/gps-stale-recovery-2026-10-17` (dfa10bc4). Zachować backup; fix rozważyć do archiwizacji po sprawdzeniu PR.
   - `backup/2026-10-23-gps-map-before-final-audit` i `backup/2026-10-23-gps-map-before-followup` (a0314d49). Oba są backupami, zachować do czasu walidacji.
