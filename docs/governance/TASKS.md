@@ -30,3 +30,7 @@ Aktualizacja: 2026-12-15
 - [ ] Centralny test 36 role-based fleet access: [PR #115](https://github.com/gry17051997-commits/GrafikPracyApp/pull/115)
 
 - [ ] [Naprawa mapy szczegółów trasy w WWW, PR #73](https://github.com/gry17051997-commits/3gf/pull/73)
+
+
+## Aktualizacja 15.12.2026
+- [ ] [#75 Bezpieczne wylogowanie po zatrzymaniu GPS](https://github.com/gry17051997-commits/3gf/issues/75) • Draft PR [#76](https://github.com/gry17051997-commits/3gf/pull/76), oczekuje na CI i test Android.
