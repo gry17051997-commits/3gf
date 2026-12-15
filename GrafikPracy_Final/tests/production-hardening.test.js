@@ -753,3 +753,17 @@ test('APK release gate requires a new versionName and strictly higher Android ve
   assert.ok(workflow.includes('[ "$CURRENT_CODE" -le "$OLD_CODE" ]'));
   assert.ok(workflow.includes('Release must change versionName and increase Android versionCode'));
 });
+
+
+test('3GF Hosting deploy requires explicit approval and workflow-only changes do not trigger deployment', async () => {
+  const fs = await import('node:fs/promises');
+  const automatic = await fs.readFile(new URL('../../.github/workflows/web.yml', import.meta.url), 'utf8');
+  const manual = await fs.readFile(new URL('../../.github/workflows/deploy-web.yml', import.meta.url), 'utf8');
+  const pushBlock = automatic.slice(automatic.indexOf('  push:'), automatic.indexOf('workflow_dispatch:'));
+  assert.ok(automatic.includes('FIREBASE_HOSTING_DEPLOY_APPROVED'));
+  assert.ok(automatic.includes('[ "$FIREBASE_HOSTING_DEPLOY_APPROVED" != "3gf" ]'));
+  assert.ok(manual.includes('FIREBASE_HOSTING_DEPLOY_APPROVED'));
+  assert.ok(manual.includes('FIREBASE_HOSTING_DEPLOY_APPROVED" = "3gf"'));
+  assert.ok(!pushBlock.includes('.github/workflows/web.yml'));
+  assert.ok(pushBlock.includes('!GrafikPracy_Final/tests/**'));
+});
