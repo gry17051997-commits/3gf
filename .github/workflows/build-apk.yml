@@ -64,7 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            BASE_SHA="$(git log -2 --format=%H -- GrafikPracy_Final/app.json | tail -n1)"
+            BASE_SHA="$(git -C "$GITHUB_WORKSPACE" log -2 --format=%H -- GrafikPracy_Final/app.json | tail -n1)"
           else
             BASE_SHA="${{ github.event.before }}"
           fi
