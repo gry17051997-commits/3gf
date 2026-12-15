@@ -741,3 +741,15 @@ test('3GF Firebase Hosting workflows verify both sites and reject the project de
   assert.ok(automatic.includes('GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID" = "grafik-pracy-c9006"'));
   assert.ok(manual.includes('GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID" != "grafik-pracy-c9006"'));
 });
+
+
+test('APK release gate requires a new versionName and strictly higher Android versionCode', async () => {
+  const fs = await import('node:fs/promises');
+  const workflow = await fs.readFile(new URL('../../.github/workflows/build-apk.yml', import.meta.url), 'utf8');
+  assert.ok(workflow.includes('fetch-depth: 0'));
+  assert.ok(workflow.includes('Verify release version and Android versionCode increase'));
+  assert.ok(workflow.includes('CURRENT_CODE'));
+  assert.ok(workflow.includes('OLD_CODE'));
+  assert.ok(workflow.includes('[ "$CURRENT_CODE" -le "$OLD_CODE" ]'));
+  assert.ok(workflow.includes('Release must change versionName and increase Android versionCode'));
+});
