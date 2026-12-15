@@ -35,3 +35,9 @@ test('stop task is requested only on native platforms when a task is running', (
   assert.equal(shouldStopTrackingTask({platform:'android',running:false}), false);
   assert.equal(shouldStopTrackingTask({platform:'android',running:true}), true);
 });
+
+test('tracking start rejects a missing or empty central vehicle assignment', () => {
+  assert.equal(evaluateTrackingStart({platform:'android',appActive:true,apiConfigured:true,tokenPresent:true}).reason, 'device-not-assigned');
+  assert.equal(evaluateTrackingStart({platform:'android',appActive:true,apiConfigured:true,tokenPresent:true,assignmentVehicleId:null}).reason, 'device-not-assigned');
+  assert.equal(evaluateTrackingStart({platform:'android',appActive:true,apiConfigured:true,tokenPresent:true,assignmentVehicleId:''}).reason, 'device-not-assigned');
+});
