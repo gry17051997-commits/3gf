@@ -68,3 +68,5 @@ Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i
 - Central API PR #110: **54/54 testy backendu, 0 błędów**. Pełny Web/Android QA nadal w toku.
 
 - [Inwentarz otwartych Pull Requestów](OPEN_PR_INVENTORY_2026-12-15.md)
+
+- [#72 Testy kontraktu centralnego API](https://github.com/gry17051997-commits/3gf/issues/72) dodane do backlogu klienta 3GF.
