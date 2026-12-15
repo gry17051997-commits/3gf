@@ -77,8 +77,9 @@ jobs:
           OLD_CODE="$(printf '%s' "$OLD_CONFIG" | node -e "let s='';process.stdin.on('data',c=>s+=c).on('end',()=>console.log(JSON.parse(s).expo.android.versionCode))")"
           CURRENT_VERSION="${{ steps.app_version.outputs.value }}"
           CURRENT_CODE="${{ steps.app_version.outputs.code }}"
-          if [ "$CURRENT_VERSION" = "$OLD_VERSION" ] || [ "$CURRENT_CODE" -le "$OLD_CODE" ]; then
-            echo "::error::Release must change versionName and increase Android versionCode (previous $OLD_VERSION/$OLD_CODE, current $CURRENT_VERSION/$CURRENT_CODE)."
+          HIGHEST_VERSION="$(printf '%s\\n' "$OLD_VERSION" "$CURRENT_VERSION" | sort -V | tail -n1)"
+          if [ "$CURRENT_VERSION" != "$HIGHEST_VERSION" ] || [ "$CURRENT_VERSION" = "$OLD_VERSION" ] || [ "$CURRENT_CODE" -le "$OLD_CODE" ]; then
+            echo "::error::Release must increase versionName and Android versionCode (previous $OLD_VERSION/$OLD_CODE, current $CURRENT_VERSION/$CURRENT_CODE)."
             exit 1
           fi
           echo "Release version increased: $OLD_VERSION/$OLD_CODE -> $CURRENT_VERSION/$CURRENT_CODE"
