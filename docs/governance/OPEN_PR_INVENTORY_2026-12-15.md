@@ -9,7 +9,7 @@ Snapshot: 2026-12-15
 
 | PR | Title | Status | Updated |
 |---|---|---|---|
-| [#62](https://github.com/gry17051997-commits/3gf/pull/62) | Napraw mapę w szczegółach wybranego przejazdu | Ready | 2026-12-12T23:57:58Z |
+| [#73](https://github.com/gry17051997-commits/3gf/pull/73) | fix: resize trip detail map iframe after modal load | Draft | 2026-12-15T00:53:14Z |
 | [#53](https://github.com/gry17051997-commits/3gf/pull/53) | Usuń czat i wprowadź zakładkę Mój tydzień | Ready | 2026-12-12T11:34:04Z |
 | [#41](https://github.com/gry17051997-commits/3gf/pull/41) | docs: introduce mandatory development standards | Ready | 2026-12-10T00:46:18Z |
 | [#23](https://github.com/gry17051997-commits/3gf/pull/23) | [DRAFT] Dokumentacja integracji 3gf z Grafik Pracy | Draft | 2026-12-08T15:45:49Z |
