@@ -1,0 +1,17 @@
+# Rejestr zadań: 3GF
+Aktualizacja: 2026-12-15
+
+## P0: poprawność GPS i integracji
+- [ ] [#66 Rozdzielenie Firebase Hosting](https://github.com/gry17051997-commits/3gf/issues/66)
+- [ ] [#68 Kontrakt historii GPS i magazynowa segmentacja tras](https://github.com/gry17051997-commits/3gf/issues/68)
+- [ ] [#69 Przypisanie kierowcy po postoju w SP3](https://github.com/gry17051997-commits/3gf/issues/69)
+
+## P1: architektura i infrastruktura
+- [ ] [#67 Weryfikacja EAS i Render](https://github.com/gry17051997-commits/3gf/issues/67)
+
+## Zasady
+- Każde zadanie ma właściciela, zakres, testy akceptacyjne i warunek wydania w GitHub Issue.
+- Ten plik jest indeksem, a nie drugim niezależnym źródłem szczegółów.
+- Zmiana statusu zadania wymaga aktualizacji GitHub Issue i tego indeksu.
+- Nie uruchamiać oddzielnego produkcyjnego backendu 3GF bez jawnej decyzji architektonicznej.
+- Nie publikować WWW/APK przed końcową weryfikacją.
