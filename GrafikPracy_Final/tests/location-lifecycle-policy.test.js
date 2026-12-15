@@ -16,9 +16,9 @@ test('tracking start preserves the existing ordered precondition failures', () =
   assert.equal(evaluateTrackingStart({platform:'android',appActive:true,apiConfigured:true,tokenPresent:true,assignmentVehicleId:'V1'}).ok, true);
 });
 
-test('tracking permissions require both foreground and background access', () => {
-  assert.equal(evaluateTrackingPermissions({foreground:'denied',background:'granted'}).reason, 'foreground-permission');
-  assert.equal(evaluateTrackingPermissions({foreground:'granted',background:'denied'}).reason, 'background-permission');
+test('tracking permissions preserve foreground, services, then background validation order', () => {
+  assert.equal(evaluateTrackingPermissions({foreground:'denied',background:'granted',servicesEnabled:true}).reason, 'foreground-permission');
+  assert.equal(evaluateTrackingPermissions({foreground:'granted',background:'denied',servicesEnabled:true}).reason, 'background-permission');
   assert.equal(evaluateTrackingPermissions({foreground:'granted',background:'granted',servicesEnabled:false}).reason, 'location-services-disabled');
   assert.equal(evaluateTrackingPermissions({foreground:'granted',background:'granted',servicesEnabled:true}).ok, true);
 });
