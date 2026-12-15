@@ -173,3 +173,6 @@ Dodano `TASKS.md` i `DECISIONS.md` w gałęzi audytowej. Szczegóły zadań pozo
 - Central API Check PR #110: **54/54 testy, 0 błędów**. Pełny Web/Android QA nadal trwa.
 
 - [Inwentarz otwartych Pull Requestów](OPEN_PR_INVENTORY_2026-12-15.md)
+
+## Addendum 12: kontrakt API po stronie 3GF
+- Utworzono issue [#72](https://github.com/gry17051997-commits/3gf/issues/72), zależne od centralnego kontraktu API #112 w GrafikPracyApp.
