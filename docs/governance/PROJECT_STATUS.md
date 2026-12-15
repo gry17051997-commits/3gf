@@ -62,3 +62,5 @@ Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i
 - [Pełny inwentarz gałęzi](BRANCH_INVENTORY_2026-12-15.md)
 
 - [#71 Refaktoryzacja AppRuntime i LocationService](https://github.com/gry17051997-commits/3gf/issues/71) zapisany jako etap po stabilizacji centralnego GPS.
+
+- Central API PR #110 ma zielone testy backendu: **53/53**. Oczekuje na pełną walidację web/Android przed scaleniem i wdrożeniem.
