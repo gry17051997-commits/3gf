@@ -44,3 +44,7 @@ Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i
 
 - [#68 Kontrakt historii GPS i magazynowa segmentacja tras](https://github.com/gry17051997-commits/3gf/issues/68)
 - [#69 Przypisanie kierowcy po postoju w SP3](https://github.com/gry17051997-commits/3gf/issues/69)
+
+## Rejestry
+- [Rejestr zadań](TASKS.md)
+- [Rejestr decyzji architektonicznych](DECISIONS.md)
