@@ -56,6 +56,9 @@ jobs:
       - name: Run production regression tests
         run: npm test
 
+      - name: Verify central API health
+        run: curl --fail --silent --show-error --retry 5 --retry-delay 5 --retry-all-errors "$EXPO_PUBLIC_API_URL/api/health"
+
       - name: Read app version
         id: app_version
         run: |
