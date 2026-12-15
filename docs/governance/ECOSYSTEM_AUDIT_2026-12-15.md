@@ -152,3 +152,7 @@ Dodano `TASKS.md` i `DECISIONS.md` w gałęzi audytowej. Szczegóły zadań pozo
 - 3GF wysyła stabilny `pointId` i ponawia dokładnie ten sam pomiar, więc klient nie wymaga zmiany algorytmu kolejki.
 - Centralny backend ma obecnie implementację idempotencji w PR [#110](https://github.com/gry17051997-commits/GrafikPracyApp/pull/110), która dodaje point_id i unikalność per pojazd.
 - Zadanie 3GF [#70](https://github.com/gry17051997-commits/3gf/issues/70) śledzi zgodność klienta i test retry.
+
+## Addendum 8: konsolidacja zmian centralnego GPS
+- Centralny PR [#110](https://github.com/gry17051997-commits/GrafikPracyApp/pull/110) obejmuje wszystkie trzy poprawki GPS i jest skierowany bezpośrednio do `main`.
+- Testy i publikacja 3GF pozostają wstrzymane do czasu zielonego CI i końcowej weryfikacji centralnego API.
