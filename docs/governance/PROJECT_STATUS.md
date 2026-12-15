@@ -89,3 +89,5 @@ Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i
 - Centralny test 36 autoryzacji floty został zaktualizowany w PR #115, bez zmiany zachowania API.
 
 - [Bramka końcowej weryfikacji wydania](RELEASE_GATE.md)
+
+- [PR #73: poprawka ciemnej mapy szczegółów trasy w WWW](https://github.com/gry17051997-commits/3gf/pull/73) jest Draft na aktualnym main; starszy PR #62 zamknięty jako zastąpiony.
