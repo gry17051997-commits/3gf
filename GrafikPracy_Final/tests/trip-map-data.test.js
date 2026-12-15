@@ -15,7 +15,8 @@ test('trip map points reject invalid coordinates, invalid timestamps and poor ac
     point(91,16,'2026-12-15T10:00:10Z'),
     point(51,181,'2026-12-15T10:00:20Z'),
     point(51,16,'not-a-date'),
-    point(51,16,'2026-12-15T10:00:30Z',101)
+    point(51,16,'2026-12-15T10:00:30Z',101),
+    {latitude:51,longitude:16,receivedAt:'2026-12-15T10:00:40Z',accuracy:5}
   ];
   assert.equal(cleanTripMapPoints(input).length,1);
 });
