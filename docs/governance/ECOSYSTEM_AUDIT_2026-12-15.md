@@ -122,3 +122,13 @@ Na podstawie pełnej listy refs GitHub:
   - `feature/trip-history-rebuild-2026-12-06` i `feature/trip-history-release-final-2026-12-06` (7d7afb9e). Ten sam commit; zachować nazwę używaną przez aktywny PR #39, drugą rozważyć do archiwizacji.
 - 84 gałęzie mają prefiks `fix/`, 16 `feature/`, 8 `backup/`. Wiele gałęzi naprawczych wymaga oceny pod kątem tego, czy zmiany zostały już wchłonięte przez main.
 - Identyczny SHA commitów jest silniejszym dowodem duplikacji niż podobna nazwa. Przed usunięciem sprawdzić zależności PR/workflow i zachować co najmniej jedną kopię.
+
+## Addendum 4: aktywne API i zgodność logiki GPS
+- Frontend 3GF korzysta z centralnego API Grafiku Pracy. Workflow WWW wskazuje `https://grafik-pracy-api-fra.onrender.com`; build APK pobiera adres z sekretu `EXPO_PUBLIC_API_URL`.
+- `apiGetGpsTrips()` oczekuje `trips` i `warehouseStops`; UI już potrafi wyświetlać osobne zdarzenia `warehouse_stop`.
+- Aktualny centralny API zwraca pustą listę `warehouseStops` i nie przekazuje geometrii magazynów do generatora tras. Lokalny `3gf/backend/tripHistory.js` ma implementację segmentacji, ale nie jest backendem aktywnie używanym przez frontend.
+- Próg dzielenia trasy w lokalnym module jest `>` 10 minut, natomiast warunek zdarzenia magazynowego to `>=` 10 minut. Ujednolicić do `>= 10 min`.
+- Aktywny centralny API nie realizuje przekazania kierowcy dopiero po postoju w SP3, mimo że ekran 3GF taką zasadę deklaruje. Stary resolver 3GF ma testy tego zachowania, ale wymaga adaptacji do aktualnego schematu centralnego API.
+- Pliki `warehouseLocations.js` w obu repozytoriach mają identyczne współrzędne, granice i promienie; różnią się tylko linkiem mapy SP3.
+- Utworzone zadania: [#68](https://github.com/gry17051997-commits/3gf/issues/68) i [#69](https://github.com/gry17051997-commits/3gf/issues/69).
+- Zadania w centralnym API: [#105](https://github.com/gry17051997-commits/GrafikPracyApp/issues/105) i [#106](https://github.com/gry17051997-commits/GrafikPracyApp/issues/106).
