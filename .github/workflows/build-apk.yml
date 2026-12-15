@@ -28,6 +28,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -55,6 +57,25 @@ jobs:
         run: |
           echo "value=$(node -p 'require("./app.json").expo.version')" >> "$GITHUB_OUTPUT"
           echo "code=$(node -p 'require("./app.json").expo.android.versionCode')" >> "$GITHUB_OUTPUT"
+
+      - name: Verify release version and Android versionCode increase
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_SHA="${{ github.event.before }}"
+          if [ -z "$BASE_SHA" ] || [[ "$BASE_SHA" =~ ^0+$ ]]; then
+            BASE_SHA="$(git rev-parse HEAD^)"
+          fi
+          OLD_CONFIG="$(git show "$BASE_SHA:GrafikPracy_Final/app.json")"
+          OLD_VERSION="$(printf '%s' "$OLD_CONFIG" | node -e "let s='';process.stdin.on('data',c=>s+=c).on('end',()=>console.log(JSON.parse(s).expo.version))")"
+          OLD_CODE="$(printf '%s' "$OLD_CONFIG" | node -e "let s='';process.stdin.on('data',c=>s+=c).on('end',()=>console.log(JSON.parse(s).expo.android.versionCode))")"
+          CURRENT_VERSION="${{ steps.app_version.outputs.value }}"
+          CURRENT_CODE="${{ steps.app_version.outputs.code }}"
+          if [ "$CURRENT_VERSION" = "$OLD_VERSION" ] || [ "$CURRENT_CODE" -le "$OLD_CODE" ]; then
+            echo "::error::Release must change versionName and increase Android versionCode (previous $OLD_VERSION/$OLD_CODE, current $CURRENT_VERSION/$CURRENT_CODE)."
+            exit 1
+          fi
+          echo "Release version increased: $OLD_VERSION/$OLD_CODE -> $CURRENT_VERSION/$CURRENT_CODE"
 
       - name: Run application tests
         run: npm test
