@@ -791,3 +791,16 @@ test('APK release gate requires versionName to increase semantically', async () 
   assert.ok(workflow.includes('sort -V'));
   assert.ok(workflow.includes('CURRENT_VERSION" != "$HIGHEST_VERSION"'));
 });
+
+
+test('APK release verifies an in-place upgrade from the latest published release before publishing', async () => {
+  const fs = await import('node:fs/promises');
+  const workflow = await fs.readFile(new URL('../../.github/workflows/build-apk.yml', import.meta.url), 'utf8');
+  assert.ok(workflow.includes('gh api "repos/$GITHUB_REPOSITORY/releases/latest"'));
+  assert.ok(workflow.includes("find(a=>a.name==='app-release.apk')"));
+  assert.ok(workflow.includes('Install latest release and upgrade to current version on Android emulator'));
+  assert.ok(workflow.includes('Latest-release upgrade verified'));
+  assert.ok(workflow.indexOf('Install latest release and upgrade to current version on Android emulator') < workflow.indexOf('Publish APK as GitHub Release'));
+  assert.ok(workflow.indexOf('Upload APK artifact') < workflow.indexOf('Publish APK as GitHub Release'));
+  assert.ok(!workflow.includes('releases/download/v1.4.0'));
+});
