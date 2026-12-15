@@ -198,3 +198,6 @@ Dodano `TASKS.md` i `DECISIONS.md` w gałęzi audytowej. Szczegóły zadań pozo
 
 ## Addendum 17: jeden administrator
 - Centralny API obecnie dopuszcza tworzenie i promowanie kolejnych adminów. Wymaganie pojedynczego administratora jest zapisane w GrafikPracyApp issue [#114](https://github.com/gry17051997-commits/GrafikPracyApp/issues/114).
+
+## Addendum 18: CI cleanup w repo centralnym
+- PR [GrafikPracyApp #115](https://github.com/gry17051997-commits/GrafikPracyApp/pull/115) wyrównuje CI do konfiguracji 3GF, z manual-only diagnostics i cache Gradle.
