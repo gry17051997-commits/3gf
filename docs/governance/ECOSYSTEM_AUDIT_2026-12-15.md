@@ -156,3 +156,5 @@ Dodano `TASKS.md` i `DECISIONS.md` w gałęzi audytowej. Szczegóły zadań pozo
 ## Addendum 8: konsolidacja zmian centralnego GPS
 - Centralny PR [#110](https://github.com/gry17051997-commits/GrafikPracyApp/pull/110) obejmuje wszystkie trzy poprawki GPS i jest skierowany bezpośrednio do `main`.
 - Testy i publikacja 3GF pozostają wstrzymane do czasu zielonego CI i końcowej weryfikacji centralnego API.
+
+- [Pełny inwentarz gałęzi](BRANCH_INVENTORY_2026-12-15.md)
