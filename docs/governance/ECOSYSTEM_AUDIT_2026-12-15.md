@@ -195,3 +195,6 @@ Dodano `TASKS.md` i `DECISIONS.md` w gałęzi audytowej. Szczegóły zadań pozo
 - Na SHA `1f6567b3` centralne testy API 54/54, PR Validation Web+Android SUCCESS, release APK zbudowany i zweryfikowany jako artifact, CodeQL SUCCESS.
 - Diagnostic APK miał niezależny błąd Maven 429, mimo że główny PR Validation build APK przeszedł.
 - Android Runtime Diagnostics jest jeszcze w kolejce. Nie wykonano deploymentu centralnego API.
+
+## Addendum 17: jeden administrator
+- Centralny API obecnie dopuszcza tworzenie i promowanie kolejnych adminów. Wymaganie pojedynczego administratora jest zapisane w GrafikPracyApp issue [#114](https://github.com/gry17051997-commits/GrafikPracyApp/issues/114).
