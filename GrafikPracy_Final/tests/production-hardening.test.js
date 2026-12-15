@@ -680,3 +680,10 @@ test('GPS diagnostics do not write raw coordinates into the diagnostics store', 
   assert.doesNotMatch(service, /lastLocalLatitude:Number\(coords\.latitude\)/);
   assert.doesNotMatch(service, /lastLocalLongitude:Number\(coords\.longitude\)/);
 });
+
+test('trip detail web map explicitly resizes after the modal iframe loads', () => {
+  const trips=fs.readFileSync(new URL('../TripHistoryPanel.js',import.meta.url),'utf8');
+  assert.match(trips,/iframe[^>]*key=\{['\"]trip-map-/);
+  assert.match(trips,/onLoad=\{event=>\{[\s\S]*?contentWindow[\s\S]*?setTripMapSize/);
+  assert.match(trips,/style=\{\{display:'block',[\s\S]*?height:260/);
+});
