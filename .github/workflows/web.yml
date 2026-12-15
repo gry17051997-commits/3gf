@@ -94,19 +94,33 @@ jobs:
           }
           EOF
 
-      - name: Prepare Firebase service account
+      - name: Prepare isolated Firebase service account
         id: firebase_credentials
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_HOSTING_SITE_ID: ${{ secrets.FIREBASE_HOSTING_SITE_ID }}
         run: |
-          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
-            echo "Firebase deployment skipped: FIREBASE_SERVICE_ACCOUNT secret is not configured."
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ] || [ -z "$FIREBASE_HOSTING_SITE_ID" ]; then
+            echo "Firebase deployment skipped: configure FIREBASE_SERVICE_ACCOUNT and a dedicated FIREBASE_HOSTING_SITE_ID."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$FIREBASE_HOSTING_SITE_ID" = "grafik-pracy-c9006" ]; then
+            echo "Firebase deployment skipped: this is the default Grafik Pracy Hosting site, not a dedicated 3GF site."
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
           node -e "JSON.parse(require('fs').readFileSync(process.env.RUNNER_TEMP + '/firebase-service-account.json','utf8')); console.log('JSON konta serwisowego: OK')"
           echo "enabled=true" >> "$GITHUB_OUTPUT"
+
+      - name: Set dedicated 3GF Firebase Hosting site
+        if: steps.firebase_credentials.outputs.enabled == 'true'
+        env:
+          FIREBASE_HOSTING_SITE_ID: ${{ secrets.FIREBASE_HOSTING_SITE_ID }}
+        working-directory: .
+        run: |
+          node -e "const fs=require('fs'); const p='firebase.json'; const c=JSON.parse(fs.readFileSync(p,'utf8')); c.hosting.site=process.env.FIREBASE_HOSTING_SITE_ID; fs.writeFileSync(p,JSON.stringify(c,null,2)+'\\n'); console.log('Dedicated 3GF Hosting site configured.')"
 
       - name: Install Firebase CLI
         if: steps.firebase_credentials.outputs.enabled == 'true'
