@@ -90,7 +90,7 @@ Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i
 
 - [Bramka końcowej weryfikacji wydania](RELEASE_GATE.md)
 
-- [PR #73: poprawka ciemnej mapy szczegółów trasy w WWW](https://github.com/gry17051997-commits/3gf/pull/73) jest Draft na aktualnym main; starszy PR #62 zamknięty jako zastąpiony.
+- [PR #73: poprawka ciemnej mapy szczegółów trasy WWW/Android](https://github.com/gry17051997-commits/3gf/pull/73) jest Draft na aktualnym main; starszy PR #62 zamknięty jako zastąpiony.
 
 - Centralny PR #115 dodaje zabezpieczenie, aby test-only i workflow-only zmiany nie uruchamiały automatycznej publikacji APK/WWW.
 
