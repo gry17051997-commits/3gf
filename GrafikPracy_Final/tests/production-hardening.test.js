@@ -688,3 +688,19 @@ test('GPS diagnostics do not write raw coordinates into the diagnostics store', 
   assert.doesNotMatch(service, /lastLocalLatitude:Number\(coords\.latitude\)/);
   assert.doesNotMatch(service, /lastLocalLongitude:Number\(coords\.longitude\)/);
 });
+
+test('active LocationService delegates tracking lifecycle decisions to tested pure policies', async () => {
+  const fs = await import('node:fs/promises');
+  const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  const policy = await fs.readFile(new URL('../locationLifecyclePolicy.js', import.meta.url), 'utf8');
+  assert.match(service, /evaluateTrackingStart/);
+  assert.match(service, /evaluateTrackingPermissions/);
+  assert.match(service, /evaluateTrackingTaskTransition/);
+  assert.match(service, /shouldStopTrackingTask/);
+  assert.match(policy, /export function evaluateTrackingStart/);
+  assert.match(policy, /export function evaluateTrackingPermissions/);
+  assert.match(policy, /export function evaluateTrackingTaskTransition/);
+  assert.match(policy, /export function shouldStopTrackingTask/);
+  assert.match(service, /GPS_RESTART_STOP_FAILED/);
+  assert.match(service, /Never attempt a second start if Android did not confirm the stop/);
+});
