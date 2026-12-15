@@ -13,7 +13,7 @@ test('tracking health uses local GPS task freshness, not backend upload freshnes
 });
 
 test('tracking health marks a missing local GPS task stale and permits recovery',()=>{
-  const result=evaluateTrackingHealth({...defaults,lastTaskAt:500_000});
+  const result=evaluateTrackingHealth({...defaults,trackingSince:400_000,lastTaskAt:500_000});
   assert.equal(result.taskAgeMs,500_000);
   assert.equal(result.taskStale,true);
   assert.equal(result.isStale,true);
@@ -27,7 +27,7 @@ test('timestamps from a previous tracking session cannot hide a stale new sessio
 });
 
 test('recovery cooldown suppresses repeated GPS restarts without hiding stale state',()=>{
-  const result=evaluateTrackingHealth({...defaults,lastTaskAt:500_000,lastRecoveryAt:950_000});
+  const result=evaluateTrackingHealth({...defaults,trackingSince:400_000,lastTaskAt:500_000,lastRecoveryAt:950_000});
   assert.equal(result.taskStale,true);
   assert.equal(result.isStale,true);
   assert.equal(result.restartForStale,false);
