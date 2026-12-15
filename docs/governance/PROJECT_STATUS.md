@@ -87,3 +87,5 @@ Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i
 - Centralny PR #115 w GrafikPracyApp porządkuje CI; 3GF już ma diagnostic workflows manual-only.
 
 - Centralny test 36 autoryzacji floty został zaktualizowany w PR #115, bez zmiany zachowania API.
+
+- [Bramka końcowej weryfikacji wydania](RELEASE_GATE.md)
