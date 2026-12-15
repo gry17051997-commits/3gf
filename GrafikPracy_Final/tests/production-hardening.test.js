@@ -687,3 +687,11 @@ test('trip detail web map explicitly resizes after the modal iframe loads', () =
   assert.match(trips,/onLoad=\{event=>\{[\s\S]*?contentWindow[\s\S]*?setTripMapSize/);
   assert.match(trips,/style=\{\{display:'block',[\s\S]*?height:260/);
 });
+
+test('trip detail Android WebView uses the working software layer and fixed map dimensions', () => {
+  const trips=fs.readFileSync(new URL('../TripHistoryPanel.js',import.meta.url),'utf8');
+  assert.match(trips,/androidLayerType="software"/);
+  assert.match(trips,/setSupportMultipleWindows=\{false\}/);
+  assert.match(trips,/scrollEnabled=\{false\}/);
+  assert.match(trips,/style=\{\{width:'100%',height:260,flex:0/);
+});
