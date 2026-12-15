@@ -110,3 +110,15 @@ To jest audyt read-only plus dokumentacja na gałęzi audytowej. Nie zmieniono m
 - PR #23 architektury HYBRID ma udany build-apk na historycznym head, ale branch app.json zawiera version 1.2.8/versionCode 29, podczas gdy main ma 1.4.9/versionCode 50. Nie scalać w całości. Odzyskać tylko aktualne, nadal brakujące decyzje i testy.
 - Issue #66 śledzi rozdzielenie Firebase Hosting; issue #67 śledzi weryfikację EAS i Render.
 - Nie wykonywać merge PR #23 ani #39 w całości. Najpierw porównać aktualne drzewo, selektywnie odzyskać logikę i uruchomić testy.
+
+## Addendum 3: grupowanie końcówek gałęzi
+Na podstawie pełnej listy refs GitHub:
+- 153 gałęzie, 148 unikalnych SHA commitów.
+- 5 grup gałęzi wskazuje dokładnie ten sam commit:
+  - `backup/2026-10-17-working-maps-gps` i `fix/gps-stale-recovery-2026-10-17` (dfa10bc4). Zachować backup; fix rozważyć do archiwizacji po sprawdzeniu PR.
+  - `backup/2026-10-23-gps-map-before-final-audit` i `backup/2026-10-23-gps-map-before-followup` (a0314d49). Oba są backupami, zachować do czasu walidacji.
+  - `backup/2026-10-25-working-gps-map` i `fix/mini-map-marker-view-2026-10-25` (bf9d0aa4). Zachować backup; fix może być kandydatem do archiwizacji.
+  - `backup/2026-10-26-before-trip-history-fix` i `backup/gps-background-working-2026-10-25` (391ba4c8). Zachować oba do czasu walidacji zawartości i znaczenia nazw.
+  - `feature/trip-history-rebuild-2026-12-06` i `feature/trip-history-release-final-2026-12-06` (7d7afb9e). Ten sam commit; zachować nazwę używaną przez aktywny PR #39, drugą rozważyć do archiwizacji.
+- 84 gałęzie mają prefiks `fix/`, 16 `feature/`, 8 `backup/`. Wiele gałęzi naprawczych wymaga oceny pod kątem tego, czy zmiany zostały już wchłonięte przez main.
+- Identyczny SHA commitów jest silniejszym dowodem duplikacji niż podobna nazwa. Przed usunięciem sprawdzić zależności PR/workflow i zachować co najmniej jedną kopię.
