@@ -703,3 +703,13 @@ test('3GF Firebase Hosting deployment requires a dedicated deploy target and can
   assert.ok(manual.includes("hosting:{'3gf':[site]}"));
   assert.match(manual, /firebase deploy --only hosting:3gf/);
 });
+
+
+test('APK upgrade validation derives the current version and versionCode from app.json', async () => {
+  const fs = await import('node:fs/promises');
+  const workflow = await fs.readFile(new URL('../../.github/workflows/pr-validation.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /CURRENT_VERSION=.*expo\.version/);
+  assert.match(workflow, /CURRENT_VERSION_CODE=.*expo\.android\.versionCode/);
+  assert.match(workflow, /\$CURRENT_VERSION:\$CURRENT_VERSION_CODE:\$NEW_APK/);
+  assert.doesNotMatch(workflow, /1\.4\.6:47:\$NEW_APK/);
+});
