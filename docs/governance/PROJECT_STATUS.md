@@ -64,3 +64,5 @@ Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i
 - [#71 Refaktoryzacja AppRuntime i LocationService](https://github.com/gry17051997-commits/3gf/issues/71) zapisany jako etap po stabilizacji centralnego GPS.
 
 - Central API PR #110 ma zielone testy backendu: **53/53**. Oczekuje na pełną walidację web/Android przed scaleniem i wdrożeniem.
+
+- Central API PR #110: **54/54 testy backendu, 0 błędów**. Pełny Web/Android QA nadal w toku.
