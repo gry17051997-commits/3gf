@@ -5,6 +5,7 @@ Aktualizacja: 2026-12-15
 - [ ] [#66 Rozdzielenie Firebase Hosting](https://github.com/gry17051997-commits/3gf/issues/66)
 - [ ] [#68 Kontrakt historii GPS i magazynowa segmentacja tras](https://github.com/gry17051997-commits/3gf/issues/68)
 - [ ] [#69 Przypisanie kierowcy po postoju w SP3](https://github.com/gry17051997-commits/3gf/issues/69) • implementacja centralna w PR [#108](https://github.com/gry17051997-commits/GrafikPracyApp/pull/108)
+- [ ] [#70 Idempotentne retry kolejki GPS](https://github.com/gry17051997-commits/3gf/issues/70) • implementacja centralna w PR [#110](https://github.com/gry17051997-commits/GrafikPracyApp/pull/110)
 
 ## P1: architektura i infrastruktura
 - [ ] [#67 Weryfikacja EAS i Render](https://github.com/gry17051997-commits/3gf/issues/67)
