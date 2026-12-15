@@ -48,3 +48,5 @@ Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i
 ## Rejestry
 - [Rejestr zadań](TASKS.md)
 - [Rejestr decyzji architektonicznych](DECISIONS.md)
+
+- Centralny PR [#108: SP3 driver handover](https://github.com/gry17051997-commits/GrafikPracyApp/pull/108) jest Draft; 3GF pozostaje klientem centralnego API.
