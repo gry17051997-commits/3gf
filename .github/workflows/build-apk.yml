@@ -62,9 +62,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASE_SHA="${{ github.event.before }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            BASE_SHA="$(git log -2 --format=%H -- GrafikPracy_Final/app.json | tail -n1)"
+          else
+            BASE_SHA="${{ github.event.before }}"
+          fi
           if [ -z "$BASE_SHA" ] || [[ "$BASE_SHA" =~ ^0+$ ]]; then
-            BASE_SHA="$(git rev-parse HEAD^)"
+            echo "::error::Cannot identify the previous app.json version."
+            exit 1
           fi
           OLD_CONFIG="$(git show "$BASE_SHA:GrafikPracy_Final/app.json")"
           OLD_VERSION="$(printf '%s' "$OLD_CONFIG" | node -e "let s='';process.stdin.on('data',c=>s+=c).on('end',()=>console.log(JSON.parse(s).expo.version))")"
@@ -76,6 +81,17 @@ jobs:
             exit 1
           fi
           echo "Release version increased: $OLD_VERSION/$OLD_CODE -> $CURRENT_VERSION/$CURRENT_CODE"
+
+      - name: Refuse to overwrite an existing APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RELEASE_TAG="v${{ steps.app_version.outputs.value }}"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::error::Release $RELEASE_TAG already exists. Refusing to overwrite a published APK."
+            exit 1
+          fi
+          echo "Release tag $RELEASE_TAG is unused."
 
       - name: Run application tests
         run: npm test
