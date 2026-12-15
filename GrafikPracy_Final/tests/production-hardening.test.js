@@ -806,14 +806,14 @@ test('APK release verifies an in-place upgrade from the latest published release
 });
 
 
-test('workflow-only and test-only changes use lightweight validation instead of a full APK build', async () => {
+test('workflow-only and test-only changes have a lightweight regression-validation path', async () => {
   const fs = await import('node:fs/promises');
   const full = await fs.readFile(new URL('../../.github/workflows/pr-validation.yml', import.meta.url), 'utf8');
   const light = await fs.readFile(new URL('../../.github/workflows/workflow-validation.yml', import.meta.url), 'utf8');
   const paths = full.slice(full.indexOf('    paths:'), full.indexOf('permissions:'));
   assert.ok(paths.includes('!GrafikPracy_Final/tests/**'));
   assert.ok(paths.includes('!GrafikPracy_Final/**/*.test.js'));
-  assert.ok(!paths.includes('.github/workflows/**'));
+  assert.ok(paths.includes('.github/workflows/**'));
   assert.ok(light.includes('.github/workflows/**'));
   assert.ok(light.includes('GrafikPracy_Final/tests/**'));
   assert.ok(light.includes('npm test'));
