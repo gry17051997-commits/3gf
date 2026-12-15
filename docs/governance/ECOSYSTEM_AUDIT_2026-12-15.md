@@ -237,3 +237,11 @@ Po uzyskaniu zielonego CI dla PR #73 i potwierdzeniu centralnego kontraktu API w
 
 ## Addendum 21: automatyczna publikacja centralnego repo
 - PR GrafikPracyApp #115 wyklucza zmiany test-only i workflow-only z triggerów APK release i WWW deploy. To zapobiega przypadkowej publikacji podczas porządkowania CI.
+
+
+## Addendum 4: korekta mapy aktywnego runtime 3GF (15.12.2026)
+- Potwierdzona ścieżka startowa: `index.js` -> `App.js` -> `TelematicsApp.js`.
+- `AppRuntime.js` nie jest importowany przez aktywną aplikację 3GF w aktualnym main. Wyszukiwanie wykazało referencje w testach, diagnostycznym workflow i dokumentacji.
+- Nie należy rozbijać tego pliku na moduły jako aktywnego runtime. Najpierw należy przeprowadzić kontrolę zależności i zdecydować o oznaczeniu/archiwizacji jako legacy, aktualizując testy oraz workflow w osobnym PR.
+- Właściwy zakres refaktoryzacji 3GF: aktywny `TelematicsApp.js`, `LocationService.js`, warstwa API i UI historii tras. Zachować GPS w tle, foreground service, watchdog i kolejkę offline.
+- Issue #71 zaktualizowano zgodnie z tą korektą. Nie usunięto żadnego pliku.
