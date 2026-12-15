@@ -690,3 +690,13 @@ test('APK upgrade validation derives the current version and versionCode from ap
   assert.match(workflow, /\$CURRENT_VERSION:\$CURRENT_VERSION_CODE:\$NEW_APK/);
   assert.doesNotMatch(workflow, /1\.4\.6:47:\$NEW_APK/);
 });
+
+
+test('authenticated 3GF screen displays GPS errors so failed logout can be retried', async () => {
+  const fs = await import('node:fs/promises');
+  const app = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
+  const header = app.indexOf('user.displayName||user.email');
+  const error = app.indexOf('{!!error&&<Text style={styles.error}>{error}</Text>}', header);
+  assert.ok(header >= 0 && error > header);
+  assert.match(app, /Nie udało się bezpiecznie zatrzymać GPS/);
+});
