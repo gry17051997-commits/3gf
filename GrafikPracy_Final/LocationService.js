@@ -3,6 +3,8 @@ import * as TaskManager from 'expo-task-manager';
 import * as Location from 'expo-location';
 import {Platform, AppState} from 'react-native';
 import {API_BASE_URL, apiPostGps} from './apiClient';
+import {normalizeVehicleId, distanceMeters} from './locationGeo';
+export {normalizeVehicleId} from './locationGeo';
 
 export const LOCATION_TASK_NAME='3gf-vehicle-location-v2';
 export const LOCATION_CONFIG_KEY='3gf-location-config-v2';
@@ -17,7 +19,7 @@ const MAX_GPS_QUEUE_FLUSH_PER_PASS = 20;
 const RECOVERY_COOLDOWN_MS = 2 * 60 * 1000;
 let ensureTrackingPromise = null;
 
-export const normalizeVehicleId=value=>String(value||'').trim().toUpperCase().replace(/[^A-Z0-9ĄĆĘŁŃÓŚŹŻ]+/gi,'_').slice(0,40)||'SLUZBOWY';
+
 
 const getConfig=async()=>{try{const raw=await AsyncStorage.getItem(LOCATION_CONFIG_KEY);return raw?JSON.parse(raw):{};}catch{return{};}};
 export const getLocationDeviceToken=()=>AsyncStorage.getItem(LOCATION_DEVICE_TOKEN_KEY);
@@ -100,7 +102,7 @@ const flushPendingGpsQueue=async(token,vehicleId)=>{
 };
 export const setLocationDeviceToken=async token=>{const value=String(token||'').trim();if(value)await AsyncStorage.setItem(LOCATION_DEVICE_TOKEN_KEY,value);else await AsyncStorage.removeItem(LOCATION_DEVICE_TOKEN_KEY);return value;};
 
-const distanceMeters=(a,b)=>{if(!a||!b)return Infinity;const R=6371000,p1=a.latitude*Math.PI/180,p2=b.latitude*Math.PI/180,dp=(b.latitude-a.latitude)*Math.PI/180,dl=(b.longitude-a.longitude)*Math.PI/180,x=Math.sin(dp/2)**2+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;return 2*R*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));};
+
 
 const getDeviceAssignment=async token=>{
   if(!API_BASE_URL||!token)throw new Error('GPS_DEVICE_CONFIGURATION_MISSING');
