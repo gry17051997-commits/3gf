@@ -15,7 +15,7 @@ UI 3GF deklaruje, że kierowca zmienia się wyłącznie po postoju w SP3. Aktywn
 
 ## ADR-004: Historia tras i postoje magazynowe
 Status: wymaga wdrożenia po stronie centralnego API
-3GF frontend już obsługuje zdarzenia warehouse_stop, ale centralny API obecnie zwraca pustą listę tych zdarzeń. Wymagane co najmniej 10 minut postoju, osobny event, bez wliczania postoju do czasu trasy, oraz trasy minimum 500 m. Szczegóły w issue #68 i Grafik Pracy #105.
+3GF frontend już obsługuje zdarzenia warehouse_stop, ale centralny API obecnie zwraca pustą listę tych zdarzeń. Trasa kończy się dopiero na innym magazynie niż początkowy, po postoju co najmniej 10 minut. Postój w magazynie początkowym nie kończy trasy, ale jest osobnym eventem i jest wyłączony z czasu trasy. Postój docelowy jest osobnym eventem, również poza czasem trasy. Trasy minimum 500 m. Szczegóły w issue #68 i Grafik Pracy #105.
 
 ## ADR-005: Jeden kontrakt API
 Status: przyjęta
