@@ -49,3 +49,55 @@ Zakres: audyt wstępny, bez zmian w kodzie produkcyjnym.
 
 ## Status
 Audyt wstępny zapisany na gałęzi audytowej. Brak zmian w kodzie aplikacji i brak wdrożeń.
+
+## Addendum: audyt gałęzi, PR i konfiguracji (15.12.2026)
+
+### Gałęzie
+- Aktualny wynik paginowanego wyszukiwania: 153 gałęzie, w tym `main` i gałąź audytowa.
+- Nie usuwać backupów GPS/map ani gałęzi z poprawkami historii tras bez porównania tree/blob i klasyfikacji zmian.
+- Priorytetowe gałęzie do przeglądu:
+  - `fix/warehouse-stop-trip-splitting-and-map-2026-12-10`: 10 commitów ahead, zmiany tripHistory.js, server.js, TripHistoryPanel i testów.
+  - `fix/gps-ui-trip-preview-2026-12-10`: 5 commitów ahead, zmiany ekranów mapy i historii.
+  - `fix/gps-history-build-and-central-api-contract`: 36 commitów ahead, zawiera TelematicsApp, zmiany LocationService, historii i workflow.
+  - `architecture/standalone-hybrid-3gf-2026-11-22`: 95 commitów ahead, duża gałąź architektoniczna; nie scalać w całości bez ponownego audytu i selektywnego odzyskania wartościowych zmian.
+  - `feature/trip-history-final-validation-2026-12-06`: 12 commitów ahead, zmiany TripHistoryPanel i backendowej segmentacji tras.
+- Porównania wskazują konkretne różnice, nie gotowość do merge. Main ma późniejsze zmiany i każdą gałąź trzeba przeliczyć przed odzyskiwaniem kodu.
+
+### Otwarte Pull Requesty
+- Wyszukiwanie zwróciło otwarte PR, m.in. #62 (mapa szczegółów), #53 (usunięcie czatu i Mój tydzień), #41 (standardy rozwoju), #23 (architektura HYBRID) i #39 (historia tras).
+- PR #23 jest Draft, ma 95 commitów i 30 zmienionych plików. Zawiera wartościowe założenia architektoniczne, ale jego app.json ma historyczne version 1.2.8/versionCode 29 oraz brak obecnego projectId. Nie scalać całego PR z aktualnym main.
+- Aktualny main już ma unikalny Android package `pl.grafikpracy.threegf`, scheme `grafikpracy3gf` i versionCode 50. Wcześniejszy opis w dokumentach architektonicznych twierdzący, że package 3GF jest taki sam jak Grafik Pracy, jest nieaktualny i wymaga poprawienia.
+- PR #41 standardów rozwoju ma odpowiednik PR #92 w GrafikPracyApp. Uzgodnić jedną wspólną treść.
+- PR #62 dotyczy tego samego obszaru mapy szczegółów przejazdu co PR #100 w GrafikPracyApp. Wspólne wymagania UI można uzgodnić, ale kod i testy muszą pozostać niezależne.
+- PR #39 historii tras ma odpowiednik PR #88 w GrafikPracyApp. Sprawdzić kompatybilność wspólnego API, modelu danych i wersji algorytmu.
+
+### Firebase Hosting
+- `.firebaserc` wskazuje `grafik-pracy-c9006`, identycznie jak GrafikPracyApp.
+- Workflow WWW generuje tymczasowy root `firebase.json` i publikuje hosting bez odrębnego target/site ID.
+- Istnieje wysokie ryzyko wzajemnego nadpisywania stron. Wymagane osobne site ID i jawne targety dla każdej aplikacji przed następną publikacją.
+
+### Android/EAS
+- Aktualny main ma unikalny package `pl.grafikpracy.threegf`, version 1.4.9 i versionCode 50.
+- Grafik Pracy ma package `pl.grafikpracy.app`, więc aplikacje mogą być instalowane obok siebie.
+- Oba app.json mają obecnie ten sam EAS projectId. Wymaga to decyzji: osobny EAS project dla 3GF albo udokumentowane uzasadnienie wspólnego projektu i osobnych kanałów/slugów aktualizacji.
+- PR #23 zawierał odłączenie EAS projectId, ale jego wersja i versionCode są stare. Nie kopiować całego pliku app.json.
+- `package.json` nadal nazywa pakiet `grafik-pracy`; jest to nazwa npm, nie Android applicationId. Warto uporządkować ją dokumentacyjnie, ale nie jest to obecnie blokada instalacji.
+
+### Render i backend
+- `render.yaml` w 3GF deklaruje osobny web service i osobną bazę PostgreSQL. Dokumentacja architektury mówi, że produkcyjnie właścicielem API/bazy jest GrafikPracyApp.
+- Nie mamy potwierdzenia, czy usługa Render z 3GF istnieje lub jest aktywna. Przed usunięciem pliku lub wyłączeniem zasobu trzeba odczytać rzeczywiste usługi i ich ostatnie deploye w panelu Render.
+- Do tej weryfikacji potrzebne jest połączenie z Render. Nie wdrażać ani nie usuwać usług w ramach samego audytu.
+
+### Kontrola dostępu GitHub
+- W 3GF istnieje aktywny ruleset `Copilot review for default branch`, który wymusza Copilot Code Review dla default branch.
+- Endpoint klasycznej ochrony branch main zwrócił 403. Nie można potwierdzić dodatkowych reguł ochrony main.
+- Zalecenie: ustawić wymagane PR i zielone checki dla main po sprawdzeniu możliwości konta.
+
+### CI i publikacje
+- Ostatni potwierdzony APK build #290 zakończył się sukcesem na SHA 1a5de247.
+- Ostatni potwierdzony Deploy Web #143 zakończył się sukcesem na innym SHA 670aadc1. To nie jest pełna walidacja jednego wydania.
+- Wcześniejsze buildy APK #288 i #289 nie powiodły się; #290 był udany.
+- Przed wydaniem wymagane są zielone testy, build APK i web deployment dla zgodnego SHA oraz test instalacji/aktualizacji na fizycznym Androidzie.
+
+### Stan
+To jest audyt read-only plus dokumentacja na gałęzi audytowej. Nie zmieniono main, nie usunięto gałęzi, nie scalono PR i nie wykonano deploymentu.
