@@ -83,3 +83,5 @@ Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i
 - Centralny PR #110: PR Validation Web+Android SUCCESS, zweryfikowany APK artifact, CodeQL SUCCESS i Central API 54/54 na SHA `1f6567b3`. Nie scalono ani nie wdrożono.
 
 - Centralny wymóg jednego administratora: GrafikPracyApp issue [#114](https://github.com/gry17051997-commits/GrafikPracyApp/issues/114).
+
+- Centralny PR #115 w GrafikPracyApp porządkuje CI; 3GF już ma diagnostic workflows manual-only.
