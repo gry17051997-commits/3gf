@@ -132,3 +132,13 @@ Na podstawie pełnej listy refs GitHub:
 - Pliki `warehouseLocations.js` w obu repozytoriach mają identyczne współrzędne, granice i promienie; różnią się tylko linkiem mapy SP3.
 - Utworzone zadania: [#68](https://github.com/gry17051997-commits/3gf/issues/68) i [#69](https://github.com/gry17051997-commits/3gf/issues/69).
 - Zadania w centralnym API: [#105](https://github.com/gry17051997-commits/GrafikPracyApp/issues/105) i [#106](https://github.com/gry17051997-commits/GrafikPracyApp/issues/106).
+
+## Addendum 5: decyzje dotyczące odzyskiwania funkcji
+- Gałąź `fix/warehouse-stop-trip-splitting-and-map-2026-12-10` ma implementację magazynowego dzielenia tras, ale jest 102 commity za main. Aktualny main 3GF zawiera tę logikę w lokalnym module `backend/tripHistory.js`; problemem jest to, że aktywne centralne API jej nie używa. Nie scalać gałęzi.
+- Gałąź `fix/gps-ui-trip-preview-2026-12-10` jest 104 commity za main. Aktualny main ma bardziej rozbudowany TripHistoryPanel, m.in. statystyki, filtry, zdarzenia magazynowe, obsługę błędów i edycję pomiaru. Nie scalać starszego UI.
+- Gałąź `fix/gps-history-build-and-central-api-contract` jest 158 commitów za main i zawiera starszą wersję LocationService/TelematicsApp. Nie scalać w całości; ewentualne poprawki offline queue trzeba porównać funkcja po funkcji.
+- Aktualny main ma własne szablony i funkcje planowania; starsze gałęzie UI nie są automatycznie źródłem do odzyskiwania.
+- Wniosek: priorytetem jest zgodność aktywnego centralnego API z istniejącym frontendem 3GF, a nie cofanie klienta do starych gałęzi.
+
+### Rejestry
+Dodano `TASKS.md` i `DECISIONS.md` w gałęzi audytowej. Szczegóły zadań pozostają w GitHub Issues.
