@@ -561,9 +561,9 @@ test('Android trip detail map uses the responsive tile-and-SVG renderer instead 
   const viewStart=panel.indexOf('<WebView ref={detailMapRef}');
   const viewEnd=panel.indexOf('/>',viewStart);
   const webview=panel.slice(viewStart,viewEnd);
-  assert.match(webview,/androidLayerType="hardware"/);
+  assert.match(webview,/androidLayerType="software"/);
   assert.match(webview,/scrollEnabled=\{false\}/);
-  assert.match(webview,/alignSelf:'stretch'/);
+  assert.match(webview,/width:'100%',height:260,flex:0/);
   assert.match(webview,/setTripMapSize/);
 });
 
