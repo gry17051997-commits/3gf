@@ -161,3 +161,8 @@ Dodano `TASKS.md` i `DECISIONS.md` w gałęzi audytowej. Szczegóły zadań pozo
 
 ## Addendum 9: plan refaktoryzacji 3GF
 - AppRuntime.js ma ok. 204 KB, a LocationService.js ok. 22.6 KB. Utworzono issue [#71](https://github.com/gry17051997-commits/3gf/issues/71) na etapowe rozdzielenie tracking lifecycle, kolejki offline, API i UI.
+
+## Addendum 10: wynik testów centralnego GPS
+- Centralny PR #110 uzyskał zielony Central API Check: **53/53 testy backendu**.
+- Testy obejmują kontrakt warehouseStops, trasę między różnymi magazynami, postój w magazynie początkowym, SP3 handover, okno 30 minut, północ/DST i retry pointId.
+- Pełny APK/Web QA nadal trwa. Nie publikowano.
