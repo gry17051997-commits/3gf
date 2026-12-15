@@ -147,3 +147,8 @@ Dodano `TASKS.md` i `DECISIONS.md` w gałęzi audytowej. Szczegóły zadań pozo
 - Centralny resolver jest rozwijany w PR [#108](https://github.com/gry17051997-commits/GrafikPracyApp/pull/108), opartym na PR #107.
 - Reguła pozostaje zgodna z wymaganiem: zmiana wyłącznie po postoju na SP3; brak zmiany przy samym przejeździe przez geofence; brak dodatkowego progu prędkości; następny pracownik może być przypisany do 30 minut przed startem zmiany.
 - Nie zmieniono produkcyjnego API ani nie wdrożono nowego APK.
+
+## Addendum 7: retry kolejki GPS
+- 3GF wysyła stabilny `pointId` i ponawia dokładnie ten sam pomiar, więc klient nie wymaga zmiany algorytmu kolejki.
+- Centralny backend ma obecnie implementację idempotencji w PR [#110](https://github.com/gry17051997-commits/GrafikPracyApp/pull/110), która dodaje point_id i unikalność per pojazd.
+- Zadanie 3GF [#70](https://github.com/gry17051997-commits/3gf/issues/70) śledzi zgodność klienta i test retry.
