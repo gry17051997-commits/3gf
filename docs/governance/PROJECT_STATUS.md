@@ -66,3 +66,5 @@ Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i
 - Central API PR #110 ma zielone testy backendu: **53/53**. Oczekuje na pełną walidację web/Android przed scaleniem i wdrożeniem.
 
 - Central API PR #110: **54/54 testy backendu, 0 błędów**. Pełny Web/Android QA nadal w toku.
+
+- [Inwentarz otwartych Pull Requestów](OPEN_PR_INVENTORY_2026-12-15.md)
