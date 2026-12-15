@@ -698,7 +698,7 @@ test('3GF Firebase Hosting deployment requires a dedicated deploy target and can
   assert.match(automatic, /Upload web artifact/);
   assert.match(manual, /FIREBASE_HOSTING_SITE_ID/);
   assert.match(manual, /GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID/);
-  assert.match(manual, /Odmowa deployu na domyślną witrynę Grafik Pracy/);
+  assert.match(manual, /Odmowa deployu: 3GF i Grafik Pracy wskazują ten sam Hosting site/);
   assert.match(manual, /c\.hosting\.target='3gf'/);
   assert.ok(manual.includes("hosting:{'3gf':[site]}"));
   assert.match(manual, /firebase deploy --only hosting:3gf/);
