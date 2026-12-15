@@ -1,0 +1,43 @@
+# Status projektu: 3GF
+Aktualizacja: 2026-12-15
+Gałąź raportowa: `governance/ecosystem-audit-2026-12-15`
+Gałąź produkcyjna: `main`
+
+## Aktualny etap
+Audyt i porządkowanie ekosystemu. Kod produkcyjny nie jest refaktoryzowany, a main pozostaje nietknięty.
+
+## Źródła prawdy
+- Kod i historia: repozytorium GitHub.
+- Raport audytu: [ECOSYSTEM_AUDIT_2026-12-15.md](ECOSYSTEM_AUDIT_2026-12-15.md).
+- Rejestr zadań: GitHub Issues.
+- Główne repozytorium: https://github.com/gry17051997-commits/3gf
+
+## Stan bieżący
+- Expo app: `GrafikPracy_Final/`.
+- Android package: `pl.grafikpracy.threegf`.
+- app.json: version 1.4.9, versionCode 50.
+- GPS, foreground tracking i kolejka offline: odpowiedzialność 3GF.
+- Centralny backend i baza: GrafikPracyApp.
+- Firebase project: `grafik-pracy-c9006`, współdzielony z GrafikPracyApp.
+- EAS projectId: obecnie wspólny z GrafikPracyApp, do weryfikacji.
+- render.yaml: deklaruje drugi backend i bazę, aktywność usługi niepotwierdzona.
+- Gałęzie: 153.
+- Ostatni potwierdzony APK #290 udany na SHA 1a5de247.
+- Ostatni potwierdzony Deploy Web #143 udany na innym SHA 670aadc1.
+
+## Zadania rejestrowane
+- [#66 Rozdzielenie Firebase Hosting](https://github.com/gry17051997-commits/3gf/issues/66)
+- [#67 Weryfikacja EAS i Render](https://github.com/gry17051997-commits/3gf/issues/67)
+
+## PR do triage
+- [#62 Mapa szczegółów przejazdu](https://github.com/gry17051997-commits/3gf/pull/62)
+- [#53 Usunięcie czatu i Mój tydzień](https://github.com/gry17051997-commits/3gf/pull/53)
+- [#41 Standardy rozwoju](https://github.com/gry17051997-commits/3gf/pull/41)
+- [#23 Architektura HYBRID, Draft, stara konfiguracja EAS](https://github.com/gry17051997-commits/3gf/pull/23)
+- [#39 Historia tras](https://github.com/gry17051997-commits/3gf/pull/39)
+
+## Zasady wydania
+Nie publikować APK ani WWW przed zielonymi testami, buildem APK i eksportem WWW dla tego samego SHA oraz końcową kontrolą. Nie wykonywać deployu przed rozdzieleniem site ID Firebase.
+
+## Następny krok
+Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i konfigurację EAS, następnie rozdzielić Firebase Hosting.
