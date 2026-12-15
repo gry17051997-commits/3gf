@@ -32,3 +32,5 @@ EAS projectId jest obecnie wspólny z GrafikPracyApp, a render.yaml deklaruje od
 ## ADR-008: Bezpieczne odzyskiwanie zmian
 Status: przyjęta
 Stare gałęzie traktujemy jako źródła pojedynczych poprawek. Nie scalamy ich w całości i nie usuwamy bez analizy zależności.
+
+Zwykłe postoje poza magazynami nie są osobnymi zdarzeniami historii i nie wpływają na segmentację trasy; ich łączny czas pozostaje w statystyce `stopSeconds`. Osobne zdarzenia historii tworzą wyłącznie postoje magazynowe spełniające próg 10 minut.
