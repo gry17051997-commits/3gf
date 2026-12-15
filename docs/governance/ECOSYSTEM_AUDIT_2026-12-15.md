@@ -201,3 +201,6 @@ Dodano `TASKS.md` i `DECISIONS.md` w gałęzi audytowej. Szczegóły zadań pozo
 
 ## Addendum 18: CI cleanup w repo centralnym
 - PR [GrafikPracyApp #115](https://github.com/gry17051997-commits/GrafikPracyApp/pull/115) wyrównuje CI do konfiguracji 3GF, z manual-only diagnostics i cache Gradle.
+
+## Addendum 19: test 36 autoryzacji floty
+- PR #115 aktualizuje nieaktualny test centralnego endpointu floty, zachowując obecną politykę admin/employee/locator.
