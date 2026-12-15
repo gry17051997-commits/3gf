@@ -210,10 +210,10 @@ export async function saveVehicleLocationAssignment(registration){
 }
 
 export async function startVehicleLocationTracking({vehicleId,registration}={}){
-  const preflight=evaluateTrackingStart({platform:Platform.OS,appActive:AppState.currentState==='active',apiConfigured:Boolean(API_BASE_URL),tokenPresent:true,assignmentVehicleId:'pending'});
+  const preflight=evaluateTrackingStart({platform:Platform.OS,appActive:AppState.currentState==='active',apiConfigured:Boolean(API_BASE_URL)});
   if(!preflight.ok && preflight.reason!=='device-not-assigned')return preflight;
   const token=await getLocationDeviceToken();
-  const tokenCheck=evaluateTrackingStart({platform:Platform.OS,appActive:AppState.currentState==='active',apiConfigured:Boolean(API_BASE_URL),tokenPresent:Boolean(token),assignmentVehicleId:'pending'});
+  const tokenCheck=evaluateTrackingStart({platform:Platform.OS,appActive:AppState.currentState==='active',apiConfigured:Boolean(API_BASE_URL),tokenPresent:Boolean(token)});
   if(!tokenCheck.ok && tokenCheck.reason!=='device-not-assigned')return tokenCheck;
   if(!token)return {ok:false,reason:'device-token-missing'};
   const assignment=await getDeviceAssignment(token);
