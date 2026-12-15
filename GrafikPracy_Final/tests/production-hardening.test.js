@@ -724,3 +724,20 @@ test('APK release workflow runs automatically only when app.json version changes
   assert.ok(!pushBlock.includes('"GrafikPracy_Final/**"'));
   assert.ok(!pushBlock.includes('tests/'));
 });
+
+
+test('3GF Firebase Hosting workflows verify both sites and reject the project default site', async () => {
+  const fs = await import('node:fs/promises');
+  const automatic = await fs.readFile(new URL('../../.github/workflows/web.yml', import.meta.url), 'utf8');
+  const manual = await fs.readFile(new URL('../../.github/workflows/deploy-web.yml', import.meta.url), 'utf8');
+  for (const workflow of [automatic,manual]) {
+    assert.ok(workflow.includes('FIREBASE_HOSTING_SITE_ID'));
+    assert.ok(workflow.includes('GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID'));
+    assert.ok(workflow.includes('firebase hosting:sites:list'));
+    assert.ok(workflow.includes('grafik-pracy-c9006'));
+  }
+  assert.ok(automatic.includes('firebase deploy --only hosting:3gf'));
+  assert.ok(manual.includes('firebase deploy --only hosting:3gf'));
+  assert.ok(automatic.includes('GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID" = "grafik-pracy-c9006"'));
+  assert.ok(manual.includes('GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID" != "grafik-pracy-c9006"'));
+});
