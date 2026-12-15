@@ -77,3 +77,5 @@ Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i
 - Link: https://github.com/gry17051997-commits/3gf/actions/runs/49414103080
 - Build #290 wykonał również publikację GitHub Release jako część istniejącego workflow. To wcześniejsza publikacja na main, nie zmiana z bieżącego audytu.
 - Deploy Web #143: SUCCESS na SHA `670aadc1`, czyli innym niż APK #290. Wymagana później walidacja obu artefaktów na jednym SHA.
+
+- Centralny audyt bezpieczeństwa assignments: GrafikPracyApp issue [#113](https://github.com/gry17051997-commits/GrafikPracyApp/issues/113).
