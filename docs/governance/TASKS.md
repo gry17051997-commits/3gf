@@ -35,4 +35,4 @@ Aktualizacja: 2026-12-15
 ## Aktualizacja 15.12.2026
 - [ ] [#75 Bezpieczne wylogowanie po zatrzymaniu GPS](https://github.com/gry17051997-commits/3gf/issues/75) • Draft PR [#76](https://github.com/gry17051997-commits/3gf/pull/76), oczekuje na CI i test Android.
 
-- [ ] [#77 Rozdzielić Firebase Hosting 3GF od Grafik Pracy](https://github.com/gry17051997-commits/3gf/issues/77) • Draft PR [#78](https://github.com/gry17051997-commits/3gf/pull/78), CI w toku; wymaga dedykowanego site ID przed deployem.
+- [ ] [#77 Rozdzielić Firebase Hosting 3GF od Grafik Pracy](https://github.com/gry17051997-commits/3gf/issues/77) • Draft PR [#78](https://github.com/gry17051997-commits/3gf/pull/78), CI w toku; wymaga trzech sekretów i potwierdzenia dwóch różnych Hosting site IDs przed deployem.
