@@ -54,3 +54,7 @@ Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i
 - Centralny PR [#110: idempotent GPS ingest](https://github.com/gry17051997-commits/GrafikPracyApp/pull/110) jest Draft; 3GF zachowuje stabilny pointId podczas retry.
 
 - [Mapa architektury ekosystemu](ARCHITECTURE_MAP.md)
+
+## Skonsolidowany centralny PR GPS
+- Centralny [PR #110](https://github.com/gry17051997-commits/GrafikPracyApp/pull/110) bazuje na `main` i obejmuje segmentację tras, handover SP3 oraz idempotencję kolejki GPS.
+- 3GF pozostaje nadajnikiem GPS i klientem centralnego API. Nie wymaga obecnie zmiany algorytmu kolejki.
