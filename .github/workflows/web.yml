@@ -132,4 +132,4 @@ jobs:
         working-directory: .
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
-        run: firebase deploy --only hosting --project grafik-pracy-c9006 --non-interactive
+        run: firebase deploy --only hosting:3gf --project grafik-pracy-c9006 --non-interactive
