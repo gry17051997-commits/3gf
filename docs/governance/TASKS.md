@@ -17,7 +17,7 @@ Aktualizacja: 2026-12-15
 - Nie uruchamiać oddzielnego produkcyjnego backendu 3GF bez jawnej decyzji architektonicznej.
 - Nie publikować WWW/APK przed końcową weryfikacją.
 
-- [ ] [#71 Rozdzielić AppRuntime i LocationService 3GF na testowalne moduły](https://github.com/gry17051997-commits/3gf/issues/71)
+- [ ] [#71 Refaktoryzacja aktywnego TelematicsApp i LocationService; AppRuntime sprawdzić jako legacy](https://github.com/gry17051997-commits/3gf/issues/71)
 
 - [ ] [#72 Dodać testy zgodności 3GF z wersjonowanym kontraktem API](https://github.com/gry17051997-commits/3gf/issues/72)
 
