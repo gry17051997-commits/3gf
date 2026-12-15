@@ -166,3 +166,8 @@ Dodano `TASKS.md` i `DECISIONS.md` w gałęzi audytowej. Szczegóły zadań pozo
 - Centralny PR #110 uzyskał zielony Central API Check: **53/53 testy backendu**.
 - Testy obejmują kontrakt warehouseStops, trasę między różnymi magazynami, postój w magazynie początkowym, SP3 handover, okno 30 minut, północ/DST i retry pointId.
 - Pełny APK/Web QA nadal trwa. Nie publikowano.
+
+## Addendum 11: doprecyzowanie zdarzeń postojowych
+- Zwykłe postoje poza magazynami nie tworzą osobnych zdarzeń w historii. Ich czas pozostaje w statystyce `stopSeconds`.
+- Osobne zdarzenia historii tworzą tylko postoje magazynowe co najmniej 10 minut.
+- Central API Check PR #110: **54/54 testy, 0 błędów**. Pełny Web/Android QA nadal trwa.
