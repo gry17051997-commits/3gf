@@ -680,3 +680,13 @@ test('GPS diagnostics do not write raw coordinates into the diagnostics store', 
   assert.doesNotMatch(service, /lastLocalLatitude:Number\(coords\.latitude\)/);
   assert.doesNotMatch(service, /lastLocalLongitude:Number\(coords\.longitude\)/);
 });
+
+
+test('APK upgrade validation derives the current version and versionCode from app.json', async () => {
+  const fs = await import('node:fs/promises');
+  const workflow = await fs.readFile(new URL('../../.github/workflows/pr-validation.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /CURRENT_VERSION=.*expo\.version/);
+  assert.match(workflow, /CURRENT_VERSION_CODE=.*expo\.android\.versionCode/);
+  assert.match(workflow, /\$CURRENT_VERSION:\$CURRENT_VERSION_CODE:\$NEW_APK/);
+  assert.doesNotMatch(workflow, /1\.4\.6:47:\$NEW_APK/);
+});
