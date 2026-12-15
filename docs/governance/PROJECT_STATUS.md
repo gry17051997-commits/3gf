@@ -70,3 +70,10 @@ Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i
 - [Inwentarz otwartych Pull Requestów](OPEN_PR_INVENTORY_2026-12-15.md)
 
 - [#72 Testy kontraktu centralnego API](https://github.com/gry17051997-commits/3gf/issues/72) dodane do backlogu klienta 3GF.
+
+## Ostatnia walidacja main 3GF
+- Main SHA: `1a5de247`.
+- Build Android APK #290: SUCCESS, w tym application tests, Expo config, APK verify, in-place upgrade compatibility oraz emulator install/upgrade.
+- Link: https://github.com/gry17051997-commits/3gf/actions/runs/49414103080
+- Build #290 wykonał również publikację GitHub Release jako część istniejącego workflow. To wcześniejsza publikacja na main, nie zmiana z bieżącego audytu.
+- Deploy Web #143: SUCCESS na SHA `670aadc1`, czyli innym niż APK #290. Wymagana później walidacja obu artefaktów na jednym SHA.
