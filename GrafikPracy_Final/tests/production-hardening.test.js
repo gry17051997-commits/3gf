@@ -835,3 +835,14 @@ test('APK release workflow runs regression suites before building or publishing'
   assert.ok(workflow.includes('run: npm test'));
   
 });
+
+
+test('all 3GF native and web workflows use the same Frankfurt central API', async () => {
+  const fs = await import('node:fs/promises');
+  for (const name of ['build-apk.yml','pr-validation.yml','web.yml','deploy-web.yml']) {
+    const workflow = await fs.readFile(new URL('../../.github/workflows/' + name, import.meta.url), 'utf8');
+    assert.ok(workflow.includes('EXPO_PUBLIC_API_URL: https://grafik-pracy-api-fra.onrender.com'), name + ' must use Frankfurt API');
+    assert.doesNotMatch(workflow, /secrets\.EXPO_PUBLIC_API_URL/);
+    assert.doesNotMatch(workflow, /https:\/\/grafik-pracy-api\.onrender\.com/);
+  }
+});
