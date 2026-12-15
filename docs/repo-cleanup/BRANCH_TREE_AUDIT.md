@@ -113,3 +113,6 @@ Wszystkie poniższe wartości to liczba plików, których ścieżka lub blob SHA
 4. Usuwanie gałęzi nie jest dostępne przez obecnie użyte narzędzie GitHub w tej sesji. Dlatego raport wskazuje kandydatów, ale nie usuwa refów.
 5. Ponieważ gałęzie mają brak wspólnego przodka, do bezpiecznego odzyskiwania zmian trzeba używać porównania plików/tree SHA lub cherry-pickować konkretne zmiany po ręcznym sprawdzeniu, a nie polegać na zwykłym merge ancestry.
 
+
+## Superseded inventory note: 2026-12-15
+This branch-tree audit is a historical snapshot from 2026-10-15 and covered 78 non-main branches at that time. The current repository inventory has 153 branches. Current exact duplicate tip groups and current priority branch comparisons are recorded in `docs/governance/ECOSYSTEM_AUDIT_2026-12-15.md`. Re-run comparisons before any deletion; the October candidate list is not current.
