@@ -658,10 +658,13 @@ test('offline GPS queue keeps durable bounded samples, expiry and exponential re
 test('queued GPS samples replay in observedAt order with stable idempotency IDs', async () => {
   const fs = await import('node:fs/promises');
   const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  const queuePolicy = await fs.readFile(new URL('../locationQueuePolicy.js', import.meta.url), 'utf8');
   const server = await fs.readFile(new URL('../../backend/server.js', import.meta.url), 'utf8');
   const schema = await fs.readFile(new URL('../../backend/schema.sql', import.meta.url), 'utf8');
   assert.match(service, /queue\.sort\(\(a,b\)=>Number\(a\.payload\.observedAt\)-Number\(b\.payload\.observedAt\)\)/);
-  assert.match(service, /pointId:'gps-'/);
+  assert.match(service, /pointId:buildGpsPointId\(/);
+  assert.match(queuePolicy, /export function buildGpsPointId/);
+  assert.match(queuePolicy, /'gps-'\+Number\(payload\.observedAt\)/);
   assert.match(service, /lastQueueFlushAttemptAt/);
   assert.match(server, /GPS_POINT_ID_REQUIRED/);
   assert.match(server, /ON CONFLICT\(vehicle_id,client_point_id\) DO NOTHING/);
