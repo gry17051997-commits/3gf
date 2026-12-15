@@ -21,7 +21,7 @@ Audyt i porządkowanie ekosystemu. Kod produkcyjny nie jest refaktoryzowany, a m
 - Firebase project: `grafik-pracy-c9006`, współdzielony z GrafikPracyApp.
 - EAS projectId: obecnie wspólny z GrafikPracyApp, do weryfikacji.
 - render.yaml: deklaruje drugi backend i bazę, aktywność usługi niepotwierdzona.
-- Gałęzie: 153.
+- Gałęzie: 154 (snapshot z 15.12.2026).
 - Ostatni potwierdzony APK #290 udany na SHA 1a5de247.
 - Ostatni potwierdzony Deploy Web #143 udany na innym SHA 670aadc1.
 
