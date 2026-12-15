@@ -819,3 +819,10 @@ test('workflow-only and test-only changes use lightweight validation instead of 
   assert.ok(light.includes('npm test'));
   assert.ok(!light.includes('Build release APK'));
 });
+
+
+test('lightweight workflow validation parses every GitHub Actions YAML file', async () => {
+  const fs = await import('node:fs/promises');
+  const workflow = await fs.readFile(new URL('../../.github/workflows/workflow-validation.yml', import.meta.url), 'utf8');
+  assert.ok(workflow.includes('YAML.load_file(file, aliases: true)'));
+});
