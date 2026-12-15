@@ -826,3 +826,12 @@ test('lightweight workflow validation parses every GitHub Actions YAML file', as
   const workflow = await fs.readFile(new URL('../../.github/workflows/workflow-validation.yml', import.meta.url), 'utf8');
   assert.ok(workflow.includes('YAML.load_file(file, aliases: true)'));
 });
+
+
+test('APK release workflow runs regression suites before building or publishing', async () => {
+  const fs = await import('node:fs/promises');
+  const workflow = await fs.readFile(new URL('../../.github/workflows/build-apk.yml', import.meta.url), 'utf8');
+  assert.ok(workflow.includes('name: Run production regression tests'));
+  assert.ok(workflow.includes('run: npm test'));
+  
+});
