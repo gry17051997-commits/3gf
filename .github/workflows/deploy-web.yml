@@ -53,7 +53,7 @@ jobs:
         run: |
           test -n "$FIREBASE_HOSTING_SITE_ID" || { echo "Brak dedykowanego FIREBASE_HOSTING_SITE_ID dla 3GF; deploy przerwany."; exit 1; }
           test "$FIREBASE_HOSTING_SITE_ID" != "grafik-pracy-c9006" || { echo "Odmowa deployu na domyślną witrynę Grafik Pracy."; exit 1; }
-          node -e "const fs=require('fs'); const p='firebase.json'; const c=JSON.parse(fs.readFileSync(p,'utf8')); c.hosting.site=process.env.FIREBASE_HOSTING_SITE_ID; fs.writeFileSync(p,JSON.stringify(c,null,2)+'\n'); console.log('Dedicated 3GF Hosting site configured.')"
+          node -e "const fs=require('fs'); const project='grafik-pracy-c9006'; const site=process.env.FIREBASE_HOSTING_SITE_ID; const p='firebase.json'; const c=JSON.parse(fs.readFileSync(p,'utf8')); c.hosting.target='3gf'; delete c.hosting.site; fs.writeFileSync(p,JSON.stringify(c,null,2)+'\n'); fs.writeFileSync('.firebaserc',JSON.stringify({projects:{default:project},targets:{[project]:{hosting:{'3gf':[site]}}}},null,2)+'\n'); console.log('Dedicated 3GF Hosting deploy target configured.')"
 
       - name: Wdróż Firebase Hosting
         working-directory: GrafikPracy_Final
