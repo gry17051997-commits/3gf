@@ -207,3 +207,30 @@ Dodano `TASKS.md` i `DECISIONS.md` w gałęzi audytowej. Szczegóły zadań pozo
 
 ## Addendum 20: mapa szczegółów trasy 3GF WWW
 - PR #62 nie był mergeable na aktualnym main. Zmianę iframe resize przeniesiono na aktualny main w Draft PR [#73](https://github.com/gry17051997-commits/3gf/pull/73). PR #62 zamknięto jako zastąpiony, bez merge; jego gałąź pozostaje zachowana.
+
+
+## Addendum 3: wznowienie audytu, porównanie gałęzi i infrastruktura (15.12.2026)
+
+### Potwierdzone zasoby Render
+Odczyt workspace `My Workspace`:
+- `grafik-pracy-api-fra`: web service repozytorium GrafikPracyApp, branch `main`, root `backend`, Frankfurt, plan Free.
+- `grafik-pracy-api`: web service tego samego repozytorium/branch/root, Oregon, plan Free.
+- Lista instancji PostgreSQL Render: brak instancji.
+- Nie znaleziono usługi Render wdrażanej z repozytorium 3GF.
+- Nie zmieniono usług, środowisk ani deploymentów. Starszej usługi Oregon nie wyłączać bez potwierdzenia, czy jakikolwiek klient nadal używa jej URL.
+
+### Status integracji
+- Centralny GrafikPracyApp PR #110 pozostaje Draft. Central API Check i PR Validation są SUCCESS; APK w PR Validation został zbudowany i zweryfikowany; CodeQL SUCCESS. Android Runtime Diagnostics był queued. Oddzielny Diagnostic APK zakończył się przez Maven Central HTTP 429 przy pobieraniu Gson, po trzech próbach.
+- PR #115 w GrafikPracyApp pozostaje Draft; walidacja web/Android, APK verify i CodeQL są SUCCESS.
+- 3GF PR #73 dla mapy szczegółów przejazdu pozostaje Draft; PR Validation i CodeQL były in_progress podczas ostatniego odczytu.
+- Brak merge/deploy/publikacji w ramach wznowienia audytu.
+
+### Porównanie gałęzi
+- `fix/warehouse-stop-trip-splitting-and-map-2026-12-10`: 10 ahead / 102 behind; zmiany backendowej kopii segmentacji i testów są materiałem referencyjnym, nie źródłem do wdrożenia w 3GF.
+- `fix/gps-history-build-and-central-api-contract`: 36 ahead / 158 behind; zawiera starszą architekturę i konfigurację, nie scalać całości.
+- `fix/3gf-gps-long-running-stability`: 20 ahead / 87 behind; ostatni commit poprawiał raporty weryfikacji podpisu APK, nie stanowi samodzielnego dowodu poprawy długotrwałego GPS.
+- `feature/trip-history-final-validation-2026-12-06`: 12 ahead / 139 behind; zawiera zmiany UI/backend historii, ale jest mocno rozbieżna z main.
+- Odzyskiwanie zmian ma być selektywne. Właścicielem centralnego API pozostaje GrafikPracyApp, a 3GF pozostaje właścicielem nadajnika GPS i kolejki offline.
+
+### Następny krok
+Po uzyskaniu zielonego CI dla PR #73 i potwierdzeniu centralnego kontraktu API wykonać refaktoryzację modułową 3GF, zaczynając od testów charakterystyki LocationService i offline queue. Nie uruchamiać lokalnego backendu 3GF jako osobnej usługi produkcyjnej.
