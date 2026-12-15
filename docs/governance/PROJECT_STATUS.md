@@ -93,3 +93,9 @@ Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i
 - [PR #73: poprawka ciemnej mapy szczegółów trasy w WWW](https://github.com/gry17051997-commits/3gf/pull/73) jest Draft na aktualnym main; starszy PR #62 zamknięty jako zastąpiony.
 
 - Centralny PR #115 dodaje zabezpieczenie, aby test-only i workflow-only zmiany nie uruchamiały automatycznej publikacji APK/WWW.
+
+
+## Korekta architektury runtime 3GF (15.12.2026)
+- Aktywna ścieżka uruchomienia: `index.js` -> `App.js` -> `TelematicsApp.js`.
+- `AppRuntime.js` jest nieużywany przez aktywny entrypoint, ale nadal ma referencje w testach i workflow. Traktować go jako kandydata na legacy, nie refaktoryzować jako aktywnej aplikacji.
+- Refaktoryzacja 3GF powinna obejmować `TelematicsApp.js`, `LocationService.js`, klienta API i historię tras. Issue #71 zawiera zaktualizowany plan.
