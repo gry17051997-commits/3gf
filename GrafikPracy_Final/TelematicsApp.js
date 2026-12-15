@@ -414,8 +414,15 @@ export default function TelematicsApp(){
 
   const logout=async()=>{
     setBusy(true);
-    try{if(config.enabled===true)await stopVehicleLocationTracking();await apiLogout();}
-    catch{}
+    setError('');
+    try{
+      if(user?.role==='locator'||config.enabled===true)await stopVehicleLocationTracking();
+    }catch(e){
+      setError('Nie udało się bezpiecznie zatrzymać GPS. Sesja i przypisanie urządzenia pozostają aktywne. Spróbuj ponownie.');
+      setBusy(false);
+      return;
+    }
+    try{await apiLogout();}catch{}
     try{await AsyncStorage.removeItem(USER_CACHE_KEY);}catch{}
     setUser(null);setVehicles([]);setSelectedVehicleId('');setConfig({});setDiagnostics({});setBusy(false);
   };
