@@ -26,3 +26,5 @@ Aktualizacja: 2026-12-15
 - [ ] [Centralny API: wymusić dokładnie jednego administratora](https://github.com/gry17051997-commits/GrafikPracyApp/issues/114)
 
 - [ ] GrafikPracyApp CI cleanup: [PR #115](https://github.com/gry17051997-commits/GrafikPracyApp/pull/115)
+
+- [ ] Centralny test 36 role-based fleet access: [PR #115](https://github.com/gry17051997-commits/GrafikPracyApp/pull/115)
