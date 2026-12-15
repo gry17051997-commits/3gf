@@ -59,3 +59,6 @@ Cleanup PR: [#2](https://github.com/gry17051997-commits/3gf/pull/2)
 ## Safety status
 
 No branches were deleted, no APK was published, and no production code was changed. All edits are isolated on the cleanup branch pending review. PR #2 remains open and unmerged.
+
+## Superseded status update: 2026-12-15
+This October 2026 cleanup report is historical. Its statement that PR #2 remains open/unmerged is outdated: PR #2 was merged on 2026-10-16. Its branch count and workflow state are also historical. The current branch inventory is 153 branches and the current ecosystem audit is in `docs/governance/ECOSYSTEM_AUDIT_2026-12-15.md`. Do not use the October report as the current status or delete branches based on its old candidate list.
