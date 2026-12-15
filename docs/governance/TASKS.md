@@ -24,3 +24,5 @@ Aktualizacja: 2026-12-15
 - [ ] [Centralny API: ograniczyć zakres GET /api/assignments](https://github.com/gry17051997-commits/GrafikPracyApp/issues/113)
 
 - [ ] [Centralny API: wymusić dokładnie jednego administratora](https://github.com/gry17051997-commits/GrafikPracyApp/issues/114)
+
+- [ ] GrafikPracyApp CI cleanup: [PR #115](https://github.com/gry17051997-commits/GrafikPracyApp/pull/115)
