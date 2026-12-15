@@ -5,6 +5,7 @@ import {Platform, AppState} from 'react-native';
 import {API_BASE_URL, apiPostGps} from './apiClient';
 import {normalizeVehicleId, distanceMeters} from './locationGeo';
 import {buildGpsPointId, normalizePendingGpsQueue, getGpsQueueRetryDelay, isGpsQueueItemExpired} from './locationQueuePolicy';
+import {createLocationOptions} from './locationOptions';
 export {normalizeVehicleId} from './locationGeo';
 
 export const LOCATION_TASK_NAME='3gf-vehicle-location-v2';
@@ -132,21 +133,7 @@ const getDeviceAssignment=async token=>{
   return assignment;
 };
 
-const LOCATION_OPTIONS={
-  accuracy:Location.Accuracy.High,
-  timeInterval:10000,
-  distanceInterval:0, // wymuszaj okresowy pomiar również podczas postoju
-  deferredUpdatesInterval:0,
-  deferredUpdatesDistance:0,
-  pausesUpdatesAutomatically:false,
-  showsBackgroundLocationIndicator:true,
-  foregroundService:{
-    notificationTitle:'Grafik Pracy • GPS aktywny',
-    notificationBody:'Lokalizacja auta jest udostępniana również przy zablokowanym ekranie.',
-    notificationColor:'#467ff1',
-    killServiceOnDestroy:false
-  }
-};
+const LOCATION_OPTIONS=createLocationOptions(Location.Accuracy.High);
 
 let saveQueue=Promise.resolve();
 async function saveLocationInternal(location){
