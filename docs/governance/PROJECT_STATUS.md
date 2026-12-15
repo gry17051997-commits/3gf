@@ -58,3 +58,5 @@ Dokończyć porównanie gałęzi i PR, potwierdzić rzeczywiste usługi Render i
 ## Skonsolidowany centralny PR GPS
 - Centralny [PR #110](https://github.com/gry17051997-commits/GrafikPracyApp/pull/110) bazuje na `main` i obejmuje segmentację tras, handover SP3 oraz idempotencję kolejki GPS.
 - 3GF pozostaje nadajnikiem GPS i klientem centralnego API. Nie wymaga obecnie zmiany algorytmu kolejki.
+
+- [Pełny inwentarz gałęzi](BRANCH_INVENTORY_2026-12-15.md)
