@@ -688,6 +688,8 @@ test('3GF Firebase Hosting deployment requires a dedicated deploy target and can
   const automatic = await fs.readFile(new URL('../../.github/workflows/web.yml', import.meta.url), 'utf8');
   const manual = await fs.readFile(new URL('../../.github/workflows/deploy-web.yml', import.meta.url), 'utf8');
   assert.match(automatic, /FIREBASE_HOSTING_SITE_ID/);
+  assert.match(automatic, /GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID/);
+  assert.match(automatic, /FIREBASE_HOSTING_SITE_ID\" = \"\$GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID/);
   assert.match(automatic, /grafik-pracy-c9006/);
   assert.match(automatic, /steps\.firebase_credentials\.outputs\.enabled == 'true'/);
   assert.match(automatic, /c\.hosting\.target='3gf'/);
@@ -695,6 +697,7 @@ test('3GF Firebase Hosting deployment requires a dedicated deploy target and can
   assert.match(automatic, /firebase deploy --only hosting:3gf/);
   assert.match(automatic, /Upload web artifact/);
   assert.match(manual, /FIREBASE_HOSTING_SITE_ID/);
+  assert.match(manual, /GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID/);
   assert.match(manual, /Odmowa deployu na domyślną witrynę Grafik Pracy/);
   assert.match(manual, /c\.hosting\.target='3gf'/);
   assert.ok(manual.includes("hosting:{'3gf':[site]}"));
