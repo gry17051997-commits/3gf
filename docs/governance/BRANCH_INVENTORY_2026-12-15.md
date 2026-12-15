@@ -3,8 +3,8 @@ Snapshot: 2026-12-15
 
 - Repository: `https://github.com/gry17051997-commits/3gf`
 - Default branch tip: `1a5de2470043d1647c685347701f8c50da392262`
-- Total branches: **153**
-- Unique tip commits: **148**
+- Total branches: **154**
+- Unique tip commits: **149**
 - Duplicate tip groups: **5**
 - Duplicate branch refs: **10**
 
@@ -135,6 +135,7 @@ This is a point-in-time inventory of branch names and commit tips. It does not i
 | `fix/security-auth-firestore` | `163a487d` | fix | unique |
 | `fix/shared-gps-live-location` | `107b5c68` | fix | unique |
 | `fix/trip-detail-map-render-2026-12` | `6fb8ded6` | fix | unique |
+| `fix/trip-detail-web-map-resize-2026-12-15` | `4c832c3a` | fix | unique |
 | `fix/trip-history-api-endpoints-2026-10-18` | `ace73a6d` | fix | unique |
 | `fix/trip-history-gps-segmentation-2026-10-26` | `db77a1cc` | fix | unique |
 | `fix/trip-route-normalization-2026-10-27` | `8fe63879` | fix | unique |
@@ -149,7 +150,7 @@ This is a point-in-time inventory of branch names and commit tips. It does not i
 | `fix/yanosik-trip-history-2026-10-26` | `c5956b51` | fix | unique |
 | `gemini-audit-package` | `55bca8f1` | root | unique |
 | `governance/development-standards-2026-12` | `212ddee9` | governance | unique |
-| `governance/ecosystem-audit-2026-12-15` | `151dc7d4` | governance | AUDIT |
+| `governance/ecosystem-audit-2026-12-15` | `11c183e8` | governance | AUDIT |
 | `grafik-pracy-2.0` | `4dab49f4` | root | unique |
 | `gry17051997-commits-patch-1` | `58081ff8` | root | unique |
 | `integration/emergent-ui` | `228b8d5f` | integration | unique |
