@@ -183,3 +183,6 @@ Dodano `TASKS.md` i `DECISIONS.md` w gałęzi audytowej. Szczegóły zadań pozo
 - Build #290 opublikował GitHub Release w ramach istniejącego workflow.
 - Deploy Web #143 zakończył się sukcesem, ale na SHA `670aadc1`, więc nie jest to jeden zweryfikowany zestaw Web+APK dla identycznego commita.
 - Link do APK workflow: https://github.com/gry17051997-commits/3gf/actions/runs/49414103080
+
+## Addendum 14: bezpieczeństwo assignments
+- Centralny `GET /api/assignments` obecnie zwraca wszystkie aktywne przypisania dla dowolnego zalogowanego użytkownika. Zakres dostępu jest weryfikowany w issue [GrafikPracyApp #113](https://github.com/gry17051997-commits/GrafikPracyApp/issues/113).
