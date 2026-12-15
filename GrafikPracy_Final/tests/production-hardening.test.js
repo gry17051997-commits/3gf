@@ -682,16 +682,16 @@ test('GPS diagnostics do not write raw coordinates into the diagnostics store', 
 });
 
 
-test('3GF Firebase Hosting deployment requires a dedicated site and cannot overwrite Grafik Pracy default site', async () => {
+test('3GF Firebase Hosting deployment requires a dedicated deploy target and cannot overwrite Grafik Pracy default site', async () => {
   const fs = await import('node:fs/promises');
   const automatic = await fs.readFile(new URL('../../.github/workflows/web.yml', import.meta.url), 'utf8');
   const manual = await fs.readFile(new URL('../../.github/workflows/deploy-web.yml', import.meta.url), 'utf8');
   assert.match(automatic, /FIREBASE_HOSTING_SITE_ID/);
   assert.match(automatic, /grafik-pracy-c9006/);
   assert.match(automatic, /steps\.firebase_credentials\.outputs\.enabled == 'true'/);
-  assert.match(automatic, /c\.hosting\.site=process\.env\.FIREBASE_HOSTING_SITE_ID/);
-  assert.match(automatic, /Upload web artifact/);
+  assert.match(automatic, /c\\.hosting\\.target='3gf'/);
+  assert.match(automatic, /Upload web artifact/);\n  assert.match(automatic, /targets:\\{\\[project\\]:\\{hosting:\\{'3gf':\\[site\\]\\}\\}\\}/);
   assert.match(manual, /FIREBASE_HOSTING_SITE_ID/);
   assert.match(manual, /Odmowa deployu na domyślną witrynę Grafik Pracy/);
-  assert.match(manual, /c\.hosting\.site=process\.env\.FIREBASE_HOSTING_SITE_ID/);
+  assert.match(manual, /c\\.hosting\\.target='3gf'/);
 });
