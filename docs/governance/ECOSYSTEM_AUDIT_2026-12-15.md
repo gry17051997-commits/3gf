@@ -234,3 +234,6 @@ Odczyt workspace `My Workspace`:
 
 ### Następny krok
 Po uzyskaniu zielonego CI dla PR #73 i potwierdzeniu centralnego kontraktu API wykonać refaktoryzację modułową 3GF, zaczynając od testów charakterystyki LocationService i offline queue. Nie uruchamiać lokalnego backendu 3GF jako osobnej usługi produkcyjnej.
+
+## Addendum 21: automatyczna publikacja centralnego repo
+- PR GrafikPracyApp #115 wyklucza zmiany test-only i workflow-only z triggerów APK release i WWW deploy. To zapobiega przypadkowej publikacji podczas porządkowania CI.
