@@ -713,3 +713,14 @@ test('APK upgrade validation derives the current version and versionCode from ap
   assert.match(workflow, /\$CURRENT_VERSION:\$CURRENT_VERSION_CODE:\$NEW_APK/);
   assert.doesNotMatch(workflow, /1\.4\.6:47:\$NEW_APK/);
 });
+
+
+test('APK release workflow ignores test-only changes and remains manually runnable', async () => {
+  const fs = await import('node:fs/promises');
+  const workflow = await fs.readFile(new URL('../../.github/workflows/build-apk.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /GrafikPracy_Final\\/\\*\\*/);
+  assert.match(workflow, /!GrafikPracy_Final\\/tests\\/\\*\\*/);
+  assert.match(workflow, /!GrafikPracy_Final\\/\\*\\*\\/\\*\\.test\\.js/);
+  assert.match(workflow, /!GrafikPracy_Final\\/\\*\\*\\/\\*\\*\\/\\*\\*/);
+});
