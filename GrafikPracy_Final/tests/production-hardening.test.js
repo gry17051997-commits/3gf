@@ -776,3 +776,10 @@ test('APK release gate supports manual retries but refuses an existing release t
   assert.ok(workflow.includes('gh release view "$RELEASE_TAG"'));
   assert.ok(workflow.includes('Refusing to overwrite a published APK'));
 });
+
+
+test('APK release workflow is restricted to main', async () => {
+  const fs = await import('node:fs/promises');
+  const workflow = await fs.readFile(new URL('../../.github/workflows/build-apk.yml', import.meta.url), 'utf8');
+  assert.ok(workflow.includes("if: github.ref == 'refs/heads/main'"));
+});
