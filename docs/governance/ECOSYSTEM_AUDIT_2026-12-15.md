@@ -142,3 +142,8 @@ Na podstawie pełnej listy refs GitHub:
 
 ### Rejestry
 Dodano `TASKS.md` i `DECISIONS.md` w gałęzi audytowej. Szczegóły zadań pozostają w GitHub Issues.
+
+## Addendum 6: centralna implementacja handoveru SP3
+- Centralny resolver jest rozwijany w PR [#108](https://github.com/gry17051997-commits/GrafikPracyApp/pull/108), opartym na PR #107.
+- Reguła pozostaje zgodna z wymaganiem: zmiana wyłącznie po postoju na SP3; brak zmiany przy samym przejeździe przez geofence; brak dodatkowego progu prędkości; następny pracownik może być przypisany do 30 minut przed startem zmiany.
+- Nie zmieniono produkcyjnego API ani nie wdrożono nowego APK.
