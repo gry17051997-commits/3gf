@@ -1,18 +1,26 @@
 name: Workflow and Test Validation
 
 on:
+  push:
+    branches: ['main']
+    paths:
+      - '.github/workflows/**'
+      - 'GrafikPracy_Final/tests/**'
+      - 'GrafikPracy_Final/**/*.test.js'
+      - 'backend/**/*.test.js'
   pull_request:
     branches: ['main']
     paths:
       - '.github/workflows/**'
       - 'GrafikPracy_Final/tests/**'
       - 'GrafikPracy_Final/**/*.test.js'
+      - 'backend/**/*.test.js'
 
 permissions:
   contents: read
 
 concurrency:
-  group: 3gf-workflow-validation-${{ github.event.pull_request.number }}
+  group: 3gf-workflow-validation-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -34,8 +42,12 @@ jobs:
           cache-dependency-path: GrafikPracy_Final/package-lock.json
       - name: Validate workflow YAML syntax
         working-directory: .
-        run: ruby -e 'require "yaml"; Dir.glob(".github/workflows/*.yml").each { |file| YAML.load_file(file, aliases: true); puts "YAML OK: #{file}" }'
+        run: |
+          ruby -e 'require "yaml"; Dir.glob(".github/workflows/*.yml").each { |file| YAML.load_file(file, aliases: true); puts "YAML OK: #{file}" }'
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Run production regression tests
         run: npm test
+      - name: Run backend regression tests
+        working-directory: .
+        run: node --test backend/*.test.js
