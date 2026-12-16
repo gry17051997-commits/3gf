@@ -141,6 +141,9 @@ jobs:
 
       - name: Generate Android project
         run: npx expo prebuild --platform android --no-install --non-interactive
+      - name: Configure resilient Maven Central mirror
+        working-directory: GrafikPracy_Final
+        run: python3 scripts/configure-maven-mirror.py
 
       - name: Build release APK
         working-directory: GrafikPracy_Final/android
