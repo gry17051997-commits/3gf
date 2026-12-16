@@ -111,7 +111,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     if (!vehicleId) { setTrips([]); setWarehouseStops([]); return () => { active = false; }; }
     loadTrips();
     const timer = setInterval(() => loadTrips(), 30000);
-    return () => { active = false; requestSequenceRef.current++; clearInterval(timer); };
+    return () => { active = false; requestSequenceRef.current++; detailRequestSequenceRef.current++; clearInterval(timer); };
   }, [vehicleId,historyRange]);
   const stats = useMemo(()=>buildDriverStats(trips,statsPeriod,statsDriver),[trips,statsPeriod,statsDriver]);
   const refreshTrips = async () => {
