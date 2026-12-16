@@ -40,6 +40,8 @@ test('trip list and trip detail response shapes match the active 3GF client', as
   assert.match(backend, /app\.get\('\/api\/gps\/:vehicleId\/trips'/);
   assert.match(backend, /trips:buildTrips\(/);
   assert.match(backend, /warehouseStops:buildWarehouseStops\(/);
+  assert.match(backend, /shiftDate: String\(rows\[0\]/);
+  assert.match(backend, /shiftNumber: rows\[0\]\?\.shift_number/);
   assert.match(backend, /app\.get\('\/api\/gps\/:vehicleId\/trips\/:tripId'/);
   assert.match(backend, /matchedSegments:matching\.matchedSegments/);
   assert.match(panel, /setWarehouseStops\(data\.warehouseStops\s*\|\|\s*\[\]\)/);
