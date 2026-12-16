@@ -7,6 +7,7 @@ import {normalizeVehicleId, distanceMeters} from './locationGeo';
 import {buildGpsPointId, normalizePendingGpsQueue, getGpsQueueRetryDelay, isGpsQueueItemExpired} from './locationQueuePolicy';
 import {createLocationOptions} from './locationOptions';
 import {evaluateTrackingHealth} from './locationRecoveryPolicy';
+import {evaluateTrackingStart,evaluateTrackingPermissions,evaluateTrackingTaskTransition,shouldStopTrackingTask} from './locationLifecyclePolicy';
 export {normalizeVehicleId} from './locationGeo';
 
 export const LOCATION_TASK_NAME='3gf-vehicle-location-v2';
@@ -209,21 +210,27 @@ export async function saveVehicleLocationAssignment(registration){
 }
 
 export async function startVehicleLocationTracking({vehicleId,registration}={}){
-  if(Platform.OS==='web')return {ok:false,reason:'web'};
-  if(AppState.currentState!=='active')return {ok:false,reason:'app-not-active'};
-  if(!API_BASE_URL)return {ok:false,reason:'api-not-configured'};
+  const preflight=evaluateTrackingStart({platform:Platform.OS,appActive:AppState.currentState==='active',apiConfigured:Boolean(API_BASE_URL)});
+  if(!preflight.ok && preflight.reason!=='device-not-assigned')return preflight;
   const token=await getLocationDeviceToken();
+  const tokenCheck=evaluateTrackingStart({platform:Platform.OS,appActive:AppState.currentState==='active',apiConfigured:Boolean(API_BASE_URL),tokenPresent:Boolean(token)});
+  if(!tokenCheck.ok && tokenCheck.reason!=='device-not-assigned')return tokenCheck;
   if(!token)return {ok:false,reason:'device-token-missing'};
   const assignment=await getDeviceAssignment(token);
-  if(!assignment?.vehicleId)return {ok:false,reason:'device-not-assigned'};
+  const assignmentCheck=evaluateTrackingStart({platform:Platform.OS,appActive:AppState.currentState==='active',apiConfigured:Boolean(API_BASE_URL),tokenPresent:true,assignmentVehicleId:assignment?.vehicleId});
+  if(!assignmentCheck.ok)return assignmentCheck;
   // Centralne przypisanie z API jest jedynym źródłem prawdy.
   // Lokalnie zapisany numer auta może być nieaktualny po zmianie przypisania
   // przez administratora, dlatego nie blokujemy startu GPS porównaniem z cache.
   const fg=await Location.requestForegroundPermissionsAsync();
-  if(fg.status!=='granted')return {ok:false,reason:'foreground-permission'};
-  if(!(await Location.hasServicesEnabledAsync()))return {ok:false,reason:'location-services-disabled'};
+  let permissionCheck=evaluateTrackingPermissions({foreground:fg.status,servicesEnabled:true,background:'granted'});
+  if(!permissionCheck.ok)return permissionCheck;
+  const servicesEnabled=await Location.hasServicesEnabledAsync();
+  permissionCheck=evaluateTrackingPermissions({foreground:fg.status,servicesEnabled,background:'granted'});
+  if(!permissionCheck.ok)return permissionCheck;
   const bg=await Location.requestBackgroundPermissionsAsync();
-  if(bg.status!=='granted')return {ok:false,reason:'background-permission'};
+  permissionCheck=evaluateTrackingPermissions({foreground:fg.status,servicesEnabled,background:bg.status});
+  if(!permissionCheck.ok)return permissionCheck;
   const old=await getConfig();
   await AsyncStorage.setItem(LOCATION_CONFIG_KEY,JSON.stringify({...old,enabled:true,optionsVersion:LOCATION_OPTIONS_VERSION,vehicleId:normalizeVehicleId(assignment.vehicleId),registration:assignment.registration||registration||''}));
   const alreadyRunning=await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME);
@@ -240,7 +247,8 @@ export async function startVehicleLocationTracking({vehicleId,registration}={}){
 }
 
 export async function stopVehicleLocationTracking(){
-  if(Platform.OS!=='web'&&await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME))await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
+  const running=Platform.OS!=='web'&&await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME);
+  if(shouldStopTrackingTask({platform:Platform.OS,running}))await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
   const old=await getConfig();
   await AsyncStorage.setItem(LOCATION_CONFIG_KEY,JSON.stringify({...old,enabled:false}));
   await AsyncStorage.removeItem(LOCATION_CURRENT_KEY);
@@ -300,7 +308,8 @@ async function ensureVehicleLocationTrackingInternal() {
   let restarted = false;
   const optionsChanged = Number(cfg.optionsVersion || 0) !== LOCATION_OPTIONS_VERSION;
 
-  if (running && (optionsChanged || restartForStale)) {
+  const taskTransition=evaluateTrackingTaskTransition({running,optionsChanged,restartForStale});
+  if (taskTransition.stop) {
     try {
       await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
       running = false;
@@ -323,7 +332,7 @@ async function ensureVehicleLocationTrackingInternal() {
     }
   }
 
-  if (!running) {
+  if (!running && taskTransition.start) {
     await Location.startLocationUpdatesAsync(LOCATION_TASK_NAME, LOCATION_OPTIONS);
     restarted = true;
     const recoveredAt = Date.now();
@@ -412,7 +421,8 @@ export async function forceRestartVehicleLocationTracking() {
   if (cfg.enabled !== true) return { ok: false, reason: 'disabled' };
 
   try {
-    if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME)) {
+    const running=await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME);
+    if (shouldStopTrackingTask({platform:Platform.OS,running})) {
       await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
     }
   } catch (e) {
