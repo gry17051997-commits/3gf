@@ -47,7 +47,26 @@ def matching_brace(source: str, opening: int) -> int:
 def inject_repository(source: str, block_name: str, mirror: str) -> str:
     match = re.search(r"\b" + re.escape(block_name) + r"\s*\{", source)
     if not match:
-        raise SystemExit(f"Expected {block_name} block is missing from settings.gradle.")
+        if block_name == "dependencyResolutionManagement":
+            repositories = (
+                "\\n    repositories {\\n"
+                "        " + mirror + "\\n"
+                "        google()\\n"
+                "        mavenCentral()\\n"
+                "    }\\n"
+            )
+        elif block_name == "pluginManagement":
+            repositories = (
+                "\\n    repositories {\\n"
+                "        " + mirror + "\\n"
+                "        google()\\n"
+                "        gradlePluginPortal()\\n"
+                "        mavenCentral()\\n"
+                "    }\\n"
+            )
+        else:
+            raise SystemExit(f"Expected {block_name} block is missing from settings.gradle.")
+        return source.rstrip() + "\\n\\n" + block_name + " {" + repositories + "}\\n"
 
     block_open = source.find("{", match.start())
     block_close = matching_brace(source, block_open)
