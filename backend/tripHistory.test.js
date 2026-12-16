@@ -208,10 +208,15 @@ test('warehouse dwell is a separate ten-minute history event, not trip duration'
     point(304,'2026-10-17T08:12:00Z',50.9990,16.9680,0),
     point(305,'2026-10-17T08:13:00Z',51.0020,16.9680,10)
   ];
-  const stops=buildWarehouseStops(rows);
+  const shift={driver_key:'P',shift_date:'2026-10-17',shift_number:2};
+  const assignedRows=rows.map(row=>({...row,...shift}));
+  const stops=buildWarehouseStops(assignedRows);
   assert.equal(stops.length,1);
   assert.equal(stops[0].warehouseName,'PNT B');
   assert.ok(stops[0].durationSeconds>=10*60);
+  assert.equal(stops[0].driverKey,'P');
+  assert.equal(stops[0].shiftDate,'2026-10-17');
+  assert.equal(stops[0].shiftNumber,2);
 });
 test('a route outside a warehouse is not marked completed after a long GPS gap',()=>{
   const rows=[
@@ -239,4 +244,16 @@ test('long stop away from warehouses does not split a trip', () => {
   const trips=buildTrips(rows,{includePoints:true});
   assert.equal(trips.length,1);
   assert.equal(trips[0].pointCount,7);
+});
+
+test('buildTrips preserves assigned shift date and number for history filters', () => {
+  const shift={driver_key:'M',shift_date:'2026-10-17',shift_number:2};
+  const rows=[
+    {...point(400,'2026-10-17T08:00:00Z',51,17,10),...shift},
+    {...point(401,'2026-10-17T08:00:30Z',51.0055,17,12),...shift}
+  ];
+  const [trip]=buildTrips(rows);
+  assert.equal(trip.driverKey,'M');
+  assert.equal(trip.shiftDate,'2026-10-17');
+  assert.equal(trip.shiftNumber,2);
 });
