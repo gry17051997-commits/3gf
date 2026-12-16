@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 ANDROID = Path("android")
 MIRROR_URL = "https://maven-central.storage-download.googleapis.com/maven2/"
@@ -9,35 +10,43 @@ if not ANDROID.is_dir():
 changed = []
 occurrences = 0
 
-for path in ANDROID.rglob("*"):
-    if not path.is_file() or path.suffix not in {".gradle", ".kts"}:
-        continue
 
-    original = path.read_text(encoding="utf-8")
-    lines = original.splitlines(keepends=True)
+def configure_file(path: Path) -> int:
+    text = path.read_text(encoding="utf-8")
+    if MIRROR_URL in text:
+        return 0
+
     if path.suffix == ".kts":
         mirror = f'maven {{ url = uri("{MIRROR_URL}") }}'
     else:
         mirror = f"maven {{ url '{MIRROR_URL}' }}"
 
-    updated = []
-    previous_was_mirror = False
-    file_occurrences = 0
+    # Handle both standalone and inline forms such as:
+    # google(); mavenCentral(); gradlePluginPortal()
+    pattern = re.compile(r"\bmavenCentral\b\s*(?:\(\s*\))?")
+    updated, count = pattern.subn(lambda match: mirror + "\n" + match.group(0), text)
 
-    for line in lines:
-        is_maven_central = "mavenCentral()" in line
-        if is_maven_central and not previous_was_mirror and MIRROR_URL not in line:
-            indent = line[:len(line) - len(line.lstrip(" \t"))]
-            newline = "\n" if line.endswith("\n") else ""
-            updated.append(f"{indent}{mirror}{newline}")
-            file_occurrences += 1
-        updated.append(line)
-        previous_was_mirror = MIRROR_URL in line
+    # Some Expo/Gradle templates omit mavenCentral() from settings.gradle.
+    # In that case, add the mirror to each declared repositories block.
+    if count == 0:
+        block_pattern = re.compile(r"(?m)^(\s*)repositories\s*\{")
+        def add_to_block(match):
+            indent = match.group(1) + "    "
+            return match.group(0) + "\n" + indent + mirror
+        updated, count = block_pattern.subn(add_to_block, text)
 
-    if file_occurrences:
-        path.write_text("".join(updated), encoding="utf-8")
+    if count:
+        path.write_text(updated, encoding="utf-8")
+    return count
+
+
+for path in ANDROID.rglob("*"):
+    if not path.is_file() or path.suffix not in {".gradle", ".kts"}:
+        continue
+    count = configure_file(path)
+    if count:
         changed.append(str(path))
-        occurrences += file_occurrences
+        occurrences += count
 
 settings_candidates = [ANDROID / "settings.gradle", ANDROID / "settings.gradle.kts"]
 settings = next((path for path in settings_candidates if path.exists()), None)
@@ -47,7 +56,8 @@ if settings is None:
 settings_text = settings.read_text(encoding="utf-8")
 if MIRROR_URL not in settings_text:
     raise SystemExit(
-        "Maven Central mirror was not added to settings.gradle plugin/dependency repositories."
+        "Could not add Maven Central mirror to generated settings.gradle. "
+        "The file has no supported repositories block."
     )
 
 print(
