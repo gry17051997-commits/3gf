@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 1,
+  "description": "Deterministyczne przykłady kontraktu GPS centralnego API. Dane syntetyczne, bez danych użytkowników.",
+  "gpsIngest": {
+    "request": {
+      "latitude": 50.9946,
+      "longitude": 16.9483,
+      "accuracy": 5,
+      "altitude": 120,
+      "speed": 10,
+      "heading": 90,
+      "observedAt": 1792224000000,
+      "pointId": "fixture-device-2026-10-17T080000Z"
+    },
+    "acceptedResponse": {
+      "ok": true,
+      "duplicate": false,
+      "vehicleId": "vehicle-fixture",
+      "registration": "TEST-001",
+      "observedAt": "2026-10-17T08:00:00.000Z"
+    },
+    "duplicateRetryResponse": {
+      "ok": true,
+      "duplicate": true,
+      "vehicleId": "vehicle-fixture",
+      "registration": "TEST-001",
+      "observedAt": "2026-10-17T08:00:00.000Z"
+    }
+  },
+  "tripPoints": [
+    {
+      "id": 9001,
+      "observed_at": "2026-10-17T08:00:00.000Z",
+      "latitude": 50.9946,
+      "longitude": 16.9483,
+      "accuracy": 5,
+      "altitude": 120,
+      "speed": 10,
+      "heading": 90,
+      "received_at": "2026-10-17T08:00:01.000Z",
+      "driver_key": "P",
+      "shift_date": "2026-10-17",
+      "shift_number": 1
+    },
+    {
+      "id": 9002,
+      "observed_at": "2026-10-17T08:00:30.000Z",
+      "latitude": 50.9966,
+      "longitude": 16.956,
+      "accuracy": 5,
+      "altitude": 120,
+      "speed": 12,
+      "heading": 90,
+      "received_at": "2026-10-17T08:00:31.000Z",
+      "driver_key": "P",
+      "shift_date": "2026-10-17",
+      "shift_number": 1
+    },
+    {
+      "id": 9003,
+      "observed_at": "2026-10-17T08:01:00.000Z",
+      "latitude": 50.9987,
+      "longitude": 16.9646,
+      "accuracy": 5,
+      "altitude": 120,
+      "speed": 10,
+      "heading": 90,
+      "received_at": "2026-10-17T08:01:01.000Z",
+      "driver_key": "P",
+      "shift_date": "2026-10-17",
+      "shift_number": 1
+    }
+  ],
+  "warehouseStopPoints": [
+    {
+      "id": 9010,
+      "observed_at": "2026-10-17T08:02:00.000Z",
+      "latitude": 50.9987,
+      "longitude": 16.9646,
+      "accuracy": 5,
+      "speed": 0,
+      "driver_key": "P",
+      "shift_date": "2026-10-17",
+      "shift_number": 1
+    },
+    {
+      "id": 9011,
+      "observed_at": "2026-10-17T08:07:00.000Z",
+      "latitude": 50.9987,
+      "longitude": 16.9646,
+      "accuracy": 5,
+      "speed": 0,
+      "driver_key": "P",
+      "shift_date": "2026-10-17",
+      "shift_number": 1
+    },
+    {
+      "id": 9012,
+      "observed_at": "2026-10-17T08:13:00.000Z",
+      "latitude": 50.9987,
+      "longitude": 16.9646,
+      "accuracy": 5,
+      "speed": 0,
+      "driver_key": "P",
+      "shift_date": "2026-10-17",
+      "shift_number": 1
+    }
+  ],
+  "tripListResponse": {
+    "vehicleId": "vehicle-fixture",
+    "registration": "TEST-001",
+    "trips": [
+      {
+        "id": "trip-9001",
+        "vehicleId": "vehicle-fixture",
+        "driverKey": "P",
+        "driverName": "Paweł",
+        "shiftDate": "2026-10-17",
+        "shiftNumber": 1,
+        "startedAt": "2026-10-17T08:00:00.000Z",
+        "endedAt": "2026-10-17T08:01:00.000Z",
+        "pointCount": 3,
+        "distanceKm": 1.23,
+        "durationSeconds": 60,
+        "drivingSeconds": 60,
+        "stopSeconds": 0,
+        "averageSpeedKmh": 73.7,
+        "maxSpeedKmh": 43.2,
+        "stops": []
+      }
+    ],
+    "warehouseStops": [
+      {
+        "id": "warehouse-stop-9010",
+        "type": "warehouse_stop",
+        "warehouseName": "PNT A",
+        "startedAt": "2026-10-17T08:02:00.000Z",
+        "endedAt": "2026-10-17T08:13:00.000Z",
+        "durationSeconds": 660,
+        "vehicleId": "vehicle-fixture",
+        "driverKey": "P",
+        "shiftDate": "2026-10-17",
+        "shiftNumber": 1
+      }
+    ]
+  },
+  "tripDetailResponse": {
+    "vehicleId": "vehicle-fixture",
+    "registration": "TEST-001",
+    "trip": {
+      "id": "trip-9001",
+      "vehicleId": "vehicle-fixture",
+      "driverKey": "P",
+      "shiftDate": "2026-10-17",
+      "shiftNumber": 1,
+      "startedAt": "2026-10-17T08:00:00.000Z",
+      "endedAt": "2026-10-17T08:01:00.000Z",
+      "pointCount": 3,
+      "points": [
+        {
+          "id": "9001",
+          "latitude": 50.9946,
+          "longitude": 16.9483,
+          "accuracy": 5,
+          "altitude": 120,
+          "speedKmh": 36,
+          "heading": 90,
+          "driverKey": "P",
+          "observedAt": "2026-10-17T08:00:00.000Z"
+        },
+        {
+          "id": "9002",
+          "latitude": 50.9966,
+          "longitude": 16.956,
+          "accuracy": 5,
+          "altitude": 120,
+          "speedKmh": 43.2,
+          "heading": 90,
+          "driverKey": "P",
+          "observedAt": "2026-10-17T08:00:30.000Z"
+        },
+        {
+          "id": "9003",
+          "latitude": 50.9987,
+          "longitude": 16.9646,
+          "accuracy": 5,
+          "altitude": 120,
+          "speedKmh": 36,
+          "heading": 90,
+          "driverKey": "P",
+          "observedAt": "2026-10-17T08:01:00.000Z"
+        }
+      ]
+    }
+  }
+}
