@@ -34,3 +34,28 @@ test('GPS queue expiration uses queuedAt with observedAt fallback and strict age
   assert.equal(isGpsQueueItemExpired({queuedAt:100,payload:{observedAt:1}},101+maxAge,maxAge),true);
   assert.equal(isGpsQueueItemExpired({payload:{observedAt:100}},101+maxAge,maxAge),true);
 });
+
+test('normalizePendingGpsQueue repairs invalid retry metadata without dropping GPS payloads', () => {
+  const queue = normalizePendingGpsQueue([
+    {queuedAt:'corrupt',attempts:'NaN',nextAttemptAt:'later',payload:{observedAt:1234,latitude:51.1,longitude:16.9}},
+    {queuedAt:2000,attempts:2.9,nextAttemptAt:3000,payload:{observedAt:1500,latitude:51.2,longitude:16.8}}
+  ]);
+  assert.equal(queue.length,2);
+  assert.equal(queue[0].queuedAt,1234);
+  assert.equal(queue[0].attempts,0);
+  assert.equal(queue[0].nextAttemptAt,0);
+  assert.equal(queue[0].payload.observedAt,1234);
+  assert.equal(queue[1].queuedAt,2000);
+  assert.equal(queue[1].attempts,2);
+  assert.equal(queue[1].nextAttemptAt,3000);
+  assert.equal(queue[1].payload.observedAt,1500);
+});
+
+test('normalizePendingGpsQueue preserves valid zero retry state and falls back only for invalid metadata', () => {
+  const queue = normalizePendingGpsQueue([
+    {queuedAt:0,attempts:0,nextAttemptAt:0,payload:{observedAt:4321,latitude:51,longitude:16}}
+  ]);
+  assert.equal(queue[0].queuedAt,4321);
+  assert.equal(queue[0].attempts,0);
+  assert.equal(queue[0].nextAttemptAt,0);
+});
