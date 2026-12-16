@@ -472,11 +472,16 @@ test('GPS recovery is based on missing local fixes, never on an offline upload a
   const fs = await import('node:fs/promises');
   const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
   assert.match(service, /const STALE_THRESHOLD_MS = 4 \* 60 \* 1000/);
-  assert.match(service, /distanceInterval:0/);
-  assert.match(service, /const isStale = taskStale;/);
-  assert.match(service, /const restartForStale = taskStale && !recoveryCooldown;/);
+  const optionsModule = await fs.readFile(new URL('../locationOptions.js', import.meta.url), 'utf8');
+  assert.match(service, /createLocationOptions\(Location\.Accuracy\.High\)/);
+  assert.match(optionsModule, /distanceInterval:0/);
+  assert.match(optionsModule, /pausesUpdatesAutomatically:false/);
+  const recoveryPolicy = await fs.readFile(new URL('../locationRecoveryPolicy.js', import.meta.url), 'utf8');
+  assert.match(service, /evaluateTrackingHealth\(/);
+  assert.match(recoveryPolicy, /const isStale = taskStale/);
+  assert.match(recoveryPolicy, /const restartForStale = taskStale && !recoveryCooldown/);
   assert.match(service, /uploadStale,\s*vehicleId: assignment\.vehicleId/);
-  assert.doesNotMatch(service, /const isStale = taskStale \|\| uploadStale/);
+  assert.doesNotMatch(recoveryPolicy, /taskStale\s*\|\|\s*uploadStale/);
 });
 
 test('GPS recovery calls are serialized to prevent overlapping stop/start operations', async () => {
@@ -658,10 +663,13 @@ test('offline GPS queue keeps durable bounded samples, expiry and exponential re
 test('queued GPS samples replay in observedAt order with stable idempotency IDs', async () => {
   const fs = await import('node:fs/promises');
   const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  const queuePolicy = await fs.readFile(new URL('../locationQueuePolicy.js', import.meta.url), 'utf8');
   const server = await fs.readFile(new URL('../../backend/server.js', import.meta.url), 'utf8');
   const schema = await fs.readFile(new URL('../../backend/schema.sql', import.meta.url), 'utf8');
   assert.match(service, /queue\.sort\(\(a,b\)=>Number\(a\.payload\.observedAt\)-Number\(b\.payload\.observedAt\)\)/);
-  assert.match(service, /pointId:'gps-'/);
+  assert.match(service, /pointId:buildGpsPointId\(/);
+  assert.match(queuePolicy, /export function buildGpsPointId/);
+  assert.match(queuePolicy, /'gps-'\+Number\(payload\.observedAt\)/);
   assert.match(service, /lastQueueFlushAttemptAt/);
   assert.match(server, /GPS_POINT_ID_REQUIRED/);
   assert.match(server, /ON CONFLICT\(vehicle_id,client_point_id\) DO NOTHING/);

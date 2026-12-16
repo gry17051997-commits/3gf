@@ -3,6 +3,11 @@ import * as TaskManager from 'expo-task-manager';
 import * as Location from 'expo-location';
 import {Platform, AppState} from 'react-native';
 import {API_BASE_URL, apiPostGps} from './apiClient';
+import {normalizeVehicleId, distanceMeters} from './locationGeo';
+import {buildGpsPointId, normalizePendingGpsQueue, getGpsQueueRetryDelay, isGpsQueueItemExpired} from './locationQueuePolicy';
+import {createLocationOptions} from './locationOptions';
+import {evaluateTrackingHealth} from './locationRecoveryPolicy';
+export {normalizeVehicleId} from './locationGeo';
 
 export const LOCATION_TASK_NAME='3gf-vehicle-location-v2';
 export const LOCATION_CONFIG_KEY='3gf-location-config-v2';
@@ -17,7 +22,7 @@ const MAX_GPS_QUEUE_FLUSH_PER_PASS = 20;
 const RECOVERY_COOLDOWN_MS = 2 * 60 * 1000;
 let ensureTrackingPromise = null;
 
-export const normalizeVehicleId=value=>String(value||'').trim().toUpperCase().replace(/[^A-Z0-9ĄĆĘŁŃÓŚŹŻ]+/gi,'_').slice(0,40)||'SLUZBOWY';
+
 
 const getConfig=async()=>{try{const raw=await AsyncStorage.getItem(LOCATION_CONFIG_KEY);return raw?JSON.parse(raw):{};}catch{return{};}};
 export const getLocationDeviceToken=()=>AsyncStorage.getItem(LOCATION_DEVICE_TOKEN_KEY);
@@ -31,7 +36,7 @@ const readPendingGpsQueue=async()=>{
   try{
     const raw=await AsyncStorage.getItem(LOCATION_PENDING_QUEUE_KEY);
     const parsed=raw?JSON.parse(raw):[];
-    return Array.isArray(parsed)?parsed.filter(x=>x&&x.payload&&Number.isFinite(Number(x.payload.observedAt))).map(x=>({...x,payload:{...x.payload,pointId:String(x.payload.pointId||('gps-'+Number(x.payload.observedAt)+'-'+Number(x.payload.latitude).toFixed(6)+'-'+Number(x.payload.longitude).toFixed(6)))}})):[];
+    return normalizePendingGpsQueue(parsed);
   }catch{return[];}
 };
 const writePendingGpsQueue=async queue=>{
@@ -48,7 +53,7 @@ const enqueuePendingGps=async(payload,vehicleId)=>{
   const before=queue.length;
   queue=queue.filter(item=>normalizeVehicleId(item.vehicleId)===normalizedVehicleId);
   if(before!==queue.length)await incrementDiagnostic('pendingGpsQueueAssignmentDiscarded',before-queue.length);
-  const pointId=String(payload.pointId||('gps-'+Number(payload.observedAt)+'-'+Number(payload.latitude).toFixed(6)+'-'+Number(payload.longitude).toFixed(6)));
+  const pointId=buildGpsPointId(payload);
   if(queue.some(item=>item.payload?.pointId===pointId))return;
   if(queue.length>=MAX_PENDING_GPS_POINTS){
     queue.shift();
@@ -68,7 +73,7 @@ const flushPendingGpsQueue=async(token,vehicleId)=>{
     const fresh=[],discardedAssignment=[],discardedAge=[];
     for(const item of queue){
       if(normalizeVehicleId(item.vehicleId)!==normalizedVehicleId)discardedAssignment.push(item);
-      else if(now-Number(item.queuedAt||item.payload.observedAt)>MAX_PENDING_GPS_AGE_MS)discardedAge.push(item);
+      else if(isGpsQueueItemExpired(item,now,MAX_PENDING_GPS_AGE_MS))discardedAge.push(item);
       else fresh.push(item);
     }
     queue=fresh.sort((a,b)=>Number(a.payload.observedAt)-Number(b.payload.observedAt));
@@ -87,7 +92,7 @@ const flushPendingGpsQueue=async(token,vehicleId)=>{
         await patchDiagnostics({lastQueueUploadAt:Date.now(),lastSuccessfulQueueFlushAt:Date.now(),lastQueueUploadError:null});
       }catch(error){
         const attempts=Number(item.attempts||0)+1;
-        const delay=Math.min(GPS_QUEUE_RETRY_BASE_MS*(2**Math.min(attempts-1,7)),GPS_QUEUE_RETRY_MAX_MS);
+        const delay=getGpsQueueRetryDelay(attempts,GPS_QUEUE_RETRY_BASE_MS,GPS_QUEUE_RETRY_MAX_MS);
         queue[0]={...item,attempts,nextAttemptAt:at+delay,lastErrorAt:at};
         await writePendingGpsQueue(queue);
         await patchDiagnostics({lastQueueUploadError:String(error?.message||error||'unknown').slice(0,240),lastQueueUploadErrorAt:at,pendingGpsQueueRetries:(Number((await getLocationDiagnostics()).pendingGpsQueueRetries)||0)+1});
@@ -100,7 +105,7 @@ const flushPendingGpsQueue=async(token,vehicleId)=>{
 };
 export const setLocationDeviceToken=async token=>{const value=String(token||'').trim();if(value)await AsyncStorage.setItem(LOCATION_DEVICE_TOKEN_KEY,value);else await AsyncStorage.removeItem(LOCATION_DEVICE_TOKEN_KEY);return value;};
 
-const distanceMeters=(a,b)=>{if(!a||!b)return Infinity;const R=6371000,p1=a.latitude*Math.PI/180,p2=b.latitude*Math.PI/180,dp=(b.latitude-a.latitude)*Math.PI/180,dl=(b.longitude-a.longitude)*Math.PI/180,x=Math.sin(dp/2)**2+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;return 2*R*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));};
+
 
 const getDeviceAssignment=async token=>{
   if(!API_BASE_URL||!token)throw new Error('GPS_DEVICE_CONFIGURATION_MISSING');
@@ -129,21 +134,7 @@ const getDeviceAssignment=async token=>{
   return assignment;
 };
 
-const LOCATION_OPTIONS={
-  accuracy:Location.Accuracy.High,
-  timeInterval:10000,
-  distanceInterval:0, // wymuszaj okresowy pomiar również podczas postoju
-  deferredUpdatesInterval:0,
-  deferredUpdatesDistance:0,
-  pausesUpdatesAutomatically:false,
-  showsBackgroundLocationIndicator:true,
-  foregroundService:{
-    notificationTitle:'Grafik Pracy • GPS aktywny',
-    notificationBody:'Lokalizacja auta jest udostępniana również przy zablokowanym ekranie.',
-    notificationColor:'#467ff1',
-    killServiceOnDestroy:false
-  }
-};
+const LOCATION_OPTIONS=createLocationOptions(Location.Accuracy.High);
 
 let saveQueue=Promise.resolve();
 async function saveLocationInternal(location){
@@ -161,7 +152,7 @@ async function saveLocationInternal(location){
     speed:Number.isFinite(c.speed)?Number(c.speed):null,
     heading:Number.isFinite(c.heading)?Number(c.heading):null,
     observedAt:Number(location.timestamp||now),
-    pointId:'gps-'+Number(location.timestamp||now)+'-'+Number(c.latitude).toFixed(6)+'-'+Number(c.longitude).toFixed(6)
+    pointId:buildGpsPointId({observedAt:Number(location.timestamp||now),latitude:Number(c.latitude),longitude:Number(c.longitude)})
   };
 
   // Trwały zapis lokalny musi zakończyć się przed jakąkolwiek próbą sieciową.
@@ -300,18 +291,10 @@ async function ensureVehicleLocationTrackingInternal() {
   const trackingSince = Number(diagnostics.lastTrackingStartedAt || now);
   const lastTaskAt = Number(diagnostics.lastTaskAt || diagnostics.lastLocalObservedAt || 0);
   const lastLiveUploadAt = Number(diagnostics.lastLiveUploadAt || 0);
-  // A previous session's timestamp must not make a newly started service look stale.
-  const freshTaskReference = lastTaskAt > trackingSince ? lastTaskAt : 0;
-  const taskAgeMs = freshTaskReference ? now - freshTaskReference : now - trackingSince;
-  const uploadReference = Math.max(lastLiveUploadAt, Number(diagnostics.lastQueueUploadAt || 0));
-  const uploadAgeMs = uploadReference ? now - uploadReference : now - trackingSince;
-  // Upload failures are a network/queue problem, not proof that GPS has stopped.
-  // Restarting the location service cannot repair an offline backend.
-  const taskStale = taskAgeMs > STALE_THRESHOLD_MS;
-  const uploadStale = uploadAgeMs > 5 * 60 * 1000;
-  const isStale = taskStale;
-  const recoveryCooldown = now - Number(diagnostics.lastRecoveryAt || 0) < RECOVERY_COOLDOWN_MS;
-  const restartForStale = taskStale && !recoveryCooldown;
+  const {taskAgeMs,uploadAgeMs,taskStale,uploadStale,isStale,restartForStale} = evaluateTrackingHealth({
+    now,trackingSince,lastTaskAt,lastLiveUploadAt,lastQueueUploadAt:diagnostics.lastQueueUploadAt,
+    lastRecoveryAt:diagnostics.lastRecoveryAt,staleThresholdMs:STALE_THRESHOLD_MS,recoveryCooldownMs:RECOVERY_COOLDOWN_MS
+  });
 
   let running = await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME);
   let restarted = false;
