@@ -31,7 +31,9 @@ test('trip-list fixture is produced by the current trip builder and matches API 
   assert.equal(trip.shiftDate,expected.shiftDate);
   assert.equal(trip.shiftNumber,expected.shiftNumber);
   assert.equal(trip.pointCount,expected.pointCount);
-  assert.ok(trip.distanceKm>=0.5);
+  assert.equal(trip.distanceKm,expected.distanceKm);
+  assert.equal(trip.durationSeconds,expected.durationSeconds);
+  assert.equal(trip.averageSpeedKmh,expected.averageSpeedKmh);
   assert.equal(findNearestWarehouse(trip.start,DEFAULT_WAREHOUSE_GEO)?.name,'GLP B');
   assert.equal(findNearestWarehouse(trip.end,DEFAULT_WAREHOUSE_GEO)?.name,'PNT A');
 });
