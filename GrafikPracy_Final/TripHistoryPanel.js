@@ -2,6 +2,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Alert, Linking, Modal, Platform, ScrollView, Text, TouchableOpacity, View} from 'react-native';
 import {WebView} from 'react-native-webview';
 import {apiGetGpsTrips, apiGetGpsTrip, apiClearGpsTripHistory} from './apiClient';
+import {filterTripHistory} from './tripHistoryFilters';
 import {buildDriverStats} from './driverStats';
 
 import {getTripWarehouseRoute, getWarehouseLocations} from './warehouseLocations';
@@ -79,6 +80,9 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
   const [matchingStatus, setMatchingStatus] = useState('');
   const [statsPeriod,setStatsPeriod]=useState('week');
   const [statsDriver,setStatsDriver]=useState('');
+  const [historyFilterPeriod,setHistoryFilterPeriod]=useState('all');
+  const [historyFilterDriver,setHistoryFilterDriver]=useState('');
+  const [historyFilterShift,setHistoryFilterShift]=useState('');
   useEffect(() => {
     let active = true;
     let inFlight = false;
@@ -184,7 +188,9 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     initialTripHandledRef.current=target;
     openTrip(target);
   },[initialTripId,vehicleId]);
-  const historyStats = trips.reduce((a,t)=>({km:a.km+(Number(t.distanceKm)||0),seconds:a.seconds+(Number(t.durationSeconds)||0),count:a.count+1}),{km:0,seconds:0,count:0});
+  const filteredHistory=useMemo(()=>filterTripHistory({trips,warehouseStops,period:historyFilterPeriod,driver:historyFilterDriver,shift:historyFilterShift}),[trips,warehouseStops,historyFilterPeriod,historyFilterDriver,historyFilterShift]);
+  const visibleTrips=filteredHistory.trips;
+  const historyStats = visibleTrips.reduce((a,t)=>({km:a.km+(Number(t.distanceKm)||0),seconds:a.seconds+(Number(t.durationSeconds)||0),count:a.count+1}),{km:0,seconds:0,count:0});
   const openTripInGoogleMaps = () => {
     const points = (selected?.points || []).filter(point =>
       Number.isFinite(Number(point.latitude)) && Number.isFinite(Number(point.longitude))
@@ -198,7 +204,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     const destination = Number(last.latitude) + ',' + Number(last.longitude);
     Linking.openURL('https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent(origin) + '&destination=' + encodeURIComponent(destination) + '&travelmode=driving');
   };
-  const timeline = [...trips.map(item=>({...item,type:'trip'})),...warehouseStops].sort((a,b)=>new Date(b.startedAt)-new Date(a.startedAt));
+  const timeline = [...visibleTrips.map(item=>({...item,type:'trip'})),...filteredHistory.warehouseStops].sort((a,b)=>new Date(b.startedAt)-new Date(a.startedAt));
   const card = {backgroundColor:'#141922',borderRadius:18,padding:14,marginBottom:10,borderWidth:1,borderColor:'#303a4a'};
   const title = {color:'#fff',fontSize:16,fontWeight:'900',marginBottom:7};
   const sub = {color:'#aeb8c8',fontSize:12,marginTop:4};
@@ -233,6 +239,16 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     <Text style={sub}>Dane pobierane wyłącznie dla wybranego pojazdu. Wybierz trasę, aby zobaczyć jej przebieg na mapie.</Text>
     <View style={{flexDirection:'row',backgroundColor:'#202a38',borderRadius:12,padding:3,marginTop:12,marginBottom:8}}>
       {[["recent","30 dni"],["older","Powyżej 30 dni"]].map(([key,label])=><TouchableOpacity key={key} onPress={()=>setHistoryRange(key)} style={{flex:1,padding:11,borderRadius:10,backgroundColor:historyRange===key?'#344152':'transparent',alignItems:'center'}}><Text style={{color:'#fff',fontWeight:'800'}}>{label}</Text></TouchableOpacity>)}
+    </View>
+    <Text style={[sub,{marginTop:10}]}>FILTRY HISTORII PRZEJAZDÓW</Text>
+    <View style={{flexDirection:'row',flexWrap:'wrap',gap:6,marginTop:8}}>
+      {[['day','Dzień'],['week','Tydzień'],['month','Miesiąc'],['year','Rok'],['all','Całość']].map(([key,label])=><TouchableOpacity key={key} onPress={()=>setHistoryFilterPeriod(key)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:9,backgroundColor:historyFilterPeriod===key?'#3478f6':'#263243'}}><Text style={{color:'#fff',fontWeight:'800',fontSize:12}}>{label}</Text></TouchableOpacity>)}
+    </View>
+    <View style={{flexDirection:'row',flexWrap:'wrap',gap:6,marginTop:7}}>
+      {[['','Wszyscy'],['P','Paweł'],['M','Mateusz'],['L','Łukasz']].map(([key,label])=><TouchableOpacity key={key||'all'} onPress={()=>setHistoryFilterDriver(key)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:9,backgroundColor:historyFilterDriver===key?'#42536a':'#202a38'}}><Text style={{color:'#fff',fontWeight:'800',fontSize:12}}>{label}</Text></TouchableOpacity>)}
+    </View>
+    <View style={{flexDirection:'row',flexWrap:'wrap',gap:6,marginTop:7,marginBottom:8}}>
+      {[['','Obie zmiany'],['1','Zmiana I'],['2','Zmiana II']].map(([key,label])=><TouchableOpacity key={key||'all'} onPress={()=>setHistoryFilterShift(key)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:9,backgroundColor:historyFilterShift===key?'#42536a':'#202a38'}}><Text style={{color:'#fff',fontWeight:'800',fontSize:12}}>{label}</Text></TouchableOpacity>)}
     </View>
     <TouchableOpacity style={button} onPress={refreshTrips} disabled={refreshing}>
       <Text style={buttonText}>{refreshing ? 'ODŚWIEŻANIE…' : 'ODŚWIEŻ HISTORIĘ'}</Text>

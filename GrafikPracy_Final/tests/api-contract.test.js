@@ -31,6 +31,7 @@ test('GPS ingest requires a stable pointId and acknowledges duplicate retries', 
 test('trip list and trip detail response shapes match the active 3GF client', async () => {
   const client = await read('../apiClient.js');
   const backend = await read('../../backend/server.js');
+  const tripHistory = await read('../../backend/tripHistory.js');
   const panel = await read('../TripHistoryPanel.js');
 
   assert.match(client, /apiGetGpsTrips\(vehicleId/);
@@ -40,6 +41,8 @@ test('trip list and trip detail response shapes match the active 3GF client', as
   assert.match(backend, /app\.get\('\/api\/gps\/:vehicleId\/trips'/);
   assert.match(backend, /trips:buildTrips\(/);
   assert.match(backend, /warehouseStops:buildWarehouseStops\(/);
+  assert.match(tripHistory, /shiftDate: String\(rows\[0\]/);
+  assert.match(tripHistory, /shiftNumber: rows\[0\]\?\.shift_number/);
   assert.match(backend, /app\.get\('\/api\/gps\/:vehicleId\/trips\/:tripId'/);
   assert.match(backend, /matchedSegments:matching\.matchedSegments/);
   assert.match(panel, /setWarehouseStops\(data\.warehouseStops\s*\|\|\s*\[\]\)/);

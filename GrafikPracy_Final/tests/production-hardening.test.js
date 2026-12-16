@@ -611,6 +611,19 @@ test('shared trip deep links open the requested trip without cancelling history 
   assert.match(panel, /const requestId=\+\+requestSequenceRef\.current/);
 });
 
+test('trip history filters are connected to the active list and warehouse stop timeline', async () => {
+  const fs = await import('node:fs/promises');
+  const panel = await fs.readFile(new URL('../TripHistoryPanel.js', import.meta.url), 'utf8');
+  const filters = await fs.readFile(new URL('../tripHistoryFilters.js', import.meta.url), 'utf8');
+  assert.ok(panel.includes("import {filterTripHistory} from './tripHistoryFilters';"));
+  assert.ok(panel.includes("historyFilterPeriod"));
+  assert.ok(panel.includes("historyFilterDriver"));
+  assert.ok(panel.includes("historyFilterShift"));
+  assert.ok(panel.includes("const visibleTrips=filteredHistory.trips"));
+  assert.ok(panel.includes("filteredHistory.warehouseStops"));
+  assert.ok(filters.includes("timeZone: 'Europe/Warsaw'"));
+});
+
 test('3GF vehicle map is remounted and refreshed for the selected vehicle', async () => {
   const fs = await import('node:fs/promises');
   const app = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
