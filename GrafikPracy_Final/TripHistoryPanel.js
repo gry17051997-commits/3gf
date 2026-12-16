@@ -62,9 +62,11 @@ const tripMapHtml = (points, routeId = '', matchedSegments = [], assignedColor =
   return '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=3,user-scalable=yes"><style>html,body,#map{height:100%;width:100%;min-height:100%;margin:0;padding:0;overflow:hidden;background:#182333}*{box-sizing:border-box}</style></head><body><div id="map"></div><script>'+script+'</script></body></html>';
 };
 
-export default function TripHistoryPanel({vehicleId,vehicleRegistration='',isAdmin=false,warehouseGeo={}}) {
+export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initialTripId='',isAdmin=false,warehouseGeo={}}) {
   const detailMapRef=useRef(null);
   const requestSequenceRef=useRef(0);
+  const detailRequestSequenceRef=useRef(0);
+  const initialTripHandledRef=useRef('');
   const [trips, setTrips] = useState([]);
   const [warehouseStops,setWarehouseStops] = useState([]);
   const [historyRange,setHistoryRange] = useState('recent');
@@ -149,12 +151,15 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',isAdm
     );
   };
   const openTrip = async trip => {
+    const tripId=String(typeof trip==='string'?trip:trip?.id||'');
+    if(!tripId||!vehicleId)return;
+    const requestId=++detailRequestSequenceRef.current;
+    const requestedVehicle=String(vehicleId);
     try {
       setLoading(true); setError(''); setMatchedSegments([]);
       setMatchingStatus('Dopasowywanie śladu do dróg…');
-      const requestId=++requestSequenceRef.current, requestedVehicle=String(vehicleId);
-      const result = await apiGetGpsTrip(requestedVehicle, trip.id, {matched:true,range:historyRange});
-      if(requestId!==requestSequenceRef.current)return;
+      const result = await apiGetGpsTrip(requestedVehicle, tripId, {matched:true,range:historyRange});
+      if(requestId!==detailRequestSequenceRef.current)return;
       if(String(result?.vehicleId||'')!==requestedVehicle)throw new Error('HISTORY_VEHICLE_MISMATCH');
       const detail = result?.trip || result;
       if(String(detail?.vehicleId||'')!==requestedVehicle)throw new Error('HISTORY_VEHICLE_MISMATCH');
@@ -162,9 +167,23 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',isAdm
       const segments = result?.matched === true && Array.isArray(result?.matchedSegments) ? result.matchedSegments : [];
       setMatchedSegments(segments);
       setMatchingStatus(result?.matched ? 'Ślad dopasowany do przebiegu dróg' : 'Pokazano oczyszczony ślad GPS, dopasowanie drogowe niedostępne');
-    } catch (e) { if(e?.message==='HISTORY_VEHICLE_MISMATCH')setError('Serwer zwrócił przejazd innego pojazdu. Otwieranie zostało zablokowane.');else setError(String(e?.message || 'Nie udało się otworzyć trasy')); }
-    finally { setLoading(false); }
+    } catch (e) {
+      if(requestId===detailRequestSequenceRef.current) {
+        if(e?.message==='HISTORY_VEHICLE_MISMATCH')setError('Serwer zwrócił przejazd innego pojazdu. Otwieranie zostało zablokowane.');
+        else setError(String(e?.message || 'Nie udało się otworzyć trasy'));
+      }
+    } finally {
+      if(requestId===detailRequestSequenceRef.current)setLoading(false);
+    }
   };
+
+  useEffect(()=>{
+    const target=String(initialTripId||'').trim();
+    if(!target){initialTripHandledRef.current='';return;}
+    if(initialTripHandledRef.current===target)return;
+    initialTripHandledRef.current=target;
+    openTrip(target);
+  },[initialTripId,vehicleId]);
   const historyStats = trips.reduce((a,t)=>({km:a.km+(Number(t.distanceKm)||0),seconds:a.seconds+(Number(t.durationSeconds)||0),count:a.count+1}),{km:0,seconds:0,count:0});
   const openTripInGoogleMaps = () => {
     const points = (selected?.points || []).filter(point =>
