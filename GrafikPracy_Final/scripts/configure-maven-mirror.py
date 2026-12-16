@@ -28,7 +28,7 @@ def matching_brace(source: str, opening: int) -> int:
         if quote:
             if escaped:
                 escaped = False
-            elif char == "\\\\":
+            elif char == "\\":
                 escaped = True
             elif char == quote:
                 quote = None
@@ -45,7 +45,7 @@ def matching_brace(source: str, opening: int) -> int:
 
 
 def inject_repository(source: str, block_name: str, mirror: str) -> str:
-    match = re.search(r"\\b" + re.escape(block_name) + r"\\s*\\{", source)
+    match = re.search(r"\b" + re.escape(block_name) + r"\s*\{", source)
     if not match:
         raise SystemExit(f"Expected {block_name} block is missing from settings.gradle.")
 
@@ -55,22 +55,21 @@ def inject_repository(source: str, block_name: str, mirror: str) -> str:
     if MIRROR_URL in block:
         return source
 
-    repositories = re.search(r"\\brepositories\\s*\\{", block)
+    repositories = re.search(r"\brepositories\s*\{", block)
     if repositories:
         repo_open = block_open + 1 + repositories.end() - 1
         insertion = repo_open + 1
-        return source[:insertion] + "\\n        " + mirror + source[insertion:]
+        return source[:insertion] + "\n        " + mirror + source[insertion:]
 
     insertion = block_open + 1
-    repo_block = "\\n    repositories {\\n        " + mirror + "\\n    }"
+    repo_block = "\n    repositories {\n        " + mirror + "\n    }"
     return source[:insertion] + repo_block + source[insertion:]
 
 
 changed = []
 occurrences = 0
-
-# Ensure plugin resolution and dependency resolution both have the mirror.
 settings_text = settings.read_text(encoding="utf-8")
+
 for block_name in ("pluginManagement", "dependencyResolutionManagement"):
     before = settings_text
     settings_text = inject_repository(settings_text, block_name, mirror_line(settings))
@@ -81,7 +80,6 @@ for block_name in ("pluginManagement", "dependencyResolutionManagement"):
 if settings_text != settings.read_text(encoding="utf-8"):
     settings.write_text(settings_text, encoding="utf-8")
 
-# Add the mirror to regular project-level repositories too.
 for path in ANDROID.rglob("*"):
     if not path.is_file() or path.suffix not in {".gradle", ".kts"} or path == settings:
         continue
@@ -89,8 +87,8 @@ for path in ANDROID.rglob("*"):
     if MIRROR_URL in original:
         continue
     mirror = mirror_line(path)
-    pattern = re.compile(r"(\\brepositories\\s*\\{)")
-    updated, count = pattern.subn(lambda match: match.group(1) + "\\n        " + mirror, original)
+    pattern = re.compile(r"(\brepositories\s*\{)")
+    updated, count = pattern.subn(lambda match: match.group(1) + "\n        " + mirror, original)
     if count:
         path.write_text(updated, encoding="utf-8")
         changed.append(str(path))
@@ -98,7 +96,7 @@ for path in ANDROID.rglob("*"):
 
 verified = settings.read_text(encoding="utf-8")
 for block_name in ("pluginManagement", "dependencyResolutionManagement"):
-    match = re.search(r"\\b" + re.escape(block_name) + r"\\s*\\{", verified)
+    match = re.search(r"\b" + re.escape(block_name) + r"\s*\{", verified)
     if not match:
         raise SystemExit(f"Missing {block_name} after Maven mirror configuration.")
     opening = verified.find("{", match.start())
