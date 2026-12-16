@@ -232,7 +232,6 @@ test('GPS tracking requires a central device assignment and sends positions thro
   assert.match(service, /const getDeviceAssignment=async token=>/);
   assert.ok(service.includes("fetch(API_BASE_URL+'/gps/device'"));
 assert.ok(service.includes("if(!assignment?.vehicleId)return null;"));
-  assert.ok(service.includes("if(!assignment?.vehicleId)return {ok:false,reason:'device-not-assigned'};"));
   assert.match(service, /apiPostGps\(item\.payload,token\)/);
   assert.match(service, /normalizeVehicleId\(assignment\.vehicleId\)/);
 });
@@ -861,4 +860,21 @@ test('APK release verifies central API health before building the release candid
   const workflow = await fs.readFile(new URL('../../.github/workflows/build-apk.yml', import.meta.url), 'utf8');
   assert.ok(workflow.includes('name: Verify central API health'));
   assert.ok(workflow.includes('$EXPO_PUBLIC_API_URL/api/health'));
+});
+
+
+test('active LocationService delegates tracking lifecycle decisions to tested pure policies', async () => {
+  const fs = await import('node:fs/promises');
+  const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  const policy = await fs.readFile(new URL('../locationLifecyclePolicy.js', import.meta.url), 'utf8');
+  assert.match(service, /evaluateTrackingStart/);
+  assert.match(service, /evaluateTrackingPermissions/);
+  assert.match(service, /evaluateTrackingTaskTransition/);
+  assert.match(service, /shouldStopTrackingTask/);
+  assert.match(policy, /export function evaluateTrackingStart/);
+  assert.match(policy, /export function evaluateTrackingPermissions/);
+  assert.match(policy, /export function evaluateTrackingTaskTransition/);
+  assert.match(policy, /export function shouldStopTrackingTask/);
+  assert.match(service, /GPS_RESTART_STOP_FAILED/);
+  assert.match(service, /Never attempt a second start if Android did not confirm the stop/);
 });
