@@ -213,6 +213,23 @@ jobs:
           profile: pixel_2
           script: |
             set -eu
+            # The emulator runner can report boot completion before Android's
+            # package manager binder is ready. Wait for the service itself.
+            package_ready=false
+            for attempt in $(seq 1 90); do
+              if adb shell cmd package list packages >/dev/null 2>&1; then
+                package_ready=true
+                break
+              fi
+              echo "Waiting for Android package manager ($attempt/90)..."
+              sleep 2
+            done
+            if [ "$package_ready" != "true" ]; then
+              echo "::error::Android package manager did not become ready."
+              adb shell getprop sys.boot_completed || true
+              adb shell service check package || true
+              exit 1
+            fi
             adb install "$RUNNER_TEMP/latest-3gf.apk"
             adb install -r "$GITHUB_WORKSPACE/GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk"
             adb shell dumpsys package pl.grafikpracy.threegf | grep -F "versionCode=${{ steps.app_version.outputs.code }}"
