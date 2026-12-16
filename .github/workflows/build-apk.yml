@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - "GrafikPracy_Final/app.json"
+      - ".github/workflows/build-apk.yml"
 
 permissions:
   contents: write
@@ -211,25 +212,14 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
+          emulator-boot-timeout: 900
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
           script: |
             set -eu
-            # The emulator runner can report boot completion before Android's
-            # package manager binder is ready. Wait for the service itself.
-            package_ready=false
-            for attempt in $(seq 1 90); do
-              if adb shell cmd package list packages >/dev/null 2>&1; then
-                package_ready=true
-                break
-              fi
-              echo "Waiting for Android package manager ($attempt/90)..."
-              sleep 2
-            done
-            if [ "$package_ready" != "true" ]; then
-              echo "::error::Android package manager did not become ready."
-              adb shell getprop sys.boot_completed || true
-              adb shell service check package || true
-              exit 1
-            fi
+            # The emulator runner executes script lines in separate shells.
+            # Keep the retry loop in one Python command so shell scope is preserved.
+            python3 -c 'import subprocess,time,sys; ready=any(subprocess.run(["adb","shell","cmd","package","list","packages"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0 or (time.sleep(2) and False) for _ in range(90)); sys.exit(0 if ready else "Android package manager did not become ready")'
             adb install "$RUNNER_TEMP/latest-3gf.apk"
             adb install -r "$GITHUB_WORKSPACE/GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk"
             adb shell dumpsys package pl.grafikpracy.threegf | grep -F "versionCode=${{ steps.app_version.outputs.code }}"
