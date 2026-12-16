@@ -26,7 +26,7 @@ for path in ANDROID.rglob("*"):
         indent = match.group(1)
         return f"{indent}{mirror}\n{indent}mavenCentral()"
 
-    updated, count = re.subn(r"(?m)^(\\s*)mavenCentral\\(\\)", add_mirror, text)
+    updated, count = re.subn(r"(?m)^(\s*)mavenCentral\(\)", add_mirror, text)
     if count:
         path.write_text(updated, encoding="utf-8")
         changed.append(str(path))
