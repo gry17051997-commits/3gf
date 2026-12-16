@@ -8,8 +8,8 @@ test('3GF and central API use one normalized /api origin', async () => {
   const client = await read('../apiClient.js');
   assert.match(client, /API_ORIGIN=API_URL_CONFIG\.replace\(\/\\\/api\$\/i,''\)/);
   assert.match(client, /API_BASE_URL=API_URL_VALID \? API_ORIGIN\+'\/api' : ''/);
-  assert.match(client, /apiGetGps\(\)\{return \(await api\('\/gps\/vehicles'\)\)\.vehicles\}/);
-  assert.match(client, /apiGetMyGps\(\)\{return \(await api\('\/gps\/mine'\)\)\.vehicle\}/);
+  assert.match(client, /apiGetGps\(\)\{return \(await api\('\/gps\/vehicles'\)\)\.vehicles;?\}/);
+  assert.match(client, /apiGetMyGps\(\)\{return \(await api\('\/gps\/mine'\)\)\.vehicle;?\}/);
 });
 
 test('GPS ingest requires a stable pointId and acknowledges duplicate retries', async () => {
@@ -36,7 +36,7 @@ test('trip list and trip detail response shapes match the active 3GF client', as
   assert.match(client, /apiGetGpsTrips\(vehicleId/);
   assert.match(client, /trips:data\.trips\|\|\[\],warehouseStops:data\.warehouseStops\|\|\[\]/);
   assert.match(client, /apiGetGpsTrip\(vehicleId,tripId/);
-  assert.match(client, /return matched\\?data/);
+  assert.match(client, /return matched\?data/);
   assert.match(backend, /app\.get\('\/api\/gps\/:vehicleId\/trips'/);
   assert.match(backend, /trips:buildTrips\(/);
   assert.match(backend, /warehouseStops:buildWarehouseStops\(/);
