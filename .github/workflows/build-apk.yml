@@ -65,11 +65,22 @@ jobs:
         run: |
           echo "value=$(node -p 'require("./app.json").expo.version')" >> "$GITHUB_OUTPUT"
           echo "code=$(node -p 'require("./app.json").expo.android.versionCode')" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "${{ github.event.before }}" "$GITHUB_SHA" -- GrafikPracy_Final/app.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Verify release version and Android versionCode increase
         shell: bash
         run: |
           set -euo pipefail
+          if [ "${{ steps.app_version.outputs.changed }}" != "true" ]; then
+            echo "app.json is unchanged. This is a workflow-only CI revalidation; version increase was already checked by PR #88."
+            exit 0
+          fi
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             BASE_SHA="$(git -C "$GITHUB_WORKSPACE" log -2 --format=%H -- GrafikPracy_Final/app.json | tail -n1)"
           else
@@ -91,16 +102,23 @@ jobs:
           fi
           echo "Release version increased: $OLD_VERSION/$OLD_CODE -> $CURRENT_VERSION/$CURRENT_CODE"
 
-      - name: Refuse to overwrite an existing APK release
+      - name: Check whether the APK release tag already exists
+        id: release_tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           RELEASE_TAG="v${{ steps.app_version.outputs.value }}"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "::error::Release $RELEASE_TAG already exists. Refusing to overwrite a published APK."
-            exit 1
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            if [ "${{ steps.app_version.outputs.changed }}" = "true" ]; then
+              echo "::error::Release $RELEASE_TAG already exists. Refusing to overwrite a published APK."
+              exit 1
+            fi
+            echo "Existing release $RELEASE_TAG detected during workflow-only revalidation. Publication will be skipped."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Release tag $RELEASE_TAG is unused."
           fi
-          echo "Release tag $RELEASE_TAG is unused."
 
       - name: Run application tests
         run: npm test
@@ -234,6 +252,7 @@ jobs:
           retention-days: 14
 
       - name: Publish APK as GitHub Release
+        if: steps.release_tag.outputs.exists != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.app_version.outputs.value }}
@@ -241,6 +260,6 @@ jobs:
           body: "Oficjalna wersja APK aplikacji 3gf. Pobierz plik APK i zatwierdź instalację na Androidzie."
           files: GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk
           make_latest: true
-          overwrite_files: true
+          overwrite_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
