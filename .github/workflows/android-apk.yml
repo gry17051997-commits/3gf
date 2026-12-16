@@ -146,6 +146,8 @@ jobs:
 
       - name: Generate native Android project
         run: npx expo prebuild --platform android --no-install --non-interactive
+      - name: Configure resilient Maven Central mirror
+        run: python3 scripts/configure-maven-mirror.py
 
       - name: Configure embedded JS bundling
         run: |
