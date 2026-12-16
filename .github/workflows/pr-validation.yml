@@ -107,45 +107,53 @@ jobs:
           test -s android/app/build/outputs/apk/release/app-release.apk
           unzip -t android/app/build/outputs/apk/release/app-release.apk >/dev/null
           ls -lh android/app/build/outputs/apk/release/app-release.apk
+      - name: Download installed-version APK for upgrade compatibility
+        uses: actions/download-artifact@v4
+        with:
+          name: Grafik-Pracy-Standalone-APK
+          path: ${{ runner.temp }}/3gf-1.4.10
+          github-token: ${{ github.token }}
+          run-id: 49752931265
+
       - name: Verify current-version in-place upgrade compatibility
         run: |
           set -euo pipefail
-          OLD_APK_139="$RUNNER_TEMP/3gf-1.3.9.apk"
+          OLD_APK_1410="$RUNNER_TEMP/3gf-1.4.10/app-release.apk"
           NEW_APK="android/app/build/outputs/apk/release/app-release.apk"
-          curl -fL --retry 3 "https://github.com/gry17051997-commits/3gf/releases/download/v1.3.9/app-release.apk" -o "$OLD_APK_139"
+          test -s "$OLD_APK_1410"
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           APKSIGNER="$BUILD_TOOLS/apksigner"
           AAPT="$BUILD_TOOLS/aapt"
           test -x "$APKSIGNER"
           test -x "$AAPT"
-          for APK in "$OLD_APK_139" "$NEW_APK"; do
+          for APK in "$OLD_APK_1410" "$NEW_APK"; do
             echo "Checking APK signature: $APK"
             "$APKSIGNER" verify --verbose "$APK"
           done
           OLD_REPORT="$RUNNER_TEMP/old-apksigner-report.txt"
           NEW_REPORT="$RUNNER_TEMP/new-apksigner-report.txt"
-          "$APKSIGNER" verify --verbose --print-certs "$OLD_APK_139" > "$OLD_REPORT" 2>&1
+          "$APKSIGNER" verify --verbose --print-certs "$OLD_APK_1410" > "$OLD_REPORT" 2>&1
           "$APKSIGNER" verify --verbose --print-certs "$NEW_APK" > "$NEW_REPORT" 2>&1
           echo "Previous APK signer report:"
           cat "$OLD_REPORT"
           echo "New APK signer report:"
           cat "$NEW_REPORT"
-          CERT_138="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' "$OLD_REPORT")"
+          CERT_1410="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' "$OLD_REPORT")"
           CERT_NEW="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' "$NEW_REPORT")"
-          if [ -z "$CERT_138" ] || [ -z "$CERT_NEW" ]; then
+          if [ -z "$CERT_1410" ] || [ -z "$CERT_NEW" ]; then
             echo "::error::Could not extract SHA-256 signing certificate digest. Full apksigner reports are printed above."
             exit 1
           fi
-          echo "Certificate SHA-256 v1.3.9: $CERT_138"
+          echo "Certificate SHA-256 v1.4.10: $CERT_1410"
           echo "Certificate SHA-256 new:    $CERT_NEW"
-          if [ "$CERT_138" != "$CERT_NEW" ]; then
+          if [ "$CERT_1410" != "$CERT_NEW" ]; then
             echo "::error::New APK signing certificate differs from v1.3.9. In-place update would fail."
             exit 1
           fi
           CURRENT_VERSION="$(node -p 'require("./app.json").expo.version')"
           CURRENT_VERSION_CODE="$(node -p 'require("./app.json").expo.android.versionCode')"
           echo "Current app.json version: $CURRENT_VERSION (versionCode $CURRENT_VERSION_CODE)"
-          for EXPECTED in "1.3.9:40:$OLD_APK_139" "$CURRENT_VERSION:$CURRENT_VERSION_CODE:$NEW_APK"; do
+          for EXPECTED in "1.4.10:51:$OLD_APK_1410" "$CURRENT_VERSION:$CURRENT_VERSION_CODE:$NEW_APK"; do
             VERSION="${EXPECTED%%:*}"
             REST="${EXPECTED#*:}"
             CODE="${REST%%:*}"
@@ -156,7 +164,7 @@ jobs:
             echo "$BADGING" | grep -q "versionName='$VERSION'"
             echo "Verified $VERSION (versionCode $CODE)"
           done
-          echo "Upgrade signature compatibility from v1.3.9 verified."
+          echo "Upgrade signature compatibility from installed v1.4.10 verified."
 
       - name: Upload verified APK
         uses: actions/upload-artifact@v4
