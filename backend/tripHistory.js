@@ -93,6 +93,8 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
     vehicleId,
     driverKey,
     driverName: DRIVER_NAMES[driverKey] || 'Nieprzypisany',
+    shiftDate: String(rows[0]?.shift_date || rows[0]?.shiftDate || '').slice(0,10) || null,
+    shiftNumber: rows[0]?.shift_number ?? rows[0]?.shiftNumber ?? null,
     startedAt: first.observedAt,
     endedAt: last.observedAt,
     start: { latitude: first.latitude, longitude: first.longitude },
@@ -133,7 +135,7 @@ export function buildWarehouseStops(rows, {warehouseGeo = {}, minimumStopMs = WA
       if(start!=null&&end-start>=minimumStopMs){
         const p=cluster[0], last=cluster[cluster.length-1];
         const match=findNearestWarehouse(p,warehouseGeo);
-        if(match)stops.push({id:`warehouse-stop-${p.id}`,type:'warehouse_stop',warehouseName:match.name,startedAt:new Date(start).toISOString(),endedAt:new Date(end).toISOString(),durationSeconds:Math.round((end-start)/1000),latitude:Number(p.latitude),longitude:Number(p.longitude),vehicleId:''});
+        if(match)stops.push({id:`warehouse-stop-${p.id}`,type:'warehouse_stop',warehouseName:match.name,startedAt:new Date(start).toISOString(),endedAt:new Date(end).toISOString(),durationSeconds:Math.round((end-start)/1000),latitude:Number(p.latitude),longitude:Number(p.longitude),vehicleId:'',driverKey:String(p.driver_key||p.driverKey||'').toUpperCase(),shiftDate:String(p.shift_date||p.shiftDate||'').slice(0,10)||null,shiftNumber:p.shift_number??p.shiftNumber??null});
       }
     }
     cluster=[];warehouse=null;
