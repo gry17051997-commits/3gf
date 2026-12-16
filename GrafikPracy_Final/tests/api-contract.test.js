@@ -36,7 +36,7 @@ test('trip list and trip detail response shapes match the active 3GF client', as
   assert.match(client, /apiGetGpsTrips\(vehicleId/);
   assert.match(client, /trips:data\.trips\|\|\[\],warehouseStops:data\.warehouseStops\|\|\[\]/);
   assert.match(client, /apiGetGpsTrip\(vehicleId,tripId/);
-  assert.match(client, /matchedSegments/);
+  assert.match(client, /return matched\\?data/);
   assert.match(backend, /app\.get\('\/api\/gps\/:vehicleId\/trips'/);
   assert.match(backend, /trips:buildTrips\(/);
   assert.match(backend, /warehouseStops:buildWarehouseStops\(/);
