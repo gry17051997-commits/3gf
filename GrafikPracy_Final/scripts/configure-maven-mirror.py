@@ -49,24 +49,24 @@ def inject_repository(source: str, block_name: str, mirror: str) -> str:
     if not match:
         if block_name == "dependencyResolutionManagement":
             repositories = (
-                "\\n    repositories {\\n"
-                "        " + mirror + "\\n"
-                "        google()\\n"
-                "        mavenCentral()\\n"
-                "    }\\n"
+                "\n    repositories {\n"
+                "        " + mirror + "\n"
+                "        google()\n"
+                "        mavenCentral()\n"
+                "    }\n"
             )
         elif block_name == "pluginManagement":
             repositories = (
-                "\\n    repositories {\\n"
-                "        " + mirror + "\\n"
-                "        google()\\n"
-                "        gradlePluginPortal()\\n"
-                "        mavenCentral()\\n"
-                "    }\\n"
+                "\n    repositories {\n"
+                "        " + mirror + "\n"
+                "        google()\n"
+                "        gradlePluginPortal()\n"
+                "        mavenCentral()\n"
+                "    }\n"
             )
         else:
             raise SystemExit(f"Expected {block_name} block is missing from settings.gradle.")
-        return source.rstrip() + "\\n\\n" + block_name + " {" + repositories + "}\\n"
+        return source.rstrip() + "\n\n" + block_name + " {" + repositories + "}\n"
 
     block_open = source.find("{", match.start())
     block_close = matching_brace(source, block_open)
