@@ -597,6 +597,20 @@ test('GPS trip history response is explicitly bound to the selected vehicle and 
   assert.match(server, /WHERE vehicle_id=\$1 AND observed_at>=NOW\(\)-INTERVAL '400 days'/);
 });
  
+test('shared trip deep links open the requested trip without cancelling history loading', async () => {
+  const fs = await import('node:fs/promises');
+  const app = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
+  const panel = await fs.readFile(new URL('../TripHistoryPanel.js', import.meta.url), 'utf8');
+  assert.match(app, /initialTripId=\{initialTripVehicleId===String\(selectedVehicle\.id\)\?initialTripId:''\}/);
+  assert.match(panel, /initialTripId=''/);
+  assert.match(panel, /initialTripHandledRef/);
+  assert.match(panel, /openTrip\(target\)/);
+  assert.match(panel, /typeof trip==='string'\?trip:trip\?\.id/);
+  assert.match(panel, /apiGetGpsTrip\(requestedVehicle, tripId/);
+  assert.match(panel, /detailRequestSequenceRef\.current/);
+  assert.match(panel, /const requestId=\+\+requestSequenceRef\.current/);
+});
+
 test('3GF vehicle map is remounted and refreshed for the selected vehicle', async () => {
   const fs = await import('node:fs/promises');
   const app = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
