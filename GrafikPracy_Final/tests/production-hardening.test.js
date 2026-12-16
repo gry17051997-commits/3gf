@@ -176,28 +176,27 @@ test('schedule listener ignores optimistic local snapshots and hydrates flat shi
   assert.match(source, /weekToShiftMap/);
 });
 
-test('GPS stop failures prevent logout/reset from clearing its local assignment', async () => {
+test('GPS stop failures prevent the active 3GF logout from clearing session or assignment', async () => {
   const fs = await import('node:fs/promises');
   const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
-  const app = await fs.readFile(new URL('../AppRuntime.js', import.meta.url), 'utf8');
+  const app = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
   const stopStart = service.indexOf('export async function stopVehicleLocationTracking()');
   const stopEnd = service.indexOf('async function ensureVehicleLocationTrackingInternal()', stopStart);
   const stopBlock = service.slice(stopStart, stopEnd);
-  assert.match(stopBlock, /await Location\.stopLocationUpdatesAsync\(LOCATION_TASK_NAME\)/);
-  assert.doesNotMatch(stopBlock, /catch\s*\(/);
-
-  const resetStart = app.indexOf('const resetAll = () => {');
-  const resetEnd = app.indexOf('const buildBackupPayload =', resetStart);
-  const resetBlock = app.slice(resetStart, resetEnd);
-  assert.match(resetBlock, /await stopVehicleLocationTracking\(\)/);
-  assert.match(resetBlock, /await cancelReportNotifications\(\)/);
-  assert.match(resetBlock, /Nie udało się bezpiecznie zatrzymać GPS lub powiadomień/);
-  assert.match(resetBlock, /return;/);
-  const cancelStart = app.indexOf('const cancelReportNotifications = async () => {');
-  const cancelEnd = app.indexOf('const scheduleReportNotifications = async () => {', cancelStart);
-  const cancelBlock = app.slice(cancelStart, cancelEnd);
-  assert.match(cancelBlock, /if \(Platform\.OS !== 'web'\)/);
-  assert.match(cancelBlock, /AsyncStorage\.removeItem\(REPORT_NOTIFICATION_IDS_KEY\)/);
+  assert.match(stopBlock, /await Location\\.stopLocationUpdatesAsync\\(LOCATION_TASK_NAME\\)/);
+  assert.doesNotMatch(stopBlock, /catch\\s*\\(/);
+  const logoutStart = app.indexOf('const logout=async()=>{');
+  const logoutEnd = app.indexOf('\\n  if(booting)', logoutStart);
+  assert.ok(logoutStart >= 0 && logoutEnd > logoutStart);
+  const logoutBlock = app.slice(logoutStart, logoutEnd);
+  const stopIndex = logoutBlock.indexOf('await stopVehicleLocationTracking()');
+  const failureIndex = logoutBlock.indexOf('catch(e)');
+  const apiLogoutIndex = logoutBlock.indexOf('await apiLogout()');
+  const clearCacheIndex = logoutBlock.indexOf('AsyncStorage.removeItem(USER_CACHE_KEY)');
+  assert.ok(stopIndex >= 0 && failureIndex > stopIndex);
+  assert.ok(apiLogoutIndex > failureIndex && clearCacheIndex > apiLogoutIndex);
+  assert.match(logoutBlock, /setError\\('Nie udało się bezpiecznie zatrzymać GPS/);
+  assert.match(logoutBlock, /setBusy\\(false\\);\\s*return;/);
 });
 
 test('local schedule persistence is serialized and surfaces storage failures', async () => {
@@ -877,4 +876,14 @@ test('active LocationService delegates tracking lifecycle decisions to tested pu
   assert.match(policy, /export function shouldStopTrackingTask/);
   assert.match(service, /GPS_RESTART_STOP_FAILED/);
   assert.match(service, /Never attempt a second start if Android did not confirm the stop/);
+});
+
+
+test('authenticated 3GF screen displays GPS errors so failed logout can be retried', async () => {
+  const fs = await import('node:fs/promises');
+  const app = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
+  const header = app.indexOf('user.displayName||user.email');
+  const error = app.indexOf('{!!error&&<Text style={styles.error}>{error}</Text>}', header);
+  assert.ok(header >= 0 && error > header);
+  assert.match(app, /Nie udało się bezpiecznie zatrzymać GPS/);
 });
