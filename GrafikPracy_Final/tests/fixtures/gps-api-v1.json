@@ -120,11 +120,11 @@
         "startedAt": "2026-10-17T08:00:00.000Z",
         "endedAt": "2026-10-17T08:01:00.000Z",
         "pointCount": 3,
-        "distanceKm": 1.1,
+        "distanceKm": 1.23,
         "durationSeconds": 60,
         "drivingSeconds": 60,
         "stopSeconds": 0,
-        "averageSpeedKmh": 66,
+        "averageSpeedKmh": 73.7,
         "maxSpeedKmh": 43.2,
         "stops": []
       }
