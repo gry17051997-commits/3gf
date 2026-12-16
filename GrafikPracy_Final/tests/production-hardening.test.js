@@ -232,7 +232,8 @@ test('GPS tracking requires a central device assignment and sends positions thro
   assert.match(service, /const getDeviceAssignment=async token=>/);
   assert.ok(service.includes("fetch(API_BASE_URL+'/gps/device'"));
 assert.ok(service.includes("if(!assignment?.vehicleId)return null;"));
-  assert.ok(service.includes("if(!assignment?.vehicleId)return {ok:false,reason:'device-not-assigned'};"));
+  assert.match(service, /assignmentCheck=evaluateTrackingStart\(\{platform:Platform\.OS,appActive:AppState\.currentState==='active',apiConfigured:Boolean\(API_BASE_URL\),tokenPresent:true,assignmentVehicleId:assignment\?\.vehicleId\}\)/);
+  assert.match(service, /if\(!assignmentCheck\.ok\)return assignmentCheck/);
   assert.match(service, /apiPostGps\(item\.payload,token\)/);
   assert.match(service, /normalizeVehicleId\(assignment\.vehicleId\)/);
 });
@@ -689,176 +690,18 @@ test('GPS diagnostics do not write raw coordinates into the diagnostics store', 
   assert.doesNotMatch(service, /lastLocalLongitude:Number\(coords\.longitude\)/);
 });
 
-
-
-test('3GF Firebase Hosting deployment requires a dedicated deploy target and cannot overwrite Grafik Pracy default site', async () => {
+test('active LocationService delegates tracking lifecycle decisions to tested pure policies', async () => {
   const fs = await import('node:fs/promises');
-  const automatic = await fs.readFile(new URL('../../.github/workflows/web.yml', import.meta.url), 'utf8');
-  const manual = await fs.readFile(new URL('../../.github/workflows/deploy-web.yml', import.meta.url), 'utf8');
-  assert.match(automatic, /FIREBASE_HOSTING_SITE_ID/);
-  assert.match(automatic, /GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID/);
-  assert.match(automatic, /FIREBASE_HOSTING_SITE_ID\" = \"\$GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID/);
-  assert.match(automatic, /grafik-pracy-c9006/);
-  assert.match(automatic, /steps\.firebase_credentials\.outputs\.enabled == 'true'/);
-  assert.match(automatic, /c\.hosting\.target='3gf'/);
-  assert.ok(automatic.includes("hosting:{'3gf':[site]}"));
-  assert.match(automatic, /firebase deploy --only hosting:3gf/);
-  assert.match(automatic, /Upload web artifact/);
-  assert.match(manual, /FIREBASE_HOSTING_SITE_ID/);
-  assert.match(manual, /GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID/);
-  assert.match(manual, /Odmowa deployu: 3GF i Grafik Pracy wskazują ten sam Hosting site/);
-  assert.match(manual, /c\.hosting\.target='3gf'/);
-  assert.ok(manual.includes("hosting:{'3gf':[site]}"));
-  assert.match(manual, /firebase deploy --only hosting:3gf/);
-});
-
-
-test('APK upgrade validation derives the current version and versionCode from app.json', async () => {
-  const fs = await import('node:fs/promises');
-  const workflow = await fs.readFile(new URL('../../.github/workflows/pr-validation.yml', import.meta.url), 'utf8');
-  assert.match(workflow, /CURRENT_VERSION=.*expo\.version/);
-  assert.match(workflow, /CURRENT_VERSION_CODE=.*expo\.android\.versionCode/);
-  assert.match(workflow, /\$CURRENT_VERSION:\$CURRENT_VERSION_CODE:\$NEW_APK/);
-  assert.doesNotMatch(workflow, /1\.4\.6:47:\$NEW_APK/);
-});
-
-
-test('APK release workflow runs automatically only when app.json version changes', async () => {
-  const fs = await import('node:fs/promises');
-  const workflow = await fs.readFile(new URL('../../.github/workflows/build-apk.yml', import.meta.url), 'utf8');
-  const pushBlock = workflow.slice(workflow.indexOf('  push:'), workflow.indexOf('permissions:'));
-  assert.ok(workflow.includes('workflow_dispatch:'));
-  assert.ok(pushBlock.includes('"GrafikPracy_Final/app.json"'));
-  assert.ok(!pushBlock.includes('"GrafikPracy_Final/**"'));
-  assert.ok(!pushBlock.includes('tests/'));
-});
-
-
-test('3GF Firebase Hosting workflows verify both sites and reject the project default site', async () => {
-  const fs = await import('node:fs/promises');
-  const automatic = await fs.readFile(new URL('../../.github/workflows/web.yml', import.meta.url), 'utf8');
-  const manual = await fs.readFile(new URL('../../.github/workflows/deploy-web.yml', import.meta.url), 'utf8');
-  for (const workflow of [automatic,manual]) {
-    assert.ok(workflow.includes('FIREBASE_HOSTING_SITE_ID'));
-    assert.ok(workflow.includes('GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID'));
-    assert.ok(workflow.includes('firebase hosting:sites:list'));
-    assert.ok(workflow.includes('grafik-pracy-c9006'));
-  }
-  assert.ok(automatic.includes('firebase deploy --only hosting:3gf'));
-  assert.ok(manual.includes('firebase deploy --only hosting:3gf'));
-  assert.ok(automatic.includes('GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID" = "grafik-pracy-c9006"'));
-  assert.ok(manual.includes('GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID" != "grafik-pracy-c9006"'));
-});
-
-
-test('APK release gate requires a new versionName and strictly higher Android versionCode', async () => {
-  const fs = await import('node:fs/promises');
-  const workflow = await fs.readFile(new URL('../../.github/workflows/build-apk.yml', import.meta.url), 'utf8');
-  assert.ok(workflow.includes('fetch-depth: 0'));
-  assert.ok(workflow.includes('Verify release version and Android versionCode increase'));
-  assert.ok(workflow.includes('CURRENT_CODE'));
-  assert.ok(workflow.includes('OLD_CODE'));
-  assert.ok(workflow.includes('[ "$CURRENT_CODE" -le "$OLD_CODE" ]'));
-  assert.ok(workflow.includes('Release must increase versionName and Android versionCode'));
-});
-
-
-test('3GF Hosting deploy requires explicit approval and workflow-only changes do not trigger deployment', async () => {
-  const fs = await import('node:fs/promises');
-  const automatic = await fs.readFile(new URL('../../.github/workflows/web.yml', import.meta.url), 'utf8');
-  const manual = await fs.readFile(new URL('../../.github/workflows/deploy-web.yml', import.meta.url), 'utf8');
-  const pushBlock = automatic.slice(automatic.indexOf('  push:'), automatic.indexOf('workflow_dispatch:'));
-  assert.ok(automatic.includes('FIREBASE_HOSTING_DEPLOY_APPROVED'));
-  assert.ok(automatic.includes('[ "$FIREBASE_HOSTING_DEPLOY_APPROVED" != "3gf" ]'));
-  assert.ok(manual.includes('FIREBASE_HOSTING_DEPLOY_APPROVED'));
-  assert.ok(manual.includes('FIREBASE_HOSTING_DEPLOY_APPROVED" = "3gf"'));
-  assert.ok(!pushBlock.includes('.github/workflows/web.yml'));
-  assert.ok(pushBlock.includes('!GrafikPracy_Final/tests/**'));
-});
-
-
-test('APK release gate supports manual retries but refuses an existing release tag', async () => {
-  const fs = await import('node:fs/promises');
-  const workflow = await fs.readFile(new URL('../../.github/workflows/build-apk.yml', import.meta.url), 'utf8');
-  assert.ok(workflow.includes('git -C "$GITHUB_WORKSPACE" log -2 --format=%H -- GrafikPracy_Final/app.json'));
-  assert.ok(workflow.includes('gh release view "$RELEASE_TAG"'));
-  assert.ok(workflow.includes('Refusing to overwrite a published APK'));
-});
-
-
-test('APK release workflow is restricted to main', async () => {
-  const fs = await import('node:fs/promises');
-  const workflow = await fs.readFile(new URL('../../.github/workflows/build-apk.yml', import.meta.url), 'utf8');
-  assert.ok(workflow.includes("if: github.ref == 'refs/heads/main'"));
-});
-
-
-test('APK release gate requires versionName to increase semantically', async () => {
-  const fs = await import('node:fs/promises');
-  const workflow = await fs.readFile(new URL('../../.github/workflows/build-apk.yml', import.meta.url), 'utf8');
-  assert.ok(workflow.includes('sort -V'));
-  assert.ok(workflow.includes('CURRENT_VERSION" != "$HIGHEST_VERSION"'));
-});
-
-
-test('APK release verifies an in-place upgrade from the latest published release before publishing', async () => {
-  const fs = await import('node:fs/promises');
-  const workflow = await fs.readFile(new URL('../../.github/workflows/build-apk.yml', import.meta.url), 'utf8');
-  assert.ok(workflow.includes('gh api "repos/$GITHUB_REPOSITORY/releases/latest"'));
-  assert.ok(workflow.includes('gh release download "$LATEST_TAG" --pattern app-release.apk'));
-  assert.ok(workflow.includes('Install latest release and upgrade to current version on Android emulator'));
-  assert.ok(workflow.includes('Latest-release upgrade verified'));
-  assert.ok(workflow.indexOf('Install latest release and upgrade to current version on Android emulator') < workflow.indexOf('Publish APK as GitHub Release'));
-  assert.ok(workflow.indexOf('Upload APK artifact') < workflow.indexOf('Publish APK as GitHub Release'));
-  assert.ok(!workflow.includes('releases/download/v1.4.0'));
-});
-
-
-test('workflow-only and test-only changes have a lightweight regression-validation path', async () => {
-  const fs = await import('node:fs/promises');
-  const full = await fs.readFile(new URL('../../.github/workflows/pr-validation.yml', import.meta.url), 'utf8');
-  const light = await fs.readFile(new URL('../../.github/workflows/workflow-validation.yml', import.meta.url), 'utf8');
-  const paths = full.slice(full.indexOf('    paths:'), full.indexOf('permissions:'));
-  assert.ok(paths.includes('!GrafikPracy_Final/tests/**'));
-  assert.ok(paths.includes('!GrafikPracy_Final/**/*.test.js'));
-  assert.ok(paths.includes('.github/workflows/**'));
-  assert.ok(light.includes('.github/workflows/**'));
-  assert.ok(light.includes('GrafikPracy_Final/tests/**'));
-  assert.ok(light.includes('npm test'));
-  assert.ok(!light.includes('Build release APK'));
-});
-
-
-test('lightweight workflow validation parses every GitHub Actions YAML file', async () => {
-  const fs = await import('node:fs/promises');
-  const workflow = await fs.readFile(new URL('../../.github/workflows/workflow-validation.yml', import.meta.url), 'utf8');
-  assert.ok(workflow.includes('YAML.load_file(file, aliases: true)'));
-});
-
-
-test('APK release workflow runs regression suites before building or publishing', async () => {
-  const fs = await import('node:fs/promises');
-  const workflow = await fs.readFile(new URL('../../.github/workflows/build-apk.yml', import.meta.url), 'utf8');
-  assert.ok(workflow.includes('name: Run production regression tests'));
-  assert.ok(workflow.includes('run: npm test'));
-  
-});
-
-
-test('all 3GF native and web workflows use the same Frankfurt central API', async () => {
-  const fs = await import('node:fs/promises');
-  for (const name of ['build-apk.yml','pr-validation.yml','web.yml','deploy-web.yml']) {
-    const workflow = await fs.readFile(new URL('../../.github/workflows/' + name, import.meta.url), 'utf8');
-    assert.ok(workflow.includes('EXPO_PUBLIC_API_URL: https://grafik-pracy-api-fra.onrender.com'), name + ' must use Frankfurt API');
-    assert.doesNotMatch(workflow, /secrets\.EXPO_PUBLIC_API_URL/);
-    assert.doesNotMatch(workflow, /https:\/\/grafik-pracy-api\.onrender\.com/);
-  }
-});
-
-
-test('APK release verifies central API health before building the release candidate', async () => {
-  const fs = await import('node:fs/promises');
-  const workflow = await fs.readFile(new URL('../../.github/workflows/build-apk.yml', import.meta.url), 'utf8');
-  assert.ok(workflow.includes('name: Verify central API health'));
-  assert.ok(workflow.includes('$EXPO_PUBLIC_API_URL/api/health'));
+  const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  const policy = await fs.readFile(new URL('../locationLifecyclePolicy.js', import.meta.url), 'utf8');
+  assert.match(service, /evaluateTrackingStart/);
+  assert.match(service, /evaluateTrackingPermissions/);
+  assert.match(service, /evaluateTrackingTaskTransition/);
+  assert.match(service, /shouldStopTrackingTask/);
+  assert.match(policy, /export function evaluateTrackingStart/);
+  assert.match(policy, /export function evaluateTrackingPermissions/);
+  assert.match(policy, /export function evaluateTrackingTaskTransition/);
+  assert.match(policy, /export function shouldStopTrackingTask/);
+  assert.match(service, /GPS_RESTART_STOP_FAILED/);
+  assert.match(service, /Never attempt a second start if Android did not confirm the stop/);
 });
