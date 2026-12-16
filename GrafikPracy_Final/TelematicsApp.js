@@ -414,8 +414,15 @@ export default function TelematicsApp(){
 
   const logout=async()=>{
     setBusy(true);
-    try{if(config.enabled===true)await stopVehicleLocationTracking();await apiLogout();}
-    catch{}
+    setError('');
+    try{
+      if(user?.role==='locator'||config.enabled===true)await stopVehicleLocationTracking();
+    }catch(e){
+      setError('Nie udało się bezpiecznie zatrzymać GPS. Sesja i przypisanie urządzenia pozostają aktywne. Spróbuj ponownie.');
+      setBusy(false);
+      return;
+    }
+    try{await apiLogout();}catch{}
     try{await AsyncStorage.removeItem(USER_CACHE_KEY);}catch{}
     setUser(null);setVehicles([]);setSelectedVehicleId('');setConfig({});setDiagnostics({});setBusy(false);
   };
@@ -481,6 +488,7 @@ export default function TelematicsApp(){
       <View style={styles.row}><View style={{flex:1}}><Text style={styles.brand}>3gf</Text><Text style={styles.subtitle}>TELEMATYKA POJAZDÓW</Text></View><TouchableOpacity style={[styles.button,styles.secondary,{marginTop:0}]} onPress={logout} disabled={busy}><Text style={styles.buttonText}>WYLOGUJ</Text></TouchableOpacity></View>
       <Text style={styles.muted}>{user.displayName||user.email} · {user.role}</Text>
     </View>
+    {!!error&&<Text style={styles.error}>{error}</Text>}
 
     {sessionRetry&&<View style={styles.card}><Text style={styles.warning}>TRYB OGRANICZONY · BRAK POŁĄCZENIA</Text><Text style={styles.muted}>Zapisany profil pozostaje dostępny. Po odzyskaniu internetu pobierz aktualną lokalizację i historię.</Text><TouchableOpacity style={[styles.button,styles.secondary]} onPress={()=>setRetrySessionKey(x=>x+1)}><Text style={styles.buttonText}>PONÓW POŁĄCZENIE</Text></TouchableOpacity></View>}
 
