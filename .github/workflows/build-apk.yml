@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build-apk:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -102,23 +102,37 @@ jobs:
           fi
           echo "Release version increased: $OLD_VERSION/$OLD_CODE -> $CURRENT_VERSION/$CURRENT_CODE"
 
-      - name: Check whether the APK release tag already exists
+      - name: Select stable or test release channel
         id: release_tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          RELEASE_TAG="v${{ steps.app_version.outputs.value }}"
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            if [ "${{ steps.app_version.outputs.changed }}" = "true" ]; then
-              echo "::error::Release $RELEASE_TAG already exists. Refusing to overwrite a published APK."
+          set -euo pipefail
+          VERSION="v${{ steps.app_version.outputs.value }}"
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            RELEASE_TAG="$VERSION"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+            if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+              if [ "${{ steps.app_version.outputs.changed }}" = "true" ]; then
+                echo "::error::Release $RELEASE_TAG already exists. Refusing to overwrite a published APK."
+                exit 1
+              fi
+              echo "Existing stable release $RELEASE_TAG detected during workflow-only revalidation. Publication will be skipped."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "publish=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            RELEASE_TAG="test-${VERSION}-run-${GITHUB_RUN_NUMBER}"
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+              echo "::error::Test release $RELEASE_TAG already exists."
               exit 1
             fi
-            echo "Existing release $RELEASE_TAG detected during workflow-only revalidation. Publication will be skipped."
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "Release tag $RELEASE_TAG is unused."
           fi
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "Selected release tag: $RELEASE_TAG"
 
       - name: Run application tests
         run: npm test
@@ -255,14 +269,15 @@ jobs:
           retention-days: 14
 
       - name: Publish APK as GitHub Release
-        if: steps.release_tag.outputs.exists != 'true'
+        if: steps.release_tag.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.app_version.outputs.value }}
+          tag_name: ${{ steps.release_tag.outputs.tag }}
           name: 3gf v${{ steps.app_version.outputs.value }}
           body: "Oficjalna wersja APK aplikacji 3gf. Pobierz plik APK i zatwierdź instalację na Androidzie."
           files: GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk
-          make_latest: true
+          prerelease: ${{ steps.release_tag.outputs.prerelease }}
+          make_latest: ${{ steps.release_tag.outputs.prerelease == 'false' }}
           overwrite_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
