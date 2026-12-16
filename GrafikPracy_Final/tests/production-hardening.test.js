@@ -183,10 +183,10 @@ test('GPS stop failures prevent the active 3GF logout from clearing session or a
   const stopStart = service.indexOf('export async function stopVehicleLocationTracking()');
   const stopEnd = service.indexOf('async function ensureVehicleLocationTrackingInternal()', stopStart);
   const stopBlock = service.slice(stopStart, stopEnd);
-  assert.match(stopBlock, /await Location\\.stopLocationUpdatesAsync\\(LOCATION_TASK_NAME\\)/);
-  assert.doesNotMatch(stopBlock, /catch\\s*\\(/);
+  assert.match(stopBlock, /await Location\.stopLocationUpdatesAsync\(LOCATION_TASK_NAME\)/);
+  assert.doesNotMatch(stopBlock, /catch\s*\(/);
   const logoutStart = app.indexOf('const logout=async()=>{');
-  const logoutEnd = app.indexOf('\\n  if(booting)', logoutStart);
+  const logoutEnd = app.indexOf('\n  if(booting)', logoutStart);
   assert.ok(logoutStart >= 0 && logoutEnd > logoutStart);
   const logoutBlock = app.slice(logoutStart, logoutEnd);
   const stopIndex = logoutBlock.indexOf('await stopVehicleLocationTracking()');
@@ -195,8 +195,8 @@ test('GPS stop failures prevent the active 3GF logout from clearing session or a
   const clearCacheIndex = logoutBlock.indexOf('AsyncStorage.removeItem(USER_CACHE_KEY)');
   assert.ok(stopIndex >= 0 && failureIndex > stopIndex);
   assert.ok(apiLogoutIndex > failureIndex && clearCacheIndex > apiLogoutIndex);
-  assert.match(logoutBlock, /setError\\('Nie udało się bezpiecznie zatrzymać GPS/);
-  assert.match(logoutBlock, /setBusy\\(false\\);\\s*return;/);
+  assert.match(logoutBlock, /setError\('Nie udało się bezpiecznie zatrzymać GPS/);
+  assert.match(logoutBlock, /setBusy\(false\);\s*return;/);
 });
 
 test('local schedule persistence is serialized and surfaces storage failures', async () => {
