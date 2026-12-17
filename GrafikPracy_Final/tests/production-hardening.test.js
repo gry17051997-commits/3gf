@@ -675,14 +675,18 @@ test('driver statistics expose daily, weekly, monthly and per-driver filters in 
 test('offline GPS queue retains samples across assignment changes and age boundaries', async () => {
   const fs = await import('node:fs/promises');
   const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
+  const policy = await fs.readFile(new URL('../locationQueuePolicy.js', import.meta.url), 'utf8');
   assert.match(service, /LOCATION_PENDING_QUEUE_KEY = '3gf-location-pending-queue-v1'/);
-  assert.match(service, /MAX_PENDING_GPS_POINTS = 5000/);
+  assert.match(policy, /MAX_PENDING_GPS_POINTS = 5000/);
+  assert.match(service, /LOCATION_PENDING_QUEUE_INDEX_KEY = '3gf-location-pending-queue-index-v2'/);
+  assert.match(service, /LOCATION_PENDING_QUEUE_SEGMENT_PREFIX = '3gf-location-pending-queue-segment-v2-'/);
   assert.match(service, /GPS_QUEUE_RETRY_BASE_MS=15000/);
   assert.match(service, /GPS_QUEUE_RETRY_MAX_MS=30\*60\*1000/);
-  assert.match(service, /pendingGpsQueueCapacityReached/);
-  assert.match(service, /GPS_QUEUE_CAPACITY_REACHED/);
+  assert.match(service, /pendingGpsQueueSegmentLimitReached/);
+  assert.match(service, /GPS_QUEUE_SEGMENT_LIMIT_REACHED/);
   assert.match(service, /pendingGpsQueueCorrupt:true/);
-  assert.match(service, /GPS_QUEUE_CORRUPT_STORAGE/);
+  assert.match(service, /GPS_QUEUE_LEGACY_RECOVERY_REQUIRED/);
+  assert.match(service, /preservePendingGpsQueueRaw/);
   assert.doesNotMatch(service, /pendingGpsQueueExpired/);
   assert.doesNotMatch(service, /pendingGpsQueueAssignmentDiscarded/);
   assert.match(service, /lastSuccessfulQueueFlushAt/);
@@ -694,10 +698,12 @@ test('queued GPS samples replay in observedAt order with stable idempotency IDs'
   const queuePolicy = await fs.readFile(new URL('../locationQueuePolicy.js', import.meta.url), 'utf8');
   const server = await fs.readFile(new URL('../../backend/server.js', import.meta.url), 'utf8');
   const schema = await fs.readFile(new URL('../../backend/schema.sql', import.meta.url), 'utf8');
-  assert.match(service, /queue\.sort\(\(a,b\)=>Number\(a\.payload\.observedAt\)-Number\(b\.payload\.observedAt\)\)/);
-  assert.match(service, /pointId:buildGpsPointId\(/);
+  assert.match(service, /appendPendingGpsQueueSegment\(state\.segments,item\)/);
+  assert.match(service, /for\(const segment of state\.segments\)/);
+  assert.match(service, /removePendingGpsQueueSegmentItem\(state\.segments,normalizedVehicleId,item\.payload\.pointId\)/);
   assert.match(queuePolicy, /export function buildGpsPointId/);
-  assert.match(queuePolicy, /'gps-'\+Number\(payload\.observedAt\)/);
+  assert.match(queuePolicy, /export function appendPendingGpsQueueSegment/);
+  assert.match(queuePolicy, /\.sort\(compare\)/);
   assert.match(service, /lastQueueFlushAttemptAt/);
   assert.match(server, /GPS_POINT_ID_REQUIRED/);
   assert.match(server, /ON CONFLICT\(vehicle_id,client_point_id\) DO NOTHING/);
