@@ -3,7 +3,14 @@ export function buildGpsPointId(payload={}) {
 }
 
 export function normalizePendingGpsQueue(parsed) {
-  return Array.isArray(parsed)?parsed.filter(item=>item&&item.payload&&Number.isFinite(Number(item.payload.observedAt))).map(item=>({...item,payload:{...item.payload,pointId:buildGpsPointId(item.payload)}})):[];
+  if (!Array.isArray(parsed)) throw new Error('GPS_QUEUE_INVALID_STORAGE');
+  return parsed.map((item,index) => {
+    if (!item || typeof item !== 'object' || !item.payload || typeof item.payload !== 'object' ||
+        !Number.isFinite(Number(item.payload.observedAt))) {
+      throw new Error('GPS_QUEUE_INVALID_ENTRY_' + index);
+    }
+    return {...item,payload:{...item.payload,pointId:buildGpsPointId(item.payload)}};
+  });
 }
 
 export function getGpsQueueRetryDelay(attempts,baseMs=15000,maxMs=30*60*1000) {
