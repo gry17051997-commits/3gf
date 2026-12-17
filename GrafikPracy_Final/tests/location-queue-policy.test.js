@@ -36,7 +36,7 @@ test('segmented GPS queue preserves observedAt order when a delayed sample arriv
   const later={vehicleId:'ABC',payload:{pointId:'later',observedAt:200,latitude:51,longitude:17},queuedAt:200};
   const earlier={vehicleId:'ABC',payload:{pointId:'earlier',observedAt:100,latitude:51,longitude:17},queuedAt:300};
   const result=appendPendingGpsQueueSegment([{id:'00000001',items:[later]}],earlier,2);
-  assert.deepEqual(result.segments.flatMap(segment=>segment.items).map(item=>item.payload.pointId),['later','earlier']);
+  assert.deepEqual(result.segments.flatMap(segment=>segment.items).map(item=>item.payload.pointId),['earlier','later']);
 });
 
 test('segmented GPS queue deduplicates by vehicle and stable point ID',()=>{
