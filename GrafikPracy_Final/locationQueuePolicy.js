@@ -69,7 +69,7 @@ export function appendPendingGpsQueueSegment(segments,item,maxItems=MAX_PENDING_
     const id=existing?.id||String(current.reduce((max,segment)=>{
       const match=/^(\\d+)$/.exec(segment.id);
       return match?Math.max(max,Number(match[1])):max;
-    },0)+index+1).padStart(8,'0');
+    },0)+(index-current.length+1)).padStart(8,'0');
     next.push({id,items:ordered.slice(offset,offset+maxItems)});
   }
   return {segments:next,accepted:true,duplicate:false,createdSegment:next.length>current.length};
