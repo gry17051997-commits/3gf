@@ -39,23 +39,40 @@ export function appendPendingGpsQueueSegment(segments,item,maxItems=MAX_PENDING_
   ));
   if(duplicate)return {segments:current,accepted:false,duplicate:true,createdSegment:false};
   const last=current[current.length-1];
-  if(last&&last.items.length<maxItems){
+  const compare=(a,b)=>Number(a.payload.observedAt)-Number(b.payload.observedAt)||Number(a.queuedAt||0)-Number(b.queuedAt||0);
+  if(!last||compare(normalized,last.items[last.items.length-1])>=0){
+    if(last&&last.items.length<maxItems){
+      return {
+        segments:[...current.slice(0,-1),{...last,items:[...last.items,normalized]}],
+        accepted:true,duplicate:false,createdSegment:false
+      };
+    }
+    if(current.length>=MAX_PENDING_GPS_SEGMENTS){
+      return {segments:current,accepted:false,duplicate:false,createdSegment:false,segmentLimitReached:true};
+    }
+    const nextNumber=current.reduce((max,segment)=>{
+      const match=/^(\\d+)$/.exec(segment.id);
+      return match?Math.max(max,Number(match[1])):max;
+    },0)+1;
     return {
-      segments:[...current.slice(0,-1),{...last,items:[...last.items,normalized]}],
-      accepted:true,duplicate:false,createdSegment:false
+      segments:[...current,{id:String(nextNumber).padStart(8,'0'),items:[normalized]}],
+      accepted:true,duplicate:false,createdSegment:true
     };
   }
-  if(current.length>=MAX_PENDING_GPS_SEGMENTS){
+  const ordered=current.flatMap(segment=>segment.items).concat(normalized).sort(compare);
+  if(ordered.length>MAX_PENDING_GPS_SEGMENTS*maxItems){
     return {segments:current,accepted:false,duplicate:false,createdSegment:false,segmentLimitReached:true};
   }
-  const nextNumber=current.reduce((max,segment)=>{
-    const match=/^(\\d+)$/.exec(segment.id);
-    return match?Math.max(max,Number(match[1])):max;
-  },0)+1;
-  return {
-    segments:[...current,{id:String(nextNumber).padStart(8,'0'),items:[normalized]}],
-    accepted:true,duplicate:false,createdSegment:true
-  };
+  const next=[];
+  for(let offset=0,index=0;offset<ordered.length;offset+=maxItems,index++){
+    const existing=current[index];
+    const id=existing?.id||String(current.reduce((max,segment)=>{
+      const match=/^(\\d+)$/.exec(segment.id);
+      return match?Math.max(max,Number(match[1])):max;
+    },0)+index+1).padStart(8,'0');
+    next.push({id,items:ordered.slice(offset,offset+maxItems)});
+  }
+  return {segments:next,accepted:true,duplicate:false,createdSegment:next.length>current.length};
 }
 
 export function removePendingGpsQueueSegmentItem(segments,vehicleId,pointId,maxItems=MAX_PENDING_GPS_POINTS) {
