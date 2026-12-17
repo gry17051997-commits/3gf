@@ -672,16 +672,19 @@ test('driver statistics expose daily, weekly, monthly and per-driver filters in 
 });
 
 
-test('offline GPS queue keeps durable bounded samples, expiry and exponential retry metadata', async () => {
+test('offline GPS queue retains samples across assignment changes and age boundaries', async () => {
   const fs = await import('node:fs/promises');
   const service = await fs.readFile(new URL('../LocationService.js', import.meta.url), 'utf8');
   assert.match(service, /LOCATION_PENDING_QUEUE_KEY = '3gf-location-pending-queue-v1'/);
   assert.match(service, /MAX_PENDING_GPS_POINTS = 250/);
-  assert.match(service, /MAX_PENDING_GPS_AGE_MS=48\*60\*60\*1000/);
   assert.match(service, /GPS_QUEUE_RETRY_BASE_MS=15000/);
   assert.match(service, /GPS_QUEUE_RETRY_MAX_MS=30\*60\*1000/);
-  assert.match(service, /nextAttemptAt/);
-  assert.match(service, /pendingGpsQueueExpired/);
+  assert.match(service, /pendingGpsQueueCapacityReached/);
+  assert.match(service, /GPS_QUEUE_CAPACITY_REACHED/);
+  assert.match(service, /pendingGpsQueueCorrupt:true/);
+  assert.match(service, /GPS_QUEUE_CORRUPT_STORAGE/);
+  assert.doesNotMatch(service, /pendingGpsQueueExpired/);
+  assert.doesNotMatch(service, /pendingGpsQueueAssignmentDiscarded/);
   assert.match(service, /lastSuccessfulQueueFlushAt/);
 });
 
