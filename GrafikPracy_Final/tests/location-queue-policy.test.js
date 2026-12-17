@@ -7,17 +7,19 @@ test('buildGpsPointId preserves explicit IDs and creates stable coordinate fallb
   assert.equal(buildGpsPointId({observedAt:100,latitude:51.12345678,longitude:16.98765432}),'gps-100-51.123457-16.987654');
 });
 
-test('normalizePendingGpsQueue drops malformed entries and fills missing point IDs',()=>{
+test('normalizePendingGpsQueue preserves valid records and fills missing point IDs',()=>{
   const queue=normalizePendingGpsQueue([
-    null,
-    {payload:null},
-    {payload:{latitude:1,longitude:2}},
     {vehicleId:'ABC',payload:{observedAt:100,latitude:51.1,longitude:16.9}}
   ]);
   assert.equal(queue.length,1);
   assert.equal(queue[0].payload.pointId,'gps-100-51.100000-16.900000');
   assert.equal(queue[0].vehicleId,'ABC');
-  assert.deepEqual(normalizePendingGpsQueue({not:'an array'}),[]);
+});
+
+test('normalizePendingGpsQueue fails closed instead of silently deleting malformed records',()=>{
+  assert.throws(()=>normalizePendingGpsQueue([null]),/GPS_QUEUE_INVALID_ENTRY_0/);
+  assert.throws(()=>normalizePendingGpsQueue([{payload:null}]),/GPS_QUEUE_INVALID_ENTRY_0/);
+  assert.throws(()=>normalizePendingGpsQueue({not:'an array'}),/GPS_QUEUE_INVALID_STORAGE/);
 });
 
 test('GPS retry delay preserves exponential backoff and maximum cap',()=>{
