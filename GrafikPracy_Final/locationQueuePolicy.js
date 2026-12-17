@@ -1,3 +1,6 @@
+export const MAX_PENDING_GPS_POINTS = 5000;
+export const MAX_PENDING_GPS_SEGMENTS = 10000;
+
 export function buildGpsPointId(payload={}) {
   return String(payload.pointId||('gps-'+Number(payload.observedAt)+'-'+Number(payload.latitude).toFixed(6)+'-'+Number(payload.longitude).toFixed(6)));
 }
@@ -11,6 +14,81 @@ export function normalizePendingGpsQueue(parsed) {
     }
     return {...item,payload:{...item.payload,pointId:buildGpsPointId(item.payload)}};
   });
+}
+
+export function normalizePendingGpsQueueSegments(segments,maxItems=MAX_PENDING_GPS_POINTS) {
+  if(!Array.isArray(segments))throw new Error('GPS_QUEUE_SEGMENTS_INVALID');
+  const ids=new Set();
+  return segments.map((segment,index)=>{
+    if(!segment||typeof segment.id!=='string'||!segment.id||ids.has(segment.id)||!Array.isArray(segment.items)){
+      throw new Error('GPS_QUEUE_SEGMENT_INVALID_'+index);
+    }
+    ids.add(segment.id);
+    const items=normalizePendingGpsQueue(segment.items);
+    if(items.length>maxItems)throw new Error('GPS_QUEUE_SEGMENT_OVER_LIMIT_'+index);
+    return {id:segment.id,items};
+  }).filter(segment=>segment.items.length>0);
+}
+
+export function appendPendingGpsQueueSegment(segments,item,maxItems=MAX_PENDING_GPS_POINTS) {
+  const current=normalizePendingGpsQueueSegments(segments,maxItems);
+  const normalized=normalizePendingGpsQueue([item])[0];
+  const duplicate=current.some(segment=>segment.items.some(existing=>
+    String(existing.vehicleId)===String(normalized.vehicleId)&&
+    existing.payload.pointId===normalized.payload.pointId
+  ));
+  if(duplicate)return {segments:current,accepted:false,duplicate:true,createdSegment:false};
+  const last=current[current.length-1];
+  if(last&&last.items.length<maxItems){
+    return {
+      segments:[...current.slice(0,-1),{...last,items:[...last.items,normalized]}],
+      accepted:true,duplicate:false,createdSegment:false
+    };
+  }
+  if(current.length>=MAX_PENDING_GPS_SEGMENTS){
+    return {segments:current,accepted:false,duplicate:false,createdSegment:false,segmentLimitReached:true};
+  }
+  const nextNumber=current.reduce((max,segment)=>{
+    const match=/^(\\d+)$/.exec(segment.id);
+    return match?Math.max(max,Number(match[1])):max;
+  },0)+1;
+  return {
+    segments:[...current,{id:String(nextNumber).padStart(8,'0'),items:[normalized]}],
+    accepted:true,duplicate:false,createdSegment:true
+  };
+}
+
+export function removePendingGpsQueueSegmentItem(segments,vehicleId,pointId,maxItems=MAX_PENDING_GPS_POINTS) {
+  const current=normalizePendingGpsQueueSegments(segments,maxItems);
+  let removed=false;
+  const next=[];
+  for(const segment of current){
+    const items=segment.items.filter(item=>{
+      if(!removed&&String(item.vehicleId)===String(vehicleId)&&item.payload.pointId===pointId){
+        removed=true;
+        return false;
+      }
+      return true;
+    });
+    if(items.length)next.push({...segment,items});
+  }
+  return {segments:next,removed};
+}
+
+export function updatePendingGpsQueueSegmentItem(segments,vehicleId,pointId,patch,maxItems=MAX_PENDING_GPS_POINTS) {
+  const current=normalizePendingGpsQueueSegments(segments,maxItems);
+  let updated=false;
+  const next=current.map(segment=>({
+    ...segment,
+    items:segment.items.map(item=>{
+      if(!updated&&String(item.vehicleId)===String(vehicleId)&&item.payload.pointId===pointId){
+        updated=true;
+        return {...item,...patch};
+      }
+      return item;
+    })
+  }));
+  return {segments:next,updated};
 }
 
 export function getGpsQueueRetryDelay(attempts,baseMs=15000,maxMs=30*60*1000) {
