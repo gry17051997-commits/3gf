@@ -4,7 +4,8 @@ import * as Location from 'expo-location';
 import {Platform, AppState} from 'react-native';
 import {API_BASE_URL, apiPostGps} from './apiClient';
 import {normalizeVehicleId, distanceMeters} from './locationGeo';
-import {buildGpsPointId, normalizePendingGpsQueue, getGpsQueueRetryDelay, isGpsQueueItemExpired} from './locationQueuePolicy';
+import {buildGpsPointId,normalizePendingGpsQueue,normalizePendingGpsQueueSegments,appendPendingGpsQueueSegment,removePendingGpsQueueSegmentItem,updatePendingGpsQueueSegmentItem,getGpsQueueRetryDelay,MAX_PENDING_GPS_POINTS} from './locationQueuePolicy';
+import {readQueueSegmentsFromIndex,persistQueueSegmentsTransaction} from './locationQueueStorage';
 import {createLocationOptions} from './locationOptions';
 import {evaluateTrackingHealth} from './locationRecoveryPolicy';
 import {evaluateTrackingStart,evaluateTrackingPermissions,evaluateTrackingTaskTransition,shouldStopTrackingTask} from './locationLifecyclePolicy';
@@ -18,7 +19,10 @@ export const LOCATION_DIAGNOSTICS_KEY='3gf-location-diagnostics-v1';
 const LOCATION_OPTIONS_VERSION=5;
 const STALE_THRESHOLD_MS = 4 * 60 * 1000; // brak lokalnego pomiaru przez 4 minuty
 const LOCATION_PENDING_QUEUE_KEY = '3gf-location-pending-queue-v1';
-const MAX_PENDING_GPS_POINTS = 250;
+const LOCATION_PENDING_QUEUE_INDEX_KEY = '3gf-location-pending-queue-index-v2';
+const LOCATION_PENDING_QUEUE_TRANSACTION_KEY = '3gf-location-pending-queue-transaction-v1';
+const LOCATION_PENDING_QUEUE_SEGMENT_PREFIX = '3gf-location-pending-queue-segment-v2-';
+const LOCATION_PENDING_QUEUE_RECOVERY_PREFIX = '3gf-location-pending-queue-recovery-v2-';
 const MAX_GPS_QUEUE_FLUSH_PER_PASS = 20;
 const RECOVERY_COOLDOWN_MS = 2 * 60 * 1000;
 let ensureTrackingPromise = null;
@@ -30,19 +34,110 @@ export const getLocationDeviceToken=()=>AsyncStorage.getItem(LOCATION_DEVICE_TOK
 export const getLocationDiagnostics=async()=>{try{const raw=await AsyncStorage.getItem(LOCATION_DIAGNOSTICS_KEY);return raw?JSON.parse(raw):{};}catch{return{};}};
 const patchDiagnostics=async patch=>{try{const old=await getLocationDiagnostics();await AsyncStorage.setItem(LOCATION_DIAGNOSTICS_KEY,JSON.stringify({...old,...patch}));}catch(error){console.log('LOCATION_DIAGNOSTICS_WRITE_ERROR',error?.message||error);}};
 
-const MAX_PENDING_GPS_AGE_MS=48*60*60*1000;
 const GPS_QUEUE_RETRY_BASE_MS=15000;
 const GPS_QUEUE_RETRY_MAX_MS=30*60*1000;
-const readPendingGpsQueue=async()=>{
-  try{
-    const raw=await AsyncStorage.getItem(LOCATION_PENDING_QUEUE_KEY);
-    const parsed=raw?JSON.parse(raw):[];
-    return normalizePendingGpsQueue(parsed);
-  }catch{return[];}
+const pendingGpsRecoveryKey=()=>LOCATION_PENDING_QUEUE_RECOVERY_PREFIX+Date.now()+'-'+Math.random().toString(36).slice(2,8);
+
+const preservePendingGpsQueueRaw=async(raw,reason)=>{
+  if(typeof raw!=='string')return;
+  const key=pendingGpsRecoveryKey();
+  await AsyncStorage.setItem(key,raw);
+  await patchDiagnostics({pendingGpsQueueRecoveryBackupKey:key,pendingGpsQueueRecoveryReason:reason,pendingGpsQueueRecoveryAt:Date.now()});
 };
-const writePendingGpsQueue=async queue=>{
-  await AsyncStorage.setItem(LOCATION_PENDING_QUEUE_KEY,JSON.stringify(queue));
-  await patchDiagnostics({pendingGpsQueueLength:queue.length});
+
+const readPendingGpsQueueSegments=async()=>{
+  let state=await readQueueSegmentsFromIndex({
+    storage:AsyncStorage,
+    indexKey:LOCATION_PENDING_QUEUE_INDEX_KEY,
+    segmentPrefix:LOCATION_PENDING_QUEUE_SEGMENT_PREFIX,
+    transactionKey:LOCATION_PENDING_QUEUE_TRANSACTION_KEY,
+    normalizeQueue:normalizePendingGpsQueue
+  });
+
+  if(state.orphanIds.length){
+    await patchDiagnostics({pendingGpsQueueOrphanSegmentIds:state.orphanIds,pendingGpsQueueOrphanDetectedAt:Date.now()});
+  }else{
+    await patchDiagnostics({pendingGpsQueueOrphanSegmentIds:[]});
+  }
+
+  const legacyRaw=await AsyncStorage.getItem(LOCATION_PENDING_QUEUE_KEY);
+  if(!state.initialized&&legacyRaw!==null){
+    let legacyItems;
+    try{legacyItems=normalizePendingGpsQueue(JSON.parse(legacyRaw));}
+    catch(error){
+      await preservePendingGpsQueueRaw(legacyRaw,'GPS_QUEUE_LEGACY_INVALID');
+      await patchDiagnostics({pendingGpsQueueCorrupt:true,pendingGpsQueueReadError:String(error?.message||error).slice(0,240),pendingGpsQueueReadErrorAt:Date.now()});
+      throw new Error('GPS_QUEUE_LEGACY_RECOVERY_REQUIRED');
+    }
+    const legacySegments=[];
+    for(let offset=0,index=1;offset<legacyItems.length;offset+=MAX_PENDING_GPS_POINTS,index++){
+      legacySegments.push({id:String(index).padStart(8,'0'),items:legacyItems.slice(offset,offset+MAX_PENDING_GPS_POINTS)});
+    }
+    const committed=await persistQueueSegmentsTransaction({
+      storage:AsyncStorage,
+      indexKey:LOCATION_PENDING_QUEUE_INDEX_KEY,
+      segmentPrefix:LOCATION_PENDING_QUEUE_SEGMENT_PREFIX,
+      transactionKey:LOCATION_PENDING_QUEUE_TRANSACTION_KEY,
+      nextSegments:legacySegments,
+      previousSegments:[],
+      normalizeQueue:normalizePendingGpsQueue,
+      normalizeSegments:normalizePendingGpsQueueSegments
+    });
+    await AsyncStorage.removeItem(LOCATION_PENDING_QUEUE_KEY);
+    state={...state,segments:committed,total:committed.reduce((sum,segment)=>sum+segment.items.length,0),initialized:true};
+  }else if(!state.initialized){
+    if(state.orphanIds.length)throw new Error('GPS_QUEUE_INDEX_MISSING_WITH_ORPHAN_SEGMENTS');
+    await persistQueueSegmentsTransaction({
+      storage:AsyncStorage,
+      indexKey:LOCATION_PENDING_QUEUE_INDEX_KEY,
+      segmentPrefix:LOCATION_PENDING_QUEUE_SEGMENT_PREFIX,
+      transactionKey:LOCATION_PENDING_QUEUE_TRANSACTION_KEY,
+      nextSegments:[],
+      previousSegments:[],
+      normalizeQueue:normalizePendingGpsQueue,
+      normalizeSegments:normalizePendingGpsQueueSegments
+    });
+    state=await readQueueSegmentsFromIndex({
+      storage:AsyncStorage,
+      indexKey:LOCATION_PENDING_QUEUE_INDEX_KEY,
+      segmentPrefix:LOCATION_PENDING_QUEUE_SEGMENT_PREFIX,
+      transactionKey:LOCATION_PENDING_QUEUE_TRANSACTION_KEY,
+      normalizeQueue:normalizePendingGpsQueue
+    });
+  }else if(legacyRaw!==null){
+    // A committed segmented index is authoritative. Keep the legacy bytes in
+    // a recovery copy, but never merge stale legacy points back into an ACKed queue.
+    await preservePendingGpsQueueRaw(legacyRaw,'GPS_QUEUE_LEGACY_SHADOWED_BY_COMMITTED_INDEX');
+    await AsyncStorage.removeItem(LOCATION_PENDING_QUEUE_KEY);
+  }
+
+  await patchDiagnostics({
+    pendingGpsQueueCorrupt:false,
+    pendingGpsQueueReadError:null,
+    pendingGpsQueueLength:state.total,
+    pendingGpsQueueSegmentCount:state.segments.length,
+    pendingGpsQueueActiveSegmentLength:state.segments[state.segments.length-1]?.items.length||0
+  });
+  return {segments:state.segments,total:state.total};
+};
+
+const writePendingGpsQueueSegments=async(segments,previousSegments=[])=>{
+  const normalized=await persistQueueSegmentsTransaction({
+    storage:AsyncStorage,
+    indexKey:LOCATION_PENDING_QUEUE_INDEX_KEY,
+    segmentPrefix:LOCATION_PENDING_QUEUE_SEGMENT_PREFIX,
+    transactionKey:LOCATION_PENDING_QUEUE_TRANSACTION_KEY,
+    nextSegments:segments,
+    previousSegments,
+    normalizeQueue:normalizePendingGpsQueue,
+    normalizeSegments:normalizePendingGpsQueueSegments
+  });
+  await patchDiagnostics({
+    pendingGpsQueueLength:normalized.reduce((sum,segment)=>sum+segment.items.length,0),
+    pendingGpsQueueSegmentCount:normalized.length,
+    pendingGpsQueueActiveSegmentLength:normalized[normalized.length-1]?.items.length||0
+  });
+  return normalized;
 };
 const incrementDiagnostic=async (key,amount=1)=>{
   const d=await getLocationDiagnostics();
@@ -50,57 +145,53 @@ const incrementDiagnostic=async (key,amount=1)=>{
 };
 const enqueuePendingGps=async(payload,vehicleId)=>{
   const normalizedVehicleId=normalizeVehicleId(vehicleId);
-  let queue=await readPendingGpsQueue();
-  const before=queue.length;
-  queue=queue.filter(item=>normalizeVehicleId(item.vehicleId)===normalizedVehicleId);
-  if(before!==queue.length)await incrementDiagnostic('pendingGpsQueueAssignmentDiscarded',before-queue.length);
+  const state=await readPendingGpsQueueSegments();
   const pointId=buildGpsPointId(payload);
-  if(queue.some(item=>item.payload?.pointId===pointId))return;
-  if(queue.length>=MAX_PENDING_GPS_POINTS){
-    queue.shift();
-    await incrementDiagnostic('pendingGpsQueueDropped');
+  const item={payload:{...payload,pointId},vehicleId:normalizedVehicleId,queuedAt:Date.now(),attempts:0,nextAttemptAt:0};
+  const appended=appendPendingGpsQueueSegment(state.segments,item);
+  if(appended.segmentLimitReached){
+    await incrementDiagnostic('pendingGpsQueueSegmentLimitReached');
+    throw new Error('GPS_QUEUE_SEGMENT_LIMIT_REACHED');
   }
-  queue.push({payload:{...payload,pointId},vehicleId:normalizedVehicleId,queuedAt:Date.now(),attempts:0,nextAttemptAt:0});
-  queue.sort((a,b)=>Number(a.payload.observedAt)-Number(b.payload.observedAt));
-  await writePendingGpsQueue(queue);
+  if(appended.accepted)await writePendingGpsQueueSegments(appended.segments,state.segments);
 };
 let gpsQueueFlushPromise=null;
 const flushPendingGpsQueue=async(token,vehicleId)=>{
   if(gpsQueueFlushPromise)return gpsQueueFlushPromise;
   gpsQueueFlushPromise=(async()=>{
-    let queue=await readPendingGpsQueue();
-    if(!queue.length){await patchDiagnostics({pendingGpsQueueLength:0});return true;}
-    const now=Date.now(),normalizedVehicleId=normalizeVehicleId(vehicleId);
-    const fresh=[],discardedAssignment=[],discardedAge=[];
-    for(const item of queue){
-      if(normalizeVehicleId(item.vehicleId)!==normalizedVehicleId)discardedAssignment.push(item);
-      else if(isGpsQueueItemExpired(item,now,MAX_PENDING_GPS_AGE_MS))discardedAge.push(item);
-      else fresh.push(item);
-    }
-    queue=fresh.sort((a,b)=>Number(a.payload.observedAt)-Number(b.payload.observedAt));
-    if(discardedAssignment.length)await incrementDiagnostic('pendingGpsQueueAssignmentDiscarded',discardedAssignment.length);
-    if(discardedAge.length)await incrementDiagnostic('pendingGpsQueueExpired',discardedAge.length);
-    await writePendingGpsQueue(queue);
+    let state=await readPendingGpsQueueSegments();
+    if(!state.total){await patchDiagnostics({pendingGpsQueueLength:0});return true;}
+    const normalizedVehicleId=normalizeVehicleId(vehicleId);
     await patchDiagnostics({lastQueueFlushAttemptAt:Date.now()});
     let sent=0;
-    while(queue.length&&sent<MAX_GPS_QUEUE_FLUSH_PER_PASS){
-      const item=queue[0],at=Date.now();
+    while(sent<MAX_GPS_QUEUE_FLUSH_PER_PASS){
+      let selected=null;
+      for(const segment of state.segments){
+        const index=segment.items.findIndex(item=>normalizeVehicleId(item.vehicleId)===normalizedVehicleId);
+        if(index>=0){selected={segmentId:segment.id,index,item:segment.items[index]};break;}
+      }
+      if(!selected)break;
+      const item=selected.item,at=Date.now();
       if(Number(item.nextAttemptAt||0)>at)break;
       try{
         await apiPostGps(item.payload,token);
-        queue.shift();sent++;
-        await writePendingGpsQueue(queue);
+        const removed=removePendingGpsQueueSegmentItem(state.segments,normalizedVehicleId,item.payload.pointId);
+        if(!removed.removed)throw new Error('GPS_QUEUE_ACK_ITEM_NOT_FOUND');
+        await writePendingGpsQueueSegments(removed.segments,state.segments);
+        state=await readPendingGpsQueueSegments();
+        sent++;
         await patchDiagnostics({lastQueueUploadAt:Date.now(),lastSuccessfulQueueFlushAt:Date.now(),lastQueueUploadError:null});
       }catch(error){
         const attempts=Number(item.attempts||0)+1;
         const delay=getGpsQueueRetryDelay(attempts,GPS_QUEUE_RETRY_BASE_MS,GPS_QUEUE_RETRY_MAX_MS);
-        queue[0]={...item,attempts,nextAttemptAt:at+delay,lastErrorAt:at};
-        await writePendingGpsQueue(queue);
+        const updated=updatePendingGpsQueueSegmentItem(state.segments,normalizedVehicleId,item.payload.pointId,{attempts,nextAttemptAt:at+delay,lastErrorAt:at});
+        if(updated.updated)await writePendingGpsQueueSegments(updated.segments,state.segments);
+        state=await readPendingGpsQueueSegments();
         await patchDiagnostics({lastQueueUploadError:String(error?.message||error||'unknown').slice(0,240),lastQueueUploadErrorAt:at,pendingGpsQueueRetries:(Number((await getLocationDiagnostics()).pendingGpsQueueRetries)||0)+1});
         return false;
       }
     }
-    return queue.length===0;
+    return !state.segments.some(segment=>segment.items.some(item=>normalizeVehicleId(item.vehicleId)===normalizedVehicleId));
   })();
   try{return await gpsQueueFlushPromise;}finally{gpsQueueFlushPromise=null;}
 };
@@ -161,8 +252,9 @@ async function saveLocationInternal(location){
   try{await flushPendingGpsQueue(deviceToken,cfg.vehicleId);}catch(error){
     await patchDiagnostics({lastQueueFlushError:String(error?.message||error).slice(0,240),lastQueueFlushErrorAt:Date.now()});
   }
-  const remaining=await readPendingGpsQueue();
-  const currentPointWasSent=!remaining.some(item=>item.payload?.pointId===payload.pointId);
+  const remainingState=await readPendingGpsQueueSegments();
+  const currentVehicleId=normalizeVehicleId(cfg.vehicleId);
+  const currentPointWasSent=!remainingState.segments.some(segment=>segment.items.some(item=>normalizeVehicleId(item.vehicleId)===currentVehicleId&&item.payload?.pointId===payload.pointId));
   if(!currentPointWasSent)return;
 
   try{

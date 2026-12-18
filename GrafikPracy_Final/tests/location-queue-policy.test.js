@@ -1,23 +1,71 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildGpsPointId,normalizePendingGpsQueue,getGpsQueueRetryDelay,isGpsQueueItemExpired} from '../locationQueuePolicy.js';
+import {buildGpsPointId,normalizePendingGpsQueue,normalizePendingGpsQueueSegments,appendPendingGpsQueueSegment,removePendingGpsQueueSegmentItem,updatePendingGpsQueueSegmentItem,getGpsQueueRetryDelay,isGpsQueueItemExpired,MAX_PENDING_GPS_POINTS} from '../locationQueuePolicy.js';
 
 test('buildGpsPointId preserves explicit IDs and creates stable coordinate fallback IDs',()=>{
   assert.equal(buildGpsPointId({pointId:'custom-id',observedAt:100,latitude:1,longitude:2}),'custom-id');
   assert.equal(buildGpsPointId({observedAt:100,latitude:51.12345678,longitude:16.98765432}),'gps-100-51.123457-16.987654');
 });
 
-test('normalizePendingGpsQueue drops malformed entries and fills missing point IDs',()=>{
+test('normalizePendingGpsQueue preserves valid records and fills missing point IDs',()=>{
   const queue=normalizePendingGpsQueue([
-    null,
-    {payload:null},
-    {payload:{latitude:1,longitude:2}},
     {vehicleId:'ABC',payload:{observedAt:100,latitude:51.1,longitude:16.9}}
   ]);
   assert.equal(queue.length,1);
   assert.equal(queue[0].payload.pointId,'gps-100-51.100000-16.900000');
   assert.equal(queue[0].vehicleId,'ABC');
-  assert.deepEqual(normalizePendingGpsQueue({not:'an array'}),[]);
+});
+
+test('normalizePendingGpsQueue fails closed instead of silently deleting malformed records',()=>{
+  assert.throws(()=>normalizePendingGpsQueue([null]),/GPS_QUEUE_INVALID_ENTRY_0/);
+  assert.throws(()=>normalizePendingGpsQueue([{payload:null}]),/GPS_QUEUE_INVALID_ENTRY_0/);
+  assert.throws(()=>normalizePendingGpsQueue({not:'an array'}),/GPS_QUEUE_INVALID_STORAGE/);
+});
+
+test('segmented GPS queue automatically opens a new segment at the per-segment limit',()=>{
+  const a={vehicleId:'ABC',payload:{pointId:'a',observedAt:100,latitude:51,longitude:17},queuedAt:100,attempts:0};
+  const b={vehicleId:'ABC',payload:{pointId:'b',observedAt:200,latitude:51,longitude:17},queuedAt:200,attempts:0};
+  const result=appendPendingGpsQueueSegment([{id:'00000001',items:[a]}],b,1);
+  assert.equal(result.accepted,true);
+  assert.equal(result.createdSegment,true);
+  assert.deepEqual(result.segments.map(segment=>segment.id),['00000001','00000002']);
+  assert.deepEqual(result.segments.map(segment=>segment.items.length),[1,1]);
+});
+
+test('segmented GPS queue preserves observedAt order when a delayed sample arrives',()=>{
+  const later={vehicleId:'ABC',payload:{pointId:'later',observedAt:200,latitude:51,longitude:17},queuedAt:200};
+  const earlier={vehicleId:'ABC',payload:{pointId:'earlier',observedAt:100,latitude:51,longitude:17},queuedAt:300};
+  const result=appendPendingGpsQueueSegment([{id:'00000001',items:[later]}],earlier,2);
+  assert.deepEqual(result.segments.flatMap(segment=>segment.items).map(item=>item.payload.pointId),['earlier','later']);
+});
+
+test('segmented GPS queue deduplicates by vehicle and stable point ID',()=>{
+  const item={vehicleId:'ABC',payload:{pointId:'same',observedAt:100,latitude:51,longitude:17}};
+  const duplicate=appendPendingGpsQueueSegment([{id:'00000001',items:[item]}],item);
+  assert.equal(duplicate.duplicate,true);
+  const otherVehicle=appendPendingGpsQueueSegment([{id:'00000001',items:[item]}],{...item,vehicleId:'XYZ'});
+  assert.equal(otherVehicle.accepted,true);
+});
+
+test('segmented GPS queue removes acknowledged records and updates retry metadata without losing others',()=>{
+  const a={vehicleId:'ABC',payload:{pointId:'a',observedAt:100,latitude:51,longitude:17},attempts:0};
+  const b={vehicleId:'ABC',payload:{pointId:'b',observedAt:200,latitude:51,longitude:17},attempts:0};
+  const other={vehicleId:'XYZ',payload:{pointId:'c',observedAt:300,latitude:51,longitude:17},attempts:0};
+  const removed=removePendingGpsQueueSegmentItem([{id:'00000001',items:[a,b,other]}],'ABC','a');
+  assert.equal(removed.removed,true);
+  assert.deepEqual(removed.segments[0].items,[b,other]);
+  const updated=updatePendingGpsQueueSegmentItem(removed.segments,'ABC','b',{attempts:2,nextAttemptAt:999});
+  assert.equal(updated.updated,true);
+  assert.equal(updated.segments[0].items[0].attempts,2);
+  assert.equal(updated.segments[0].items[0].nextAttemptAt,999);
+});
+
+test('segmented GPS queue normalization rejects malformed records and oversized segments',()=>{
+  assert.throws(()=>normalizePendingGpsQueueSegments([{id:'00000001',items:[null]}]),/GPS_QUEUE_INVALID_ENTRY_0/);
+  const oversized=Array.from({length:MAX_PENDING_GPS_POINTS+1},(_,i)=>({
+    vehicleId:'ABC',payload:{pointId:String(i),observedAt:i,latitude:51,longitude:17}
+  }));
+  assert.throws(()=>normalizePendingGpsQueueSegments([{id:'00000001',items:oversized}]),/GPS_QUEUE_SEGMENT_OVER_LIMIT_0/);
 });
 
 test('GPS retry delay preserves exponential backoff and maximum cap',()=>{
