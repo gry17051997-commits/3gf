@@ -47,6 +47,27 @@ function validateQueueTransaction(transaction,current) {
 
 const segmentKey = (prefix,id) => prefix + id;
 
+const queueStorageLocks = new WeakMap();
+
+function withQueueStorageLock(storage, transactionKey, operation) {
+  if (!storage || (typeof storage !== 'object' && typeof storage !== 'function')) {
+    throw new Error('GPS_QUEUE_STORAGE_INVALID');
+  }
+  let locks = queueStorageLocks.get(storage);
+  if (!locks) {
+    locks = new Map();
+    queueStorageLocks.set(storage, locks);
+  }
+  const key = String(transactionKey || '');
+  const previous = locks.get(key) || Promise.resolve();
+  const current = previous.catch(() => {}).then(operation);
+  locks.set(key, current);
+  return current.finally(() => {
+    if (locks.get(key) === current) locks.delete(key);
+    if (locks.size === 0) queueStorageLocks.delete(storage);
+  });
+}
+
 async function cleanupRetiredSegments(storage,prefix,retiredIds,nextIds) {
   const active = new Set(nextIds);
   for (const id of retiredIds) {
@@ -54,7 +75,7 @@ async function cleanupRetiredSegments(storage,prefix,retiredIds,nextIds) {
   }
 }
 
-export async function recoverQueueSegmentsTransaction({
+async function recoverQueueSegmentsTransactionUnlocked({
   storage,indexKey,segmentPrefix,transactionKey,normalizeQueue
 }) {
   const transactionRaw = await storage.getItem(transactionKey);
@@ -112,10 +133,16 @@ export async function recoverQueueSegmentsTransaction({
   return {recovered:true,rolledBack:true,committed:false};
 }
 
-export async function readQueueSegmentsFromIndex({
+export function recoverQueueSegmentsTransaction(args) {
+  return withQueueStorageLock(args.storage, args.transactionKey, () =>
+    recoverQueueSegmentsTransactionUnlocked(args)
+  );
+}
+
+async function readQueueSegmentsFromIndexUnlocked({
   storage,indexKey,segmentPrefix,transactionKey,normalizeQueue
 }) {
-  const recovery = await recoverQueueSegmentsTransaction({
+  const recovery = await recoverQueueSegmentsTransactionUnlocked({
     storage,indexKey,segmentPrefix,transactionKey,normalizeQueue
   });
   const index = parseQueueIndex(await storage.getItem(indexKey));
@@ -158,7 +185,13 @@ export async function readQueueSegmentsFromIndex({
   };
 }
 
-export async function persistQueueSegmentsTransaction({
+export function readQueueSegmentsFromIndex(args) {
+  return withQueueStorageLock(args.storage, args.transactionKey, () =>
+    readQueueSegmentsFromIndexUnlocked(args)
+  );
+}
+
+async function persistQueueSegmentsTransactionUnlocked({
   storage,indexKey,segmentPrefix,transactionKey,nextSegments,previousSegments,
   normalizeQueue,normalizeSegments
 }) {
