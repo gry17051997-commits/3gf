@@ -10,7 +10,9 @@ test('tripMapHtml filters invalid GPS points and keeps chronological route order
     {latitude:51.02,longitude:16.82,observedAt:'invalid'}
   ], 'trip-1');
   assert.match(html, /"segments":\[\[\[51,16\.8\],\[51\.0005,16\.8005\]\]\]/);
-  assert.ok(!html.includes('Brak poprawnych punktów GPS dla tego przejazdu'));
+  assert.ok(html.includes('"segments":[[[51,16.8],[51.0005,16.8005]]]'));
+  assert.ok(html.includes('if(!data.segments.length)'));
+
 });
 
 test('tripMapHtml prefers valid matched road segments over raw GPS segments', () => {
