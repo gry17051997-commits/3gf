@@ -1,4 +1,4 @@
-import {getWarehouseLocations} from './warehouseLocations';
+import {getWarehouseLocations} from './warehouseLocations.js';
 
 export function tripMapHtml(points, routeId = '', matchedSegments = [], assignedColor = '#2d7cff', warehouseGeo = {}) {
   const cleanPoints = (points || []).filter(p => {
