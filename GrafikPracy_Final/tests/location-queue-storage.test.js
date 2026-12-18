@@ -166,3 +166,27 @@ test('semantically inconsistent transaction cannot activate an unrelated orphan 
   assert.deepEqual(JSON.parse(await storage.getItem(PREFIX+'00000001')).map(x=>x.payload.pointId),['committed']);
   assert.deepEqual(JSON.parse(await storage.getItem(PREFIX+'00000002')).map(x=>x.payload.pointId),['orphan-ack']);
 });
+
+
+test('concurrent writers serialize and reject a stale snapshot without losing committed points',async()=>{
+  const old={id:'00000001',items:[point('base',100)]};
+  const storage=await makeStorage([old]);
+  const firstNext=[{id:old.id,items:[...old.items,point('writer-a',200)]}];
+  const secondNext=[{id:old.id,items:[...old.items,point('writer-b',300)]}];
+
+  const results=await Promise.allSettled([
+    persist(storage,firstNext,[old]),
+    persist(storage,secondNext,[old])
+  ]);
+
+  assert.equal(results.filter(result=>result.status==='fulfilled').length,1);
+  const rejected=results.find(result=>result.status==='rejected');
+  assert.match(String(rejected.reason?.message||rejected.reason),/GPS_QUEUE_INDEX_CHANGED_DURING_WRITE/);
+
+  const state=await read(storage);
+  const pointIds=state.segments.flatMap(segment=>segment.items).map(item=>item.payload.pointId);
+  assert.equal(state.total,2);
+  assert.ok(pointIds.includes('writer-a')||pointIds.includes('writer-b'));
+  assert.ok(pointIds.includes('base'));
+  assert.equal(await storage.getItem(TX),null);
+});
