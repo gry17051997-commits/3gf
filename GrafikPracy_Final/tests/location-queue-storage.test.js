@@ -131,3 +131,27 @@ test('missing index with orphan segment keys fails closed instead of silently em
   const storage=new MemoryStorage({[PREFIX+'00000001']:encode([point('unknown',100)])});
   await assert.rejects(()=>read(storage),/GPS_QUEUE_INDEX_MISSING_WITH_ORPHAN_SEGMENTS/);
 });
+
+test('semantically inconsistent transaction cannot activate an unrelated orphan segment',async()=>{
+  const active=point('committed',100);
+  const orphan=point('orphan-ack',50);
+  const storage=new MemoryStorage({
+    [INDEX]:encode({version:3,generation:4,segmentIds:['00000001']}),
+    [PREFIX+'00000001']:encode([active]),
+    [PREFIX+'00000002']:encode([orphan]),
+    [TX]:encode({
+      version:1,
+      baseGeneration:4,
+      targetGeneration:5,
+      previousIds:['00000001'],
+      nextIds:['00000002'],
+      stagedIds:[],
+      retiredIds:['00000001']
+    })
+  });
+  await assert.rejects(()=>read(storage),/GPS_QUEUE_TRANSACTION_ORDER_MISMATCH/);
+  assert.deepEqual(JSON.parse(await storage.getItem(INDEX)),{version:3,generation:4,segmentIds:['00000001']});
+  assert.equal(await storage.getItem(TX)!==null,true);
+  assert.deepEqual(JSON.parse(await storage.getItem(PREFIX+'00000001')).map(x=>x.payload.pointId),['committed']);
+  assert.deepEqual(JSON.parse(await storage.getItem(PREFIX+'00000002')).map(x=>x.payload.pointId),['orphan-ack']);
+});
