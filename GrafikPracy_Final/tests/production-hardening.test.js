@@ -725,27 +725,14 @@ test('GPS diagnostics do not write raw coordinates into the diagnostics store', 
 
 
 
-test('3GF Firebase Hosting deployment requires a dedicated deploy target and cannot overwrite Grafik Pracy default site', async () => {
+test('3GF web validation has no Firebase Hosting deployment path', async () => {
   const fs = await import('node:fs/promises');
-  const automatic = await fs.readFile(new URL('../../.github/workflows/web.yml', import.meta.url), 'utf8');
-  const manual = await fs.readFile(new URL('../../.github/workflows/deploy-web.yml', import.meta.url), 'utf8');
-  assert.match(automatic, /FIREBASE_HOSTING_SITE_ID/);
-  assert.match(automatic, /GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID/);
-  assert.match(automatic, /FIREBASE_HOSTING_SITE_ID\" = \"\$GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID/);
-  assert.match(automatic, /grafik-pracy-c9006/);
-  assert.match(automatic, /steps\.firebase_credentials\.outputs\.enabled == 'true'/);
-  assert.match(automatic, /c\.hosting\.target='3gf'/);
-  assert.ok(automatic.includes("hosting:{'3gf':[site]}"));
-  assert.match(automatic, /firebase deploy --only hosting:3gf/);
-  assert.match(automatic, /Upload web artifact/);
-  assert.match(manual, /FIREBASE_HOSTING_SITE_ID/);
-  assert.match(manual, /GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID/);
-  assert.match(manual, /Odmowa deployu: 3GF i Grafik Pracy wskazują ten sam Hosting site/);
-  assert.match(manual, /c\.hosting\.target='3gf'/);
-  assert.ok(manual.includes("hosting:{'3gf':[site]}"));
-  assert.match(manual, /firebase deploy --only hosting:3gf/);
+  const workflow = await fs.readFile(new URL('../../.github/workflows/web.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /Validate Web Export \(No Hosting Deploy\)/);
+  assert.match(workflow, /Upload web artifact/);
+  assert.doesNotMatch(workflow, /FIREBASE_SERVICE_ACCOUNT|FIREBASE_HOSTING_SITE_ID|FIREBASE_HOSTING_DEPLOY_APPROVED|firebase deploy|firebase-tools/);
+  await assert.rejects(fs.access(new URL('../../.github/workflows/deploy-web.yml', import.meta.url)));
 });
-
 
 test('APK upgrade validation derives the current version and versionCode from app.json', async () => {
   const fs = await import('node:fs/promises');
@@ -768,23 +755,6 @@ test('APK release workflow runs automatically only when app.json version changes
 });
 
 
-test('3GF Firebase Hosting workflows verify both sites and reject the project default site', async () => {
-  const fs = await import('node:fs/promises');
-  const automatic = await fs.readFile(new URL('../../.github/workflows/web.yml', import.meta.url), 'utf8');
-  const manual = await fs.readFile(new URL('../../.github/workflows/deploy-web.yml', import.meta.url), 'utf8');
-  for (const workflow of [automatic,manual]) {
-    assert.ok(workflow.includes('FIREBASE_HOSTING_SITE_ID'));
-    assert.ok(workflow.includes('GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID'));
-    assert.ok(workflow.includes('firebase hosting:sites:list'));
-    assert.ok(workflow.includes('grafik-pracy-c9006'));
-  }
-  assert.ok(automatic.includes('firebase deploy --only hosting:3gf'));
-  assert.ok(manual.includes('firebase deploy --only hosting:3gf'));
-  assert.ok(automatic.includes('GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID" = "grafik-pracy-c9006"'));
-  assert.ok(manual.includes('GRAFIK_PRACY_FIREBASE_HOSTING_SITE_ID" != "grafik-pracy-c9006"'));
-});
-
-
 test('APK release gate requires a new versionName and strictly higher Android versionCode', async () => {
   const fs = await import('node:fs/promises');
   const workflow = await fs.readFile(new URL('../../.github/workflows/build-apk.yml', import.meta.url), 'utf8');
@@ -797,17 +767,13 @@ test('APK release gate requires a new versionName and strictly higher Android ve
 });
 
 
-test('3GF Hosting deploy requires explicit approval and workflow-only changes do not trigger deployment', async () => {
+test('3GF web validation keeps regression export without any Hosting deployment path', async () => {
   const fs = await import('node:fs/promises');
-  const automatic = await fs.readFile(new URL('../../.github/workflows/web.yml', import.meta.url), 'utf8');
-  const manual = await fs.readFile(new URL('../../.github/workflows/deploy-web.yml', import.meta.url), 'utf8');
-  const pushBlock = automatic.slice(automatic.indexOf('  push:'), automatic.indexOf('workflow_dispatch:'));
-  assert.ok(automatic.includes('FIREBASE_HOSTING_DEPLOY_APPROVED'));
-  assert.ok(automatic.includes('[ "$FIREBASE_HOSTING_DEPLOY_APPROVED" != "3gf" ]'));
-  assert.ok(manual.includes('FIREBASE_HOSTING_DEPLOY_APPROVED'));
-  assert.ok(manual.includes('FIREBASE_HOSTING_DEPLOY_APPROVED" = "3gf"'));
-  assert.ok(!pushBlock.includes('.github/workflows/web.yml'));
-  assert.ok(pushBlock.includes('!GrafikPracy_Final/tests/**'));
+  const workflow = await fs.readFile(new URL('../../.github/workflows/web.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /Validate Web Export \(No Hosting Deploy\)/);
+  assert.match(workflow, /Upload web artifact/);
+  assert.doesNotMatch(workflow, /FIREBASE_SERVICE_ACCOUNT|FIREBASE_HOSTING_SITE_ID|FIREBASE_HOSTING_DEPLOY_APPROVED|firebase deploy|firebase-tools/);
+  await assert.rejects(fs.access(new URL('../../.github/workflows/deploy-web.yml', import.meta.url)));
 });
 
 
@@ -881,7 +847,7 @@ test('APK release workflow runs regression suites before building or publishing'
 
 test('all 3GF native and web workflows use the same Frankfurt central API', async () => {
   const fs = await import('node:fs/promises');
-  for (const name of ['build-apk.yml','pr-validation.yml','web.yml','deploy-web.yml']) {
+  for (const name of ['build-apk.yml','pr-validation.yml','web.yml']) {
     const workflow = await fs.readFile(new URL('../../.github/workflows/' + name, import.meta.url), 'utf8');
     assert.ok(workflow.includes('EXPO_PUBLIC_API_URL: https://grafik-pracy-api-fra.onrender.com'), name + ' must use Frankfurt API');
     assert.doesNotMatch(workflow, /secrets\.EXPO_PUBLIC_API_URL/);
