@@ -12,7 +12,17 @@ export function normalizePendingGpsQueue(parsed) {
         !Number.isFinite(Number(item.payload.observedAt))) {
       throw new Error('GPS_QUEUE_INVALID_ENTRY_' + index);
     }
-    return {...item,payload:{...item.payload,pointId:buildGpsPointId(item.payload)}};
+    const observedAt = Number(item.payload.observedAt);
+    const queuedAtValue = Number(item.queuedAt);
+    const attemptsValue = Number(item.attempts);
+    const nextAttemptValue = Number(item.nextAttemptAt);
+    return {
+      ...item,
+      queuedAt: Number.isFinite(queuedAtValue) && queuedAtValue > 0 ? queuedAtValue : observedAt,
+      attempts: Number.isFinite(attemptsValue) && attemptsValue >= 0 ? Math.floor(attemptsValue) : 0,
+      nextAttemptAt: Number.isFinite(nextAttemptValue) && nextAttemptValue >= 0 ? nextAttemptValue : 0,
+      payload: {...item.payload,observedAt,pointId:buildGpsPointId(item.payload)}
+    };
   });
 }
 
