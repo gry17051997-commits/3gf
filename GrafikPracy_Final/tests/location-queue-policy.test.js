@@ -53,7 +53,7 @@ test('segmented GPS queue removes acknowledged records and updates retry metadat
   const other={vehicleId:'XYZ',payload:{pointId:'c',observedAt:300,latitude:51,longitude:17},attempts:0};
   const removed=removePendingGpsQueueSegmentItem([{id:'00000001',items:[a,b,other]}],'ABC','a');
   assert.equal(removed.removed,true);
-  assert.deepEqual(removed.segments[0].items,[b,other]);
+  assert.deepEqual(removed.segments[0].items,normalizePendingGpsQueue([b,other]));
   const updated=updatePendingGpsQueueSegmentItem(removed.segments,'ABC','b',{attempts:2,nextAttemptAt:999});
   assert.equal(updated.updated,true);
   assert.equal(updated.segments[0].items[0].attempts,2);
