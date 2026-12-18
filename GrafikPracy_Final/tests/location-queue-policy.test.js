@@ -82,3 +82,25 @@ test('GPS queue expiration uses queuedAt with observedAt fallback and strict age
   assert.equal(isGpsQueueItemExpired({queuedAt:100,payload:{observedAt:1}},101+maxAge,maxAge),true);
   assert.equal(isGpsQueueItemExpired({payload:{observedAt:100}},101+maxAge,maxAge),true);
 });
+
+test('queue metadata repair preserves GPS identity and payload while normalizing invalid retry fields',()=>{
+  const payload={pointId:'stable-point',observedAt:1234,latitude:51.1,longitude:16.9,accuracy:4};
+  const queue=normalizePendingGpsQueue([
+    {vehicleId:'ABC',queuedAt:'broken',attempts:'NaN',nextAttemptAt:'later',payload},
+    {vehicleId:'ABC',queuedAt:2000,attempts:2.9,nextAttemptAt:3000,payload:{...payload,observedAt:1500,pointId:'stable-point-2'}}
+  ]);
+  assert.equal(queue.length,2);
+  assert.equal(queue[0].queuedAt,1234);
+  assert.equal(queue[0].attempts,0);
+  assert.equal(queue[0].nextAttemptAt,0);
+  assert.equal(queue[0].payload.pointId,'stable-point');
+  assert.equal(queue[0].payload.accuracy,4);
+  assert.equal(queue[1].queuedAt,2000);
+  assert.equal(queue[1].attempts,2);
+  assert.equal(queue[1].nextAttemptAt,3000);
+  assert.equal(queue[1].payload.pointId,'stable-point-2');
+});
+
+test('queue metadata repair keeps fail-closed validation for malformed GPS records',()=>{
+  assert.throws(()=>normalizePendingGpsQueue([{queuedAt:'broken',attempts:-1,payload:{observedAt:'bad'}}]),/GPS_QUEUE_INVALID_ENTRY_0/);
+});
