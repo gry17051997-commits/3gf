@@ -51,8 +51,7 @@ const readPendingGpsQueueSegments=async()=>{
     indexKey:LOCATION_PENDING_QUEUE_INDEX_KEY,
     segmentPrefix:LOCATION_PENDING_QUEUE_SEGMENT_PREFIX,
     transactionKey:LOCATION_PENDING_QUEUE_TRANSACTION_KEY,
-    normalizeQueue:normalizePendingGpsQueue,
-    allowOrphansWithoutIndex:true
+    normalizeQueue:normalizePendingGpsQueue
   });
 
   if(state.orphanIds.length){
