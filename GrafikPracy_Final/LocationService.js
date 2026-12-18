@@ -51,7 +51,8 @@ const readPendingGpsQueueSegments=async()=>{
     indexKey:LOCATION_PENDING_QUEUE_INDEX_KEY,
     segmentPrefix:LOCATION_PENDING_QUEUE_SEGMENT_PREFIX,
     transactionKey:LOCATION_PENDING_QUEUE_TRANSACTION_KEY,
-    normalizeQueue:normalizePendingGpsQueue
+    normalizeQueue:normalizePendingGpsQueue,
+    allowOrphansWithoutIndex:true
   });
 
   if(state.orphanIds.length){
@@ -86,6 +87,7 @@ const readPendingGpsQueueSegments=async()=>{
     await AsyncStorage.removeItem(LOCATION_PENDING_QUEUE_KEY);
     state={...state,segments:committed,total:committed.reduce((sum,segment)=>sum+segment.items.length,0),initialized:true};
   }else if(!state.initialized){
+    if(state.orphanIds.length)throw new Error('GPS_QUEUE_INDEX_MISSING_WITH_ORPHAN_SEGMENTS');
     await persistQueueSegmentsTransaction({
       storage:AsyncStorage,
       indexKey:LOCATION_PENDING_QUEUE_INDEX_KEY,
