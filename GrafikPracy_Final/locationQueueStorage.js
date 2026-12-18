@@ -272,3 +272,10 @@ async function persistQueueSegmentsTransactionUnlocked({
   await storage.removeItem(transactionKey);
   return committedSegments;
 }
+
+
+export function persistQueueSegmentsTransaction(args) {
+  return withQueueStorageLock(args.storage, args.transactionKey, () =>
+    persistQueueSegmentsTransactionUnlocked(args)
+  );
+}
