@@ -26,6 +26,7 @@ test('tripMapHtml prefers valid matched road segments over raw GPS segments', ()
 test('tripMapHtml escapes untrusted color text before embedding it in an inline script', () => {
   const html = tripMapHtml([], 'trip-3', [], '</script><img src=x onerror=alert(1)>');
   assert.ok(html.includes('\\u003c/script\\u003e'));
+  assert.ok(html.includes('\\u003e'));
   assert.ok(!html.includes('</script><img src=x'));
 });
 
