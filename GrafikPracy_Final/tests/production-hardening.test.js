@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_WAREHOUSE_GEO, WAREHOUSE_MAP_LINKS, getWarehouseLocations, findNearestWarehouse, getTripWarehouseRoute} from '../warehouseLocations.js';
+import {tripMapHtml} from '../tripMapHtml.js';
 import {
   canAssignPersonToDay,
   maxAdditionalAssignments,
@@ -424,7 +425,12 @@ test('live and trip maps render configured warehouse pins and map links', () => 
   const trips=fs.readFileSync(new URL('../TripHistoryPanel.js',import.meta.url),'utf8');
   assert.match(live,/getWarehouseLocations\(warehouseGeo\)/);
   assert.match(live,/bindTooltip\(w\.name/);
-  assert.match(trips,/getWarehouseLocations\(warehouseGeo\)/);
+  const tripHtml=tripMapHtml([
+    {latitude:51,longitude:16.8,observedAt:'2026-12-18T10:00:00Z'},
+    {latitude:51.001,longitude:16.801,observedAt:'2026-12-18T10:00:10Z'}
+  ],'warehouse-pins',[], '#2d7cff', DEFAULT_WAREHOUSE_GEO);
+  assert.match(tripHtml,/PNT A/);
+  assert.match(tripHtml,/DC1/);
   assert.match(trips,/Otwórz w Google Maps/);
   assert.match(trips,/getTripWarehouseRoute/);
 });
@@ -551,9 +557,7 @@ test('GLP B and GLP C use separate exact KML polygon boundaries and generic GLP 
 
 test('Android trip detail map uses the responsive tile-and-SVG renderer instead of Leaflet', () => {
   const panel=fs.readFileSync(new URL('../TripHistoryPanel.js',import.meta.url),'utf8');
-  const start=panel.indexOf('const tripMapHtml =');
-  const end=panel.indexOf('export default function TripHistoryPanel',start);
-  const map=panel.slice(start,end);
+  const map=fs.readFileSync(new URL('../tripMapHtml.js',import.meta.url),'utf8');
   assert.match(map,/tile\.openstreetmap\.org/);
   assert.match(map,/tile\.openstreetmap\.fr\/osmfr/);
   assert.match(map,/document\.createElementNS/);
