@@ -254,3 +254,40 @@ test('truncated transaction journal fails closed and preserves the exact bytes f
   });
   assert.deepEqual(JSON.parse(await storage.getItem(PREFIX+'00000001')),[active]);
 });
+
+
+test('fresh runtime rolls back a transaction with a corrupt staged segment and preserves its bytes',async()=>{
+  const active={id:'00000001',items:[point('committed-before-corrupt-stage',100)]};
+  const corruptRaw='[{"pointId":"broken","observedAt":200';
+  const storage=new MemoryStorage({
+    [INDEX]:encode({version:3,generation:7,segmentIds:[active.id]}),
+    [PREFIX+active.id]:encode(active.items),
+    [PREFIX+'00000002']:corruptRaw,
+    [TX]:encode({
+      version:1,
+      baseGeneration:7,
+      targetGeneration:8,
+      previousIds:[active.id],
+      nextIds:[active.id,'00000002'],
+      stagedIds:['00000002'],
+      retiredIds:[]
+    })
+  });
+
+  const freshRuntime=await import('../locationQueueStorage.js?fresh-runtime-corrupt-staged-segment');
+  const recovered=await freshRuntime.readQueueSegmentsFromIndex({
+    storage,indexKey:INDEX,segmentPrefix:PREFIX,transactionKey:TX,
+    normalizeQueue:normalizePendingGpsQueue
+  });
+
+  assert.equal(recovered.recovery.rolledBack,true);
+  assert.deepEqual(recovered.segments.flatMap(segment=>segment.items).map(item=>item.payload.pointId),[
+    'committed-before-corrupt-stage'
+  ]);
+  assert.equal(await storage.getItem(PREFIX+'00000002'),corruptRaw);
+  assert.deepEqual(JSON.parse(await storage.getItem(INDEX)),{
+    version:3,generation:7,segmentIds:[active.id]
+  });
+  assert.equal(await storage.getItem(TX),null);
+  assert.deepEqual(recovered.orphanIds,['00000002']);
+});
