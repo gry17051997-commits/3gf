@@ -15,6 +15,36 @@ const parseQueueIndex = raw => {
 const sameIds = (a,b) => Array.isArray(a) && Array.isArray(b) &&
   a.length === b.length && a.every((id,index) => id === b[index]);
 
+const isUniqueIdList = ids => Array.isArray(ids) &&
+  ids.every(id => typeof id === 'string' && id.length > 0) &&
+  new Set(ids).size === ids.length;
+
+function validateQueueTransaction(transaction,current) {
+  const {baseGeneration,targetGeneration,previousIds,nextIds,stagedIds,retiredIds} = transaction;
+  if (!Number.isSafeInteger(baseGeneration) || baseGeneration < 0 ||
+      !Number.isSafeInteger(targetGeneration) || targetGeneration !== baseGeneration + 1 ||
+      !isUniqueIdList(previousIds) || !isUniqueIdList(nextIds) ||
+      !isUniqueIdList(stagedIds) || !isUniqueIdList(retiredIds)) {
+    throw new Error('GPS_QUEUE_TRANSACTION_INVALID');
+  }
+  if (!sameIds(current.segmentIds,previousIds) &&
+      !(current.exists && current.generation === targetGeneration && sameIds(current.segmentIds,nextIds))) {
+    throw new Error('GPS_QUEUE_TRANSACTION_INDEX_MISMATCH');
+  }
+  const previous = new Set(previousIds);
+  const next = new Set(nextIds);
+  const staged = new Set(stagedIds);
+  const retired = new Set(retiredIds);
+  if (stagedIds.some(id => previous.has(id) || !next.has(id)) ||
+      retiredIds.some(id => !previous.has(id) || next.has(id))) {
+    throw new Error('GPS_QUEUE_TRANSACTION_SET_MISMATCH');
+  }
+  const expectedNext = previousIds.filter(id => !retired.has(id)).concat(stagedIds);
+  if (!sameIds(expectedNext,nextIds)) {
+    throw new Error('GPS_QUEUE_TRANSACTION_ORDER_MISMATCH');
+  }
+}
+
 const segmentKey = (prefix,id) => prefix + id;
 
 async function cleanupRetiredSegments(storage,prefix,retiredIds,nextIds) {
@@ -32,18 +62,12 @@ export async function recoverQueueSegmentsTransaction({
   let transaction;
   try { transaction = JSON.parse(transactionRaw); }
   catch { throw new Error('GPS_QUEUE_TRANSACTION_INVALID_JSON'); }
-  if (!transaction || transaction.version !== 1 ||
-      !Number.isSafeInteger(transaction.baseGeneration) ||
-      !Number.isSafeInteger(transaction.targetGeneration) ||
-      transaction.targetGeneration !== transaction.baseGeneration + 1 ||
-      !Array.isArray(transaction.previousIds) ||
-      !Array.isArray(transaction.nextIds) ||
-      !Array.isArray(transaction.stagedIds) ||
-      !Array.isArray(transaction.retiredIds)) {
+  if (!transaction || transaction.version !== 1) {
     throw new Error('GPS_QUEUE_TRANSACTION_INVALID');
   }
 
   const current = parseQueueIndex(await storage.getItem(indexKey));
+  validateQueueTransaction(transaction,current);
   const committed = current.exists &&
     current.generation === transaction.targetGeneration &&
     sameIds(current.segmentIds,transaction.nextIds);
