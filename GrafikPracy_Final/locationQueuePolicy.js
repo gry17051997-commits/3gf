@@ -51,7 +51,7 @@ export function appendPendingGpsQueueSegment(segments,item,maxItems=MAX_PENDING_
       return {segments:current,accepted:false,duplicate:false,createdSegment:false,segmentLimitReached:true};
     }
     const nextNumber=current.reduce((max,segment)=>{
-      const match=/^(\\d+)$/.exec(segment.id);
+      const match=/^(\d+)$/.exec(segment.id);
       return match?Math.max(max,Number(match[1])):max;
     },0)+1;
     return {
@@ -67,7 +67,7 @@ export function appendPendingGpsQueueSegment(segments,item,maxItems=MAX_PENDING_
   for(let offset=0,index=0;offset<ordered.length;offset+=maxItems,index++){
     const existing=current[index];
     const id=existing?.id||String(current.reduce((max,segment)=>{
-      const match=/^(\\d+)$/.exec(segment.id);
+      const match=/^(\d+)$/.exec(segment.id);
       return match?Math.max(max,Number(match[1])):max;
     },0)+(index-current.length+1)).padStart(8,'0');
     next.push({id,items:ordered.slice(offset,offset+maxItems)});
