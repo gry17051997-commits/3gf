@@ -10,7 +10,7 @@ test('tripMapHtml filters invalid GPS points and keeps chronological route order
     {latitude:51.02,longitude:16.82,observedAt:'invalid'}
   ], 'trip-1');
   assert.match(html, /"segments":\[\[\[51,16\.8\],\[51\.01,16\.81\]\]\]/);
-  assert.ok(html.includes('Brak poprawnych punktów GPS dla tego przejazdu') === false);
+  assert.ok(!html.includes('Brak poprawnych punktów GPS dla tego przejazdu'));
 });
 
 test('tripMapHtml prefers valid matched road segments over raw GPS segments', () => {
@@ -21,11 +21,9 @@ test('tripMapHtml prefers valid matched road segments over raw GPS segments', ()
   assert.match(html, /"segments":\[\[\[52,17\],\[52\.01,17\.01\]\]\]/);
 });
 
-test('tripMapHtml escapes warehouse names before embedding them in an inline script', () => {
-  const html = tripMapHtml([], 'trip-3', [], '#2d7cff', {
-    'PNT A': {latitude:51.001,longitude:16.96,name:'</script><img src=x onerror=alert(1)>'}
-  });
-  assert.ok(html.includes('\\\\u003c/script\\\\u003e'));
+test('tripMapHtml escapes untrusted color text before embedding it in an inline script', () => {
+  const html = tripMapHtml([], 'trip-3', [], '</script><img src=x onerror=alert(1)>');
+  assert.ok(html.includes('\\u003c/script\\u003e'));
   assert.ok(!html.includes('</script><img src=x'));
 });
 
