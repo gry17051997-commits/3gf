@@ -20,7 +20,8 @@ export function tripMapHtml(points, routeId = '', matchedSegments = [], assigned
   const segments=matched.length?matched:rawSegments;
   const warehouses=getWarehouseLocations(warehouseGeo).map(w=>({name:w.name,latitude:Number(w.latitude),longitude:Number(w.longitude)}))
     .filter(w=>Number.isFinite(w.latitude)&&Number.isFinite(w.longitude));
-  const payload=JSON.stringify({segments,warehouses,color:assignedColor}).replace(/[<>\\u2028\\u2029]/g,char=>({ '<':'\\\\u003c','>':'\\\\u003e','\\u2028':'\\\\u2028','\\u2029':'\\\\u2029' }[char]));
+  const slash=String.fromCharCode(92);
+  const payload=JSON.stringify({segments,warehouses,color:assignedColor}).replace(/[<>\\u2028\\u2029]/g,char=>slash+({ '<':'u003c','>':'u003e','\\u2028':'u2028','\\u2029':'u2029' }[char]));
   const script=[
     '(()=>{const data=',payload,';const root=document.getElementById("map");const render=()=>{',
     'const W=Math.max(280,root.clientWidth||320),H=Math.max(220,root.clientHeight||260),tile=256;',
