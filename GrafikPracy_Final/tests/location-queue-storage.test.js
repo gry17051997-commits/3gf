@@ -190,3 +190,48 @@ test('concurrent writers serialize and reject a stale snapshot without losing co
   assert.ok(pointIds.includes('base'));
   assert.equal(await storage.getItem(TX),null);
 });
+
+
+test('fresh runtime recovers a fully staged transaction after the writer process disappears',async()=>{
+  const old={id:'00000001',items:[point('before-restart',100)]};
+  const storage=await makeStorage([old]);
+  storage.failSetKey=INDEX;
+  await assert.rejects(()=>persist(storage,[{
+    id:old.id,items:[...old.items,point('staged-before-restart',200)]
+  }],[old]),/injected setItem failure/);
+
+  const freshRuntime=await import('../locationQueueStorage.js?fresh-runtime-before-index-commit');
+  const recovered=await freshRuntime.readQueueSegmentsFromIndex({
+    storage,indexKey:INDEX,segmentPrefix:PREFIX,transactionKey:TX,
+    normalizeQueue:normalizePendingGpsQueue
+  });
+
+  assert.equal(recovered.recovery.committed,true);
+  assert.deepEqual(recovered.segments.flatMap(segment=>segment.items).map(item=>item.payload.pointId),[
+    'before-restart','staged-before-restart'
+  ]);
+  assert.equal(await storage.getItem(TX),null);
+});
+
+test('fresh runtime never resurrects an ACKed point after commit and interrupted cleanup',async()=>{
+  const acknowledged=point('acked-before-restart',100);
+  const pending=point('pending-after-restart',200);
+  const old={id:'00000001',items:[acknowledged,pending]};
+  const storage=await makeStorage([old]);
+  storage.failRemoveKey=PREFIX+old.id;
+  await assert.rejects(()=>persist(storage,[{
+    id:old.id,items:[pending]
+  }],[old]),/injected removeItem failure/);
+
+  const freshRuntime=await import('../locationQueueStorage.js?fresh-runtime-after-index-commit');
+  const recovered=await freshRuntime.readQueueSegmentsFromIndex({
+    storage,indexKey:INDEX,segmentPrefix:PREFIX,transactionKey:TX,
+    normalizeQueue:normalizePendingGpsQueue
+  });
+
+  assert.deepEqual(recovered.segments.flatMap(segment=>segment.items).map(item=>item.payload.pointId),[
+    'pending-after-restart'
+  ]);
+  assert.equal(await storage.getItem(PREFIX+old.id),null);
+  assert.equal(await storage.getItem(TX),null);
+});
