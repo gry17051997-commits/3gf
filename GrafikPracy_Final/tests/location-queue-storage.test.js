@@ -127,6 +127,17 @@ test('legacy v2 index is authoritative and an unindexed old segment is never rea
   assert.deepEqual(JSON.parse(await storage.getItem(INDEX)),{version:3,generation:0,segmentIds:['00000001']});
 });
 
+test('missing index with orphan segments fails closed even if caller requests orphan tolerance',async()=>{
+  const orphan=point('possibly-pending-or-acked',100);
+  const storage=new MemoryStorage({[PREFIX+'00000001']:encode([orphan])});
+  await assert.rejects(()=>readQueueSegmentsFromIndex({
+    storage,indexKey:INDEX,segmentPrefix:PREFIX,transactionKey:TX,
+    normalizeQueue:normalizePendingGpsQueue,allowOrphansWithoutIndex:true
+  }),/GPS_QUEUE_INDEX_MISSING_WITH_ORPHAN_SEGMENTS/);
+  assert.deepEqual(JSON.parse(await storage.getItem(PREFIX+'00000001')),[orphan]);
+  assert.equal(await storage.getItem(INDEX),null);
+});
+
 test('missing index with orphan segment keys fails closed instead of silently emptying the queue',async()=>{
   const storage=new MemoryStorage({[PREFIX+'00000001']:encode([point('unknown',100)])});
   await assert.rejects(()=>read(storage),/GPS_QUEUE_INDEX_MISSING_WITH_ORPHAN_SEGMENTS/);
