@@ -1,6 +1,6 @@
 import {getWarehouseLocations} from './warehouseLocations';
 
-export function tripMapHtml(points, routeId = '', matchedSegments = [], assignedColor = '#2d7cff', warehouseGeo = {}) => {
+export function tripMapHtml(points, routeId = '', matchedSegments = [], assignedColor = '#2d7cff', warehouseGeo = {}) {
   const cleanPoints = (points || []).filter(p => {
     const lat=Number(p.latitude),lon=Number(p.longitude);
     const stamp=p.observedAt||p.observed_at;
