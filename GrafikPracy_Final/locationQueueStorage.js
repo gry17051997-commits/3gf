@@ -113,7 +113,7 @@ export async function recoverQueueSegmentsTransaction({
 }
 
 export async function readQueueSegmentsFromIndex({
-  storage,indexKey,segmentPrefix,transactionKey,normalizeQueue,allowOrphansWithoutIndex=false
+  storage,indexKey,segmentPrefix,transactionKey,normalizeQueue
 }) {
   const recovery = await recoverQueueSegmentsTransaction({
     storage,indexKey,segmentPrefix,transactionKey,normalizeQueue
@@ -127,7 +127,7 @@ export async function readQueueSegmentsFromIndex({
     .filter(id => !known.has(id))
     .sort();
 
-  if (!index.exists && orphanIds.length && !allowOrphansWithoutIndex) {
+  if (!index.exists && orphanIds.length) {
     throw new Error('GPS_QUEUE_INDEX_MISSING_WITH_ORPHAN_SEGMENTS');
   }
 
