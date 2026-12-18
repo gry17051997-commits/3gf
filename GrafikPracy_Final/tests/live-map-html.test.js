@@ -38,3 +38,15 @@ test('warehouse data cannot terminate the inline script or inject markup into to
   assert.ok(html.includes('heading.textContent=String(w.name || "")'));
   assert.ok(!html.includes('href=\\\\\"javascript:'));
 });
+
+test('buildLiveMapHtml escapes inline-script separators in tile URLs and warehouse fields', () => {
+  const html = buildLiveMapHtml({
+    tileUrl: 'https://tiles.example/{z}/{x}/{y}.png?x=1&label=</script>',
+    warehouses: [{name: 'PNT\u2028A\u2029B & C', mapUrl: 'https://maps.example/?q=<tag>&x=1'}]
+  });
+  assert.ok(html.includes('\\u003c/script\\u003e'));
+  assert.ok(html.includes('\\u0026label'));
+  assert.ok(html.includes('\\u2028'));
+  assert.ok(html.includes('\\u2029'));
+  assert.ok(html.includes('\\u0026'));
+});
