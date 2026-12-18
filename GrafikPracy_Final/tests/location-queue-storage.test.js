@@ -235,3 +235,22 @@ test('fresh runtime never resurrects an ACKed point after commit and interrupted
   assert.equal(await storage.getItem(PREFIX+old.id),null);
   assert.equal(await storage.getItem(TX),null);
 });
+
+
+test('truncated transaction journal fails closed and preserves the exact bytes for recovery',async()=>{
+  const active=point('committed-before-corruption',100);
+  const rawTransaction='{"version":1,"baseGeneration":1,"targetGeneration":2';
+  const storage=new MemoryStorage({
+    [INDEX]:encode({version:3,generation:1,segmentIds:['00000001']}),
+    [PREFIX+'00000001']:encode([active]),
+    [TX]:rawTransaction
+  });
+
+  await assert.rejects(()=>read(storage),/GPS_QUEUE_TRANSACTION_INVALID_JSON/);
+
+  assert.equal(await storage.getItem(TX),rawTransaction);
+  assert.deepEqual(JSON.parse(await storage.getItem(INDEX)),{
+    version:3,generation:1,segmentIds:['00000001']
+  });
+  assert.deepEqual(JSON.parse(await storage.getItem(PREFIX+'00000001')),[active]);
+});
