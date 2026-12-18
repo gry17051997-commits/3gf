@@ -272,8 +272,9 @@ async function saveLocationInternal(location){
   try{await flushPendingGpsQueue(deviceToken,cfg.vehicleId);}catch(error){
     await patchDiagnostics({lastQueueFlushError:String(error?.message||error).slice(0,240),lastQueueFlushErrorAt:Date.now()});
   }
-  const remaining=await readPendingGpsQueue();
-  const currentPointWasSent=!remaining.some(item=>item.payload?.pointId===payload.pointId);
+  const remainingState=await readPendingGpsQueueSegments();
+  const currentVehicleId=normalizeVehicleId(cfg.vehicleId);
+  const currentPointWasSent=!remainingState.segments.some(segment=>segment.items.some(item=>normalizeVehicleId(item.vehicleId)===currentVehicleId&&item.payload?.pointId===payload.pointId));
   if(!currentPointWasSent)return;
 
   try{
