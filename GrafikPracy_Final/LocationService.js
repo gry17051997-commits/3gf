@@ -103,7 +103,7 @@ const readPendingGpsQueueSegments=async()=>{
       const remaining=missingItems.slice(offset);
       if(remaining.length){
         const nextNumber=next.reduce((max,segment)=>{
-          const match=/^(\\d+)$/.exec(segment.id);
+          const match=/^(\d+)$/.exec(segment.id);
           return match?Math.max(max,Number(match[1])):max;
         },0)+1;
         next.push({id:String(nextNumber).padStart(8,'0'),items:remaining});
