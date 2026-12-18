@@ -11,6 +11,8 @@ test('buildLiveMapHtml includes the configured tile source and warehouse data', 
   assert.ok(html.includes('"name":"PNT A"'));
   assert.ok(html.includes('"latitude":51.1'));
   assert.ok(html.includes('L.circleMarker'));
+  assert.ok(html.includes('tooltip.textContent=String(w.name || "")'));
+  assert.ok(html.includes('link.rel="noopener noreferrer"'));
 });
 
 test('buildLiveMapHtml retains the vehicle marker bridge used by WebView', () => {
@@ -24,4 +26,15 @@ test('buildLiveMapHtml safely defaults invalid warehouse input to an empty list'
   const html = buildLiveMapHtml({tileUrl: '', warehouses: null});
   assert.ok(html.includes('L.tileLayer("",'));
   assert.ok(html.includes('const warehouses=[];'));
+});
+
+test('warehouse data cannot terminate the inline script or inject markup into tooltip and popup', () => {
+  const html = buildLiveMapHtml({
+    tileUrl: 'https://tiles.example/{z}/{x}/{y}.png',
+    warehouses: [{name: '</script><img src=x onerror=alert(1)>', mapUrl: 'javascript:alert(1)'}]
+  });
+  assert.ok(html.includes('\\u003c/script\\u003e'));
+  assert.ok(html.includes('tooltip.textContent=String(w.name || "")'));
+  assert.ok(html.includes('heading.textContent=String(w.name || "")'));
+  assert.ok(!html.includes('href=\\\\\"javascript:'));
 });
