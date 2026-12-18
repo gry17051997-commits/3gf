@@ -4,12 +4,12 @@ import {tripMapHtml} from '../tripMapHtml.js';
 
 test('tripMapHtml filters invalid GPS points and keeps chronological route order', () => {
   const html = tripMapHtml([
-    {latitude:51.01,longitude:16.81,observedAt:'2026-12-18T10:00:20Z'},
+    {latitude:51.0005,longitude:16.8005,observedAt:'2026-12-18T10:00:20Z'},
     {latitude:91,longitude:16.82,observedAt:'2026-12-18T10:00:10Z'},
     {latitude:51,longitude:16.8,observedAt:'2026-12-18T10:00:10Z'},
     {latitude:51.02,longitude:16.82,observedAt:'invalid'}
   ], 'trip-1');
-  assert.match(html, /"segments":\[\[\[51,16\.8\],\[51\.01,16\.81\]\]\]/);
+  assert.match(html, /"segments":\[\[\[51,16\.8\],\[51\.0005,16\.8005\]\]\]/);
   assert.ok(!html.includes('Brak poprawnych punktów GPS dla tego przejazdu'));
 });
 
