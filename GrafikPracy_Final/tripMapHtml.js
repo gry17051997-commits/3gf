@@ -21,7 +21,7 @@ export function tripMapHtml(points, routeId = '', matchedSegments = [], assigned
   const warehouses=getWarehouseLocations(warehouseGeo).map(w=>({name:w.name,latitude:Number(w.latitude),longitude:Number(w.longitude)}))
     .filter(w=>Number.isFinite(w.latitude)&&Number.isFinite(w.longitude));
   const slash=String.fromCharCode(92);
-  const payload=JSON.stringify({segments,warehouses,color:assignedColor}).replace(/[<>\\u2028\\u2029]/g,char=>slash+({ '<':'u003c','>':'u003e','\\u2028':'u2028','\\u2029':'u2029' }[char]));
+  const payload=JSON.stringify({segments,warehouses,color:assignedColor}).replace(/[<>\u2028\u2029]/g,char=>'\\u'+char.charCodeAt(0).toString(16).padStart(4,'0'));
   const script=[
     '(()=>{const data=',payload,';const root=document.getElementById("map");const render=()=>{',
     'const W=Math.max(280,root.clientWidth||320),H=Math.max(220,root.clientHeight||260),tile=256;',
