@@ -41,3 +41,19 @@ Ten plik służy do bezpiecznego wznowienia prac nad 3GF. Kanoniczny łączny re
 - Backup:
 - Ryzyka / blokady:
 - Następny krok:
+
+
+## Aktualizacja etapu GPS: walidacja współrzędnych kolejki (2026-12-19, 23:33 CET)
+
+- Repozytorium: gry17051997-commits/3gf
+- Branch roboczy: fix/gps-queue-coordinate-validation-2026-12-19
+- Baza branch: main SHA 2ff9e4eba05cc9aa072df48382e6f8ca54083e17
+- PR: #116, https://github.com/gry17051997-commits/3gf/pull/116
+- Head SHA: 5e9ab6a298efe10e7194bb8cd07881f25554eba6
+- Zmiany: GrafikPracy_Final/locationQueuePolicy.js; GrafikPracy_Final/tests/location-queue-policy.test.js
+- Działanie: normalizacja trwałej kolejki GPS odrzuca brakujące, niefinitywne i poza zakresem współrzędne; tekstowe wartości liczbowe są normalizowane.
+- Test regresyjny dodany dla brakujących, niepoprawnych i przekraczających zakres współrzędnych.
+- Testy CI: nie pojawił się jeszcze run dla head SHA w pierwszym odczycie Actions. Nie deklarować testów jako zaliczonych.
+- PR otwarty, mergeable=false przy utworzeniu. Nie scalać przed CI i sprawdzeniem zgodności starych rekordów kolejki.
+- Test fizyczny telefonu: niewykonany.
+- Następny krok: sprawdzić workflow PR #116, przeanalizować logi i potwierdzić, czy historyczne rekordy GPS zawsze mają latitude/longitude; naprawić ewentualne regresje przed merge.
