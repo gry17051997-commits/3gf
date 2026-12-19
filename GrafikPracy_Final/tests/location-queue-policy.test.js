@@ -104,3 +104,17 @@ test('queue metadata repair preserves GPS identity and payload while normalizing
 test('queue metadata repair keeps fail-closed validation for malformed GPS records',()=>{
   assert.throws(()=>normalizePendingGpsQueue([{queuedAt:'broken',attempts:-1,payload:{observedAt:'bad'}}]),/GPS_QUEUE_INVALID_ENTRY_0/);
 });
+
+test('GPS queue rejects missing, empty, boolean, zero and negative observation timestamps',()=>{
+  for(const observedAt of [null,undefined,'',false,true,0,-1]){
+    assert.throws(
+      ()=>normalizePendingGpsQueue([{vehicleId:'ABC',payload:{observedAt,latitude:51,longitude:17}}]),
+      /GPS_QUEUE_INVALID_ENTRY_0/
+    );
+  }
+});
+
+test('GPS queue accepts positive numeric timestamps represented as strings',()=>{
+  const queue=normalizePendingGpsQueue([{vehicleId:'ABC',payload:{observedAt:'1234',latitude:51,longitude:17}}]);
+  assert.equal(queue[0].payload.observedAt,1234);
+});
