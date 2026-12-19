@@ -19,6 +19,35 @@ const speedKmh = value => {
   const kmh = speed * 3.6;
   return kmh <= 200 ? kmh : null;
 };
+
+// A device-reported speed is only a hint. Android GPS can report movement
+// while a phone is stationary, so a segment must also exceed its GPS uncertainty.
+function evaluateSegmentMovement(previous, current, elapsedMs) {
+  const dt = Number(elapsedMs);
+  if (!previous || !current || !Number.isFinite(dt) || dt <= 0 || dt > MAX_SEGMENT_GAP_MS) {
+    return {moving:false, distanceMeters:0, effectiveDistanceMeters:0, derivedSpeedKmh:0, noiseFloorMeters:0};
+  }
+  const rawDistance = distanceMeters(previous, current);
+  if (!Number.isFinite(rawDistance) || rawDistance > 2000) {
+    return {moving:false, distanceMeters:0, effectiveDistanceMeters:0, derivedSpeedKmh:0, noiseFloorMeters:0};
+  }
+  const derivedSpeedKmh = rawDistance / (dt / 1000) * 3.6;
+  if (!Number.isFinite(derivedSpeedKmh) || derivedSpeedKmh > 200) {
+    return {moving:false, distanceMeters:rawDistance, effectiveDistanceMeters:0, derivedSpeedKmh:0, noiseFloorMeters:0};
+  }
+  const previousAccuracy = numeric(previous.accuracy) ?? 10;
+  const currentAccuracy = numeric(current.accuracy) ?? 10;
+  const noiseFloorMeters = Math.max(8, (previousAccuracy + currentAccuracy) * 0.75);
+  const effectiveDistanceMeters = Math.max(0, rawDistance - noiseFloorMeters);
+  const reportedSpeeds = [speedKmh(previous.speed), speedKmh(current.speed)].filter(value => value != null);
+  const reportedSpeedKmh = reportedSpeeds.length ? Math.max(...reportedSpeeds) : null;
+  const referenceSpeedKmh = reportedSpeedKmh ?? derivedSpeedKmh;
+  const expectedDistanceMeters = referenceSpeedKmh * dt / 3600;
+  const requiredDistanceMeters = Math.max(10, Math.min(35, expectedDistanceMeters * 0.25));
+  const moving = effectiveDistanceMeters >= requiredDistanceMeters
+    && (reportedSpeedKmh != null ? reportedSpeedKmh >= MIN_MOVING_SPEED_KMH : derivedSpeedKmh >= MIN_MOVING_SPEED_KMH);
+  return {moving, distanceMeters:rawDistance, effectiveDistanceMeters, derivedSpeedKmh, noiseFloorMeters};
+}
 const radians = value => value * Math.PI / 180;
 
 export function distanceMeters(a, b) {
@@ -56,29 +85,19 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
   let previous = null;
 
   for (const point of points) {
-    if (point.speedKmh != null) {
-      maxSpeed = Math.max(maxSpeed, point.speedKmh);
-      if (point.speedKmh >= MIN_MOVING_SPEED_KMH) {
-        speedSum += point.speedKmh;
-        speedCount++;
-      }
-    }
     if (previous) {
       const a = asMillis(previous.observedAt), b = asMillis(point.observedAt);
       const dt = b - a;
-      const segmentDistance = distanceMeters(previous, point);
-      // Gaps and implausible jumps are not used for distance or speed statistics.
-      const derivedSpeed = dt > 0 ? segmentDistance / (dt / 1000) * 3.6 : Infinity;
-      const validSegment = dt > 0 && dt <= MAX_SEGMENT_GAP_MS && segmentDistance <= 2000 && derivedSpeed <= 200;
-      const measuredMoving = (previous.speedKmh ?? 0) >= MIN_MOVING_SPEED_KMH
-        || (point.speedKmh ?? 0) >= MIN_MOVING_SPEED_KMH;
-      const inferredMoving = previous.speedKmh == null && point.speedKmh == null && derivedSpeed >= MIN_MOVING_SPEED_KMH;
-      const segmentMoving = validSegment && (measuredMoving || inferredMoving);
-      if (segmentMoving) {
-        distance += segmentDistance;
+      const motion = evaluateSegmentMovement(previous, point, dt);
+      if (motion.moving) {
+        distance += motion.effectiveDistanceMeters;
         drivingMs += dt;
+        const reported = [previous.speedKmh, point.speedKmh].filter(value => value != null && value >= MIN_MOVING_SPEED_KMH);
+        const segmentSpeed = reported.length ? Math.max(...reported) : motion.derivedSpeedKmh;
+        maxSpeed = Math.max(maxSpeed, segmentSpeed);
+        speedSum += segmentSpeed;
+        speedCount++;
       }
-
     }
     previous = point;
   }
@@ -143,9 +162,12 @@ export function buildWarehouseStops(rows, {warehouseGeo = {}, minimumStopMs = WA
   for(const row of valid){
     const match=findNearestWarehouse(row,warehouseGeo);
     const t=asMillis(row.observed_at), pt=previous?asMillis(previous.observed_at):null;
-    const dt=pt==null?0:t-pt, movement=previous&&dt>0&&dt<=30*60*1000?distanceMeters(previous,row):Infinity;
+    const dt=pt==null?0:t-pt;
+    const motion=previous?evaluateSegmentMovement(previous,row,dt):null;
     const measured=speedKmh(row.speed);
-    const stationary=measured!=null?measured<MIN_MOVING_SPEED_KMH:(movement<=12);
+    // Confirmed coordinate movement wins over noisy device speed. A speed spike
+    // without displacement beyond GPS uncertainty remains a stationary sample.
+    const stationary=motion? !motion.moving : measured!=null&&measured<MIN_MOVING_SPEED_KMH;
     const sameWarehouse=!!match&&!!warehouse&&match.name===warehouse.name;
     if(!match||!stationary|| (cluster.length&&(!sameWarehouse||dt>30*60*1000))){
       flush();
@@ -210,13 +232,10 @@ export function buildTrips(rows, { vehicleId = '', includePoints = false, gapMs 
       current = [row]; previous = row; continue;
     }
 
-    const movement = gap > 0 && gap <= MAX_SEGMENT_GAP_MS ? distanceMeters(previous, row) : 0;
-    const measuredSpeed = speedKmh(row.speed);
-    // Trust a valid device speed reading over GPS coordinate drift while parked.
-    // Infer movement from coordinates only when the device did not provide speed.
-    const isMoving = measuredSpeed != null
-      ? measuredSpeed >= MIN_MOVING_SPEED_KMH
-      : movement >= 12;
+    const motion = evaluateSegmentMovement(previous, row, gap);
+    // Require displacement beyond combined GPS uncertainty even when Android
+    // reports speed. This prevents stationary speed spikes from creating trips.
+    const isMoving = motion.moving;
 
     if (isMoving) {
       if (stationary.length) {
