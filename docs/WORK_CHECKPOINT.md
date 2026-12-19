@@ -13,20 +13,20 @@ Ten plik służy do bezpiecznego wznowienia prac nad 3GF. Kanoniczny łączny re
 
 ## Stan pracy
 
-- Ostatnia wykonana czynność: odczyt metadanych repozytorium, ostatnich commitów, otwartych PR, Issues i branchy.
-- Zmiany kodu produktu: brak w tym etapie.
-- Testy produktu: nieuruchomione w tym etapie.
-- Aktywne workflow: sprawdź ponownie dla aktualnego SHA przed rozpoczęciem zmian.
-- Priorytet stabilizacyjny: kolejka GPS, deduplikacja, ACK/retry, odzyskiwanie i testy aktywnego runtime.
-- Zależność UX/UI: issue #71 poprzedza bezpieczne wydzielanie logiki aktywnego TelematicsApp/LocationService; issue #105 obejmuje pełny audyt interfejsu.
+- Data weryfikacji: 2026-12-19, 22:25 CET.
+- Aktualny main: produktowy punkt odniesienia pozostaje commit 2ed7365f26961cdaa9604fd71880e188bfeabbb8 (wydanie v1.4.12); późniejsze commity w main dotyczą dokumentacji rejestru.
+- Wydanie v1.4.12 potwierdzone w GitHub Releases z assetem app-release.apk. Dzienny limit APK 3GF został wykorzystany.
+- Runy na main dla wydania v1.4.12: Workflow and Test Validation PASS (50515072573), Central API Check PASS (50515072574), CodeQL Advanced PASS (50515072581), Validate Web Export PASS (50515072564), Build Android APK PASS (50515072584).
+- PR #100 (wydzielenie polityki porównywania wersji) nadal otwarty, draft i mergeable=false. Nie scalać ani nie aktualizować bez rozwiązania rozbieżności/konfliktów i ponownej walidacji.
+- Otwarte PR-y #104 i #102 z historycznego checkpointu nie są obecnie na liście otwartych PR; nie zakładać, że nadal są aktywne. Odtworzyć ich status z historii/commitów przed ponownym przypisaniem zadania.
+- Zmiany produktowe w tym uruchomieniu: brak. Nie wykonano testów fizycznych telefonu.
 
 ## Następny konkretny krok
 
-1. Sprawdzić aktualny stan #71 i powiązanych PR oraz aktywnych workflow.
-2. Wybrać jeden konkretny problem stabilizacyjny możliwy do zweryfikowania testem.
-3. Przed ryzykowną zmianą utworzyć branch backupu wskazujący aktualny main.
-4. Dodać test reprodukujący błąd, poprawkę i test regresyjny.
-5. Zapisać commit, testy i run ID w rejestrze kanonicznym.
+1. Zająć się najważniejszym niezakończonym zadaniem stabilizacji GPS lub aktywnego runtime, które nie koliduje z PR #100.
+2. Przed ryzykowną zmianą utworzyć backup aktualnego main, dodać test reprodukujący problem i wykonać poprawkę.
+3. Nie scalać PR #100, dopóki nie będzie mergeable i wszystkie kontrole nie przejdą.
+4. Nie publikować kolejnego APK 3GF w dniu 2026-12-19.
 
 ## Szablon kolejnego checkpointu
 
