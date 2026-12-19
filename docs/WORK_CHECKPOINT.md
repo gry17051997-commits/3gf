@@ -14,12 +14,12 @@ Ten plik służy do bezpiecznego wznowienia prac nad 3GF. Kanoniczny łączny re
 ## Stan pracy
 
 - Data weryfikacji: 2026-12-19, 22:25 CET.
-- Aktualny main: produktowy punkt odniesienia pozostaje commit 2ed7365f26961cdaa9604fd71880e188bfeabbb8 (wydanie v1.4.12); późniejsze commity w main dotyczą dokumentacji rejestru.
+- Aktualny main po scaleniu PR #116: 6847cc3dcbb9eaaeefd490cb9761552e6621adff. Wydanie v1.4.12 pozostaje ostatnim APK produkcyjnym; commit #116 nie tworzy nowego wydania.
 - Wydanie v1.4.12 potwierdzone w GitHub Releases z assetem app-release.apk. Dzienny limit APK 3GF został wykorzystany.
 - Runy na main dla wydania v1.4.12: Workflow and Test Validation PASS (50515072573), Central API Check PASS (50515072574), CodeQL Advanced PASS (50515072581), Validate Web Export PASS (50515072564), Build Android APK PASS (50515072584).
 - PR #100 (wydzielenie polityki porównywania wersji) nadal otwarty, draft i mergeable=false. Nie scalać ani nie aktualizować bez rozwiązania rozbieżności/konfliktów i ponownej walidacji.
 - Otwarte PR-y #104 i #102 z historycznego checkpointu nie są obecnie na liście otwartych PR; nie zakładać, że nadal są aktywne. Odtworzyć ich status z historii/commitów przed ponownym przypisaniem zadania.
-- Zmiany produktowe w tym uruchomieniu: brak. Nie wykonano testów fizycznych telefonu.
+- Zmiana produktowa PR #116 została scalona 2026-12-20; szczegóły i dowody poniżej. Nie wykonano testów fizycznych telefonu.
 
 ## Następny konkretny krok
 
@@ -57,3 +57,19 @@ Ten plik służy do bezpiecznego wznowienia prac nad 3GF. Kanoniczny łączny re
 - PR otwarty, mergeable=false przy utworzeniu. Nie scalać przed CI i sprawdzeniem zgodności starych rekordów kolejki.
 - Test fizyczny telefonu: niewykonany.
 - Następny krok: sprawdzić workflow PR #116, przeanalizować logi i potwierdzić, czy historyczne rekordy GPS zawsze mają latitude/longitude; naprawić ewentualne regresje przed merge.
+
+
+## Checkpoint po scaleniu PR #116 (2026-12-20)
+
+- Repozytorium: gry17051997-commits/3gf
+- Branch: main
+- Aktualny SHA main: 6847cc3dcbb9eaaeefd490cb9761552e6621adff
+- Zadanie: utwardzenie walidacji współrzędnych trwałej kolejki GPS.
+- Branch roboczy: fix/gps-queue-coordinate-validation-2026-12-19; PR #116: https://github.com/gry17051997-commits/3gf/pull/116; status: MERGED.
+- Pliki: GrafikPracy_Final/locationQueuePolicy.js; GrafikPracy_Final/tests/location-queue-policy.test.js.
+- Testy PR head 5e9ab6a298efe10e7194bb8cd07881f25554eba6: PR Validation PASS (50548483257), Workflow and Test Validation PASS (50548483278), CodeQL Advanced PASS (50548483203).
+- Merge commit: 6847cc3dcbb9eaaeefd490cb9761552e6621adff. CodeQL na main po merge PASS (50548494241, SHA edb2427fe802b96d2261fb614a4e3fb351e19a03). Testy PR przeszły; nie uruchamiano ponownie całego zestawu po merge.
+- Backup: nie dotykano istniejących danych ani migracji; zmiana walidacji wejścia kolejki. Rollback: revert merge commit 6847cc3dcbb9eaaeefd490cb9761552e6621adff.
+- Ryzyka: niezweryfikowane odczyty starszych rekordów na fizycznym urządzeniu, restart/utrata sieci i zachowanie w tle.
+- Publikacja: brak nowego APK. Ostatni release v1.4.12 opublikowano 2026-12-19; brak pełnych bramek nowego wydania (podpis/aktualizacja/emulator), nie publikować.
+- Następny krok: kontynuować niezależną stabilizację kolejki GPS/ACK i odzyskiwania po awarii, najpierw test reprodukujący dla zachowania ACK/retry, bez konfliktu z PR #100.
