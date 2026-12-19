@@ -118,3 +118,24 @@ test('GPS queue accepts positive numeric timestamps represented as strings',()=>
   const queue=normalizePendingGpsQueue([{vehicleId:'ABC',payload:{observedAt:'1234',latitude:51,longitude:17}}]);
   assert.equal(queue[0].payload.observedAt,1234);
 });
+
+
+test('segmented GPS queue rejects duplicate vehicle and point identities across segments',()=>{
+  const item={vehicleId:'ABC',payload:{pointId:'same-point',observedAt:100,latitude:51,longitude:17}};
+  assert.throws(
+    ()=>normalizePendingGpsQueueSegments([
+      {id:'00000001',items:[item]},
+      {id:'00000002',items:[{...item,payload:{...item.payload,observedAt:200}}]}
+    ]),
+    /GPS_QUEUE_DUPLICATE_POINT_1/
+  );
+});
+
+test('segmented GPS queue allows the same point ID for different vehicles',()=>{
+  const item={vehicleId:'ABC',payload:{pointId:'same-point',observedAt:100,latitude:51,longitude:17}};
+  const result=normalizePendingGpsQueueSegments([
+    {id:'00000001',items:[item]},
+    {id:'00000002',items:[{...item,vehicleId:'XYZ'}]}
+  ]);
+  assert.equal(result.flatMap(segment=>segment.items).length,2);
+});
