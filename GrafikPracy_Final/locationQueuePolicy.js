@@ -31,6 +31,7 @@ export function normalizePendingGpsQueue(parsed) {
 export function normalizePendingGpsQueueSegments(segments,maxItems=MAX_PENDING_GPS_POINTS) {
   if(!Array.isArray(segments))throw new Error('GPS_QUEUE_SEGMENTS_INVALID');
   const ids=new Set();
+  const pointIds=new Set();
   return segments.map((segment,index)=>{
     if(!segment||typeof segment.id!=='string'||!segment.id||ids.has(segment.id)||!Array.isArray(segment.items)){
       throw new Error('GPS_QUEUE_SEGMENT_INVALID_'+index);
@@ -38,6 +39,11 @@ export function normalizePendingGpsQueueSegments(segments,maxItems=MAX_PENDING_G
     ids.add(segment.id);
     const items=normalizePendingGpsQueue(segment.items);
     if(items.length>maxItems)throw new Error('GPS_QUEUE_SEGMENT_OVER_LIMIT_'+index);
+    for(const item of items){
+      const identity=JSON.stringify([String(item.vehicleId),item.payload.pointId]);
+      if(pointIds.has(identity))throw new Error('GPS_QUEUE_DUPLICATE_POINT_'+index);
+      pointIds.add(identity);
+    }
     return {id:segment.id,items};
   }).filter(segment=>segment.items.length>0);
 }
