@@ -114,6 +114,23 @@ test('GPS queue rejects missing, empty, boolean, zero and negative observation t
   }
 });
 
+test('GPS queue rejects missing, non-finite and out-of-range coordinates',()=>{
+  const invalid=[
+    {latitude:undefined,longitude:17},
+    {latitude:51,longitude:null},
+    {latitude:'NaN',longitude:17},
+    {latitude:91,longitude:17},
+    {latitude:51,longitude:181},
+    {latitude:false,longitude:17}
+  ];
+  for(const coordinates of invalid){
+    assert.throws(
+      ()=>normalizePendingGpsQueue([{vehicleId:'ABC',payload:{observedAt:1234,...coordinates}}]),
+      /GPS_QUEUE_INVALID_COORDINATES_0/
+    );
+  }
+});
+
 test('GPS queue accepts positive numeric timestamps represented as strings',()=>{
   const queue=normalizePendingGpsQueue([{vehicleId:'ABC',payload:{observedAt:'1234',latitude:51,longitude:17}}]);
   assert.equal(queue[0].payload.observedAt,1234);
