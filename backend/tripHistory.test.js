@@ -257,3 +257,43 @@ test('buildTrips preserves assigned shift date and number for history filters', 
   assert.equal(trip.shiftDate,'2026-10-17');
   assert.equal(trip.shiftNumber,2);
 });
+
+
+test('buildTrips rejects Android speed spikes when coordinates show only stationary GPS drift', () => {
+  const rows = [
+    {...point(500,'2026-10-17T08:00:00Z',51.00000,17.00000,15),accuracy:12},
+    {...point(501,'2026-10-17T08:00:30Z',51.00001,17.00001,0),accuracy:12},
+    {...point(502,'2026-10-17T08:01:00Z',51.00002,17.00000,18),accuracy:12},
+    {...point(503,'2026-10-17T08:01:30Z',51.00001,17.00002,14),accuracy:12}
+  ];
+  assert.deepEqual(buildTrips(rows),[]);
+});
+
+test('buildWarehouseStops recognizes a stationary warehouse dwell despite noisy reported speed', () => {
+  const rows = [
+    {...point(510,'2026-10-17T08:00:00Z',50.99900,16.96800,15),accuracy:5},
+    {...point(511,'2026-10-17T08:05:00Z',50.99901,16.96800,0),accuracy:5},
+    {...point(512,'2026-10-17T08:10:00Z',50.99900,16.96801,18),accuracy:5}
+  ];
+  const stops = buildWarehouseStops(rows);
+  assert.equal(stops.length,1);
+  assert.equal(stops[0].warehouseName,'PNT B');
+  assert.ok(stops[0].durationSeconds>=10*60);
+});
+
+test('buildTrips splits warehouse arrival and departure when Android reports false speed while parked', () => {
+  const shift={driver_key:'P',shift_date:'2026-10-17',shift_number:1};
+  const rows = [
+    {...point(520,'2026-10-17T08:00:00Z',50.99350,16.96440,10),...shift},
+    {...point(521,'2026-10-17T08:00:30Z',50.99900,16.96800,10),...shift},
+    {...point(522,'2026-10-17T08:01:00Z',50.99900,16.96800,15),...shift},
+    {...point(523,'2026-10-17T08:06:00Z',50.99901,16.96800,0),...shift},
+    {...point(524,'2026-10-17T08:12:00Z',50.99900,16.96801,18),...shift},
+    {...point(525,'2026-10-17T08:13:00Z',51.00450,16.96801,10),...shift}
+  ];
+  const trips=buildTrips(rows,{includePoints:true});
+  assert.equal(trips.length,2);
+  assert.equal(trips[0].points[0].id,'524');
+  assert.equal(trips[1].points.at(-1).id,'522');
+  assert.ok(trips.every(trip=>trip.distanceKm>=0.5));
+});
