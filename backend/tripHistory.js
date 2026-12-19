@@ -90,7 +90,7 @@ function summarizeTrip(rows, vehicleId, includePoints, driverKey = '') {
       const dt = b - a;
       const motion = evaluateSegmentMovement(previous, point, dt);
       if (motion.moving) {
-        distance += motion.effectiveDistanceMeters;
+        distance += motion.distanceMeters;
         drivingMs += dt;
         const reported = [previous.speedKmh, point.speedKmh].filter(value => value != null && value >= MIN_MOVING_SPEED_KMH);
         const segmentSpeed = reported.length ? Math.max(...reported) : motion.derivedSpeedKmh;
@@ -167,7 +167,7 @@ export function buildWarehouseStops(rows, {warehouseGeo = {}, minimumStopMs = WA
     const measured=speedKmh(row.speed);
     // Confirmed coordinate movement wins over noisy device speed. A speed spike
     // without displacement beyond GPS uncertainty remains a stationary sample.
-    const stationary=motion? !motion.moving : measured!=null&&measured<MIN_MOVING_SPEED_KMH;
+    const stationary=motion? !motion.moving : true;
     const sameWarehouse=!!match&&!!warehouse&&match.name===warehouse.name;
     if(!match||!stationary|| (cluster.length&&(!sameWarehouse||dt>30*60*1000))){
       flush();
