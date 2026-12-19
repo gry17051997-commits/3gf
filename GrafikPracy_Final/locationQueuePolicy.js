@@ -8,11 +8,13 @@ export function buildGpsPointId(payload={}) {
 export function normalizePendingGpsQueue(parsed) {
   if (!Array.isArray(parsed)) throw new Error('GPS_QUEUE_INVALID_STORAGE');
   return parsed.map((item,index) => {
+    const rawObservedAt=item?.payload?.observedAt;
+    const observedAt=Number(rawObservedAt);
     if (!item || typeof item !== 'object' || !item.payload || typeof item.payload !== 'object' ||
-        !Number.isFinite(Number(item.payload.observedAt))) {
+        rawObservedAt===null || rawObservedAt===undefined || rawObservedAt==='' ||
+        typeof rawObservedAt==='boolean' || !Number.isFinite(observedAt) || observedAt<=0) {
       throw new Error('GPS_QUEUE_INVALID_ENTRY_' + index);
     }
-    const observedAt = Number(item.payload.observedAt);
     const queuedAtValue = Number(item.queuedAt);
     const attemptsValue = Number(item.attempts);
     const nextAttemptValue = Number(item.nextAttemptAt);
@@ -61,7 +63,7 @@ export function appendPendingGpsQueueSegment(segments,item,maxItems=MAX_PENDING_
       return {segments:current,accepted:false,duplicate:false,createdSegment:false,segmentLimitReached:true};
     }
     const nextNumber=current.reduce((max,segment)=>{
-      const match=/^(\d+)$/.exec(segment.id);
+      const match=/^(\\d+)$/.exec(segment.id);
       return match?Math.max(max,Number(match[1])):max;
     },0)+1;
     return {
@@ -77,7 +79,7 @@ export function appendPendingGpsQueueSegment(segments,item,maxItems=MAX_PENDING_
   for(let offset=0,index=0;offset<ordered.length;offset+=maxItems,index++){
     const existing=current[index];
     const id=existing?.id||String(current.reduce((max,segment)=>{
-      const match=/^(\d+)$/.exec(segment.id);
+      const match=/^(\\d+)$/.exec(segment.id);
       return match?Math.max(max,Number(match[1])):max;
     },0)+(index-current.length+1)).padStart(8,'0');
     next.push({id,items:ordered.slice(offset,offset+maxItems)});
