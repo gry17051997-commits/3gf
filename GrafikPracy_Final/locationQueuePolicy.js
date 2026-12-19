@@ -19,8 +19,10 @@ export function normalizePendingGpsQueue(parsed) {
     const rawLongitude=item.payload.longitude;
     const latitude=Number(rawLatitude);
     const longitude=Number(rawLongitude);
-    if(rawLatitude===null||rawLatitude===undefined||rawLatitude===''||typeof rawLatitude==='boolean'||
-       rawLongitude===null||rawLongitude===undefined||rawLongitude===''||typeof rawLongitude==='boolean'||
+    if(rawLatitude===null||rawLatitude===undefined||
+       (typeof rawLatitude==='string'&&rawLatitude.trim()==='')||typeof rawLatitude==='boolean'||
+       rawLongitude===null||rawLongitude===undefined||
+       (typeof rawLongitude==='string'&&rawLongitude.trim()==='')||typeof rawLongitude==='boolean'||
        !Number.isFinite(latitude)||latitude < -90||latitude > 90||
        !Number.isFinite(longitude)||longitude < -180||longitude > 180) {
       throw new Error('GPS_QUEUE_INVALID_COORDINATES_' + index);
