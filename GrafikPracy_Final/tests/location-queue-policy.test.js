@@ -63,7 +63,7 @@ test('segmented GPS queue removes acknowledged records and updates retry metadat
 test('segmented GPS queue normalization rejects malformed records and oversized segments',()=>{
   assert.throws(()=>normalizePendingGpsQueueSegments([{id:'00000001',items:[null]}]),/GPS_QUEUE_INVALID_ENTRY_0/);
   const oversized=Array.from({length:MAX_PENDING_GPS_POINTS+1},(_,i)=>({
-    vehicleId:'ABC',payload:{pointId:String(i),observedAt:i,latitude:51,longitude:17}
+    vehicleId:'ABC',payload:{pointId:String(i),observedAt:i+1,latitude:51,longitude:17}
   }));
   assert.throws(()=>normalizePendingGpsQueueSegments([{id:'00000001',items:oversized}]),/GPS_QUEUE_SEGMENT_OVER_LIMIT_0/);
 });
@@ -103,4 +103,18 @@ test('queue metadata repair preserves GPS identity and payload while normalizing
 
 test('queue metadata repair keeps fail-closed validation for malformed GPS records',()=>{
   assert.throws(()=>normalizePendingGpsQueue([{queuedAt:'broken',attempts:-1,payload:{observedAt:'bad'}}]),/GPS_QUEUE_INVALID_ENTRY_0/);
+});
+
+test('GPS queue rejects missing, empty, boolean, zero and negative observation timestamps',()=>{
+  for(const observedAt of [null,undefined,'',false,true,0,-1]){
+    assert.throws(
+      ()=>normalizePendingGpsQueue([{vehicleId:'ABC',payload:{observedAt,latitude:51,longitude:17}}]),
+      /GPS_QUEUE_INVALID_ENTRY_0/
+    );
+  }
+});
+
+test('GPS queue accepts positive numeric timestamps represented as strings',()=>{
+  const queue=normalizePendingGpsQueue([{vehicleId:'ABC',payload:{observedAt:'1234',latitude:51,longitude:17}}]);
+  assert.equal(queue[0].payload.observedAt,1234);
 });

@@ -8,11 +8,13 @@ export function buildGpsPointId(payload={}) {
 export function normalizePendingGpsQueue(parsed) {
   if (!Array.isArray(parsed)) throw new Error('GPS_QUEUE_INVALID_STORAGE');
   return parsed.map((item,index) => {
+    const rawObservedAt=item?.payload?.observedAt;
+    const observedAt=Number(rawObservedAt);
     if (!item || typeof item !== 'object' || !item.payload || typeof item.payload !== 'object' ||
-        !Number.isFinite(Number(item.payload.observedAt))) {
+        rawObservedAt===null || rawObservedAt===undefined || rawObservedAt==='' ||
+        typeof rawObservedAt==='boolean' || !Number.isFinite(observedAt) || observedAt<=0) {
       throw new Error('GPS_QUEUE_INVALID_ENTRY_' + index);
     }
-    const observedAt = Number(item.payload.observedAt);
     const queuedAtValue = Number(item.queuedAt);
     const attemptsValue = Number(item.attempts);
     const nextAttemptValue = Number(item.nextAttemptAt);
