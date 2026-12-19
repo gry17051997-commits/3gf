@@ -15,6 +15,16 @@ export function normalizePendingGpsQueue(parsed) {
         typeof rawObservedAt==='boolean' || !Number.isFinite(observedAt) || observedAt<=0) {
       throw new Error('GPS_QUEUE_INVALID_ENTRY_' + index);
     }
+    const rawLatitude=item.payload.latitude;
+    const rawLongitude=item.payload.longitude;
+    const latitude=Number(rawLatitude);
+    const longitude=Number(rawLongitude);
+    if(rawLatitude===null||rawLatitude===undefined||rawLatitude===''||typeof rawLatitude==='boolean'||
+       rawLongitude===null||rawLongitude===undefined||rawLongitude===''||typeof rawLongitude==='boolean'||
+       !Number.isFinite(latitude)||latitude < -90||latitude > 90||
+       !Number.isFinite(longitude)||longitude < -180||longitude > 180) {
+      throw new Error('GPS_QUEUE_INVALID_COORDINATES_' + index);
+    }
     const queuedAtValue = Number(item.queuedAt);
     const attemptsValue = Number(item.attempts);
     const nextAttemptValue = Number(item.nextAttemptAt);
@@ -23,7 +33,7 @@ export function normalizePendingGpsQueue(parsed) {
       queuedAt: Number.isFinite(queuedAtValue) && queuedAtValue > 0 ? queuedAtValue : observedAt,
       attempts: Number.isFinite(attemptsValue) && attemptsValue >= 0 ? Math.floor(attemptsValue) : 0,
       nextAttemptAt: Number.isFinite(nextAttemptValue) && nextAttemptValue >= 0 ? nextAttemptValue : 0,
-      payload: {...item.payload,observedAt,pointId:buildGpsPointId(item.payload)}
+      payload: {...item.payload,observedAt,latitude,longitude,pointId:buildGpsPointId({...item.payload,latitude,longitude})}
     };
   });
 }
