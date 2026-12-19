@@ -63,7 +63,7 @@ test('segmented GPS queue removes acknowledged records and updates retry metadat
 test('segmented GPS queue normalization rejects malformed records and oversized segments',()=>{
   assert.throws(()=>normalizePendingGpsQueueSegments([{id:'00000001',items:[null]}]),/GPS_QUEUE_INVALID_ENTRY_0/);
   const oversized=Array.from({length:MAX_PENDING_GPS_POINTS+1},(_,i)=>({
-    vehicleId:'ABC',payload:{pointId:String(i),observedAt:i,latitude:51,longitude:17}
+    vehicleId:'ABC',payload:{pointId:String(i),observedAt:i+1,latitude:51,longitude:17}
   }));
   assert.throws(()=>normalizePendingGpsQueueSegments([{id:'00000001',items:oversized}]),/GPS_QUEUE_SEGMENT_OVER_LIMIT_0/);
 });
