@@ -7,7 +7,7 @@ Ten plik służy do bezpiecznego wznowienia prac nad 3GF. Kanoniczny łączny re
 - Data zapisu: 2026-12-19
 - Repozytorium: gry17051997-commits/3gf
 - Gałąź: main
-- Potwierdzony SHA main: 2ed7365f26961cdaa9604fd71880e188bfeabbb8
+- Potwierdzony SHA main: 0de6495ad9f61ddff98e2f80724e5f26ad395be2
 - Rejestr kanoniczny: https://github.com/gry17051997-commits/GrafikPracyApp/blob/main/docs/ECOSYSTEM_PROGRESS.md
 - Status ostatniego etapu: wdrożenie mechanizmu rejestru rozpoczęte; brak jeszcze zakończonego zadania produktowego w ramach tego etapu.
 
