@@ -85,3 +85,15 @@ Ten plik służy do bezpiecznego wznowienia prac nad 3GF. Kanoniczny łączny re
 - Po merge Workflow and Test Validation 50676739022 zakończył się PASS; CodeQL Advanced 50676739016 pozostaje IN_PROGRESS. Przed dalszymi zmianami w workflow należy sprawdzić jego wynik końcowy.
 - Nie opublikowano nowego APK ani nie wykonano deployu. Nie wykonano testów fizycznego telefonu.
 - Następny krok: monitorować dwa runy post-merge, następnie wrócić do stabilizacji GPS/ACK/odzyskiwania po awarii. Nie dotykać workflow PR Validation, dopóki post-merge CI nie zakończy się.
+
+
+## Checkpoint kontroli po merge PR #121 (2026-12-20, 22:26 CET)
+
+- PR #121 pozostaje scalony; post-merge Workflow and Test Validation 50676739022 PASS oraz CodeQL Advanced 50676739016 PASS. Wcześniejszy stan IN_PROGRESS został rozwiązany.
+- Aktualny main SHA 3GF: a044ff9342bb49b49797296e23385ea32e914a26. Najnowszy CodeQL Advanced 50676857679 PASS.
+- PR #100 nadal OPEN, DRAFT i mergeable=false. Nie aktualizować ani nie scalać bez osobnego rozwiązania konfliktów/rozbieżności i ponownej walidacji.
+- Issue #118 pozostaje przygotowane z etykietą copilot-ready, bez assignee, bez brancha copilot/3gf-ux-ui-inventory i bez PR. Zadanie nie zostało uruchomione przez Copilot. Dostępne narzędzia GitHub nie udostępniają dedykowanej operacji startu Coding Agent; ręczny krok: Issue #118 > Assignees > Copilot > Assign, jeśli Copilot jest dostępny na koncie i w repozytorium.
+- Analiza aktywnego zakresu GPS potwierdza istniejące moduły locationQueuePolicy.js i locationQueueStorage.js oraz testy walidacji, transakcyjnego zapisu, recovery po przerwaniu i serializacji współbieżnych writerów. Nie wprowadzano zmian w krytycznej ścieżce GPS/ACK w tym etapie, ponieważ wymaga to nowego testu reprodukującego i odizolowanego PR.
+- Issue #71 nadal otwarte; pozostały map preview/historia/filtry, audyt referencji AppRuntime.js oraz testy fizyczne GPS w tle, po restarcie i synchronizacji. Nie zamykać na podstawie samych testów CI.
+- Nie opublikowano nowego APK ani nie wykonano deployu. Nie wykonano testów fizycznego telefonu.
+- Następny krok: przygotować kontrolowany test ACK/retry na izolowanym branchu głównego procesu, z backupem main i bez delegowania krytycznej synchronizacji/API/produkcji. Ponownie ocenić zadania dokumentacyjne dla Copilota, unikając duplikatu Issue #118.
