@@ -6,6 +6,7 @@ import {apiLogin,apiLogout,apiMe,apiGetGps,apiGetMyGps,apiGetAdminPinStatus,apiS
 import {getLocationDeviceToken,setLocationDeviceToken,getVehicleLocationConfig,getLocationDiagnostics,startVehicleLocationTracking,stopVehicleLocationTracking,ensureVehicleLocationTracking} from './LocationService';
 import TripHistoryPanel from './TripHistoryPanel';
 import {getWarehouseLocations} from './warehouseLocations';
+import {isNewerVersion} from './appUpdateVersion';
 import {buildLiveMapHtml} from './liveMapHtml';
 import {AuthButton,AuthCaption,AuthCard,AuthField,AuthHeader,AuthMessage,AuthScreen} from './ui/AuthComponents';
 import {getPinFieldErrors} from './ui/authFieldErrors';
@@ -14,12 +15,6 @@ const USER_CACHE_KEY='3gf-cached-user-v1';
 const PIN_DISABLED_KEY='3gf-local-access-mode-v1';
 const APP_VERSION=require('./app.json').expo.version;
 const APP_UPDATE_CHECK_KEY='threegf-app-update-check-v1';
-function isNewerVersion(remote,current){
- const parse=v=>String(v||'').replace(/^v/i,'').split('.').map(x=>Number.parseInt(x,10)||0);
- const a=parse(remote),b=parse(current);
- for(let i=0;i<Math.max(a.length,b.length);i++){const x=a[i]||0,y=b[i]||0;if(x>y)return true;if(x<y)return false;}
- return false;
-}
 const MAPTILER_KEY=String(process.env.EXPO_PUBLIC_MAPTILER_KEY||'').trim();
 const TILE_URL=MAPTILER_KEY
   ? 'https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key='+MAPTILER_KEY
