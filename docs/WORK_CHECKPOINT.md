@@ -73,3 +73,15 @@ Ten plik służy do bezpiecznego wznowienia prac nad 3GF. Kanoniczny łączny re
 - Ryzyka: niezweryfikowane odczyty starszych rekordów na fizycznym urządzeniu, restart/utrata sieci i zachowanie w tle.
 - Publikacja: brak nowego APK. Ostatni release v1.4.12 opublikowano 2026-12-19; brak pełnych bramek nowego wydania (podpis/aktualizacja/emulator), nie publikować.
 - Następny krok: kontynuować niezależną stabilizację kolejki GPS/ACK i odzyskiwania po awarii, najpierw test reprodukujący dla zachowania ACK/retry, bez konfliktu z PR #100.
+
+
+## Checkpoint po scaleniu PR #121 (2026-12-20, 21:35 CET)
+
+- Aktualny main SHA: fb7b50bcca797f10544343f38c644477f54ac2e2.
+- PR #121: MERGED przez squash do main. Branch: copilot/pin-actions-pr-validation; head SHA 8611ea86cb20abf4be3cd8bb22f78404789208fe; merge commit fb7b50bcca797f10544343f38c644477f54ac2e2.
+- Zmieniono wyłącznie .github/workflows/pr-validation.yml: pięć bezpośrednich zależności Actions przypięto do pełnych SHA upstream. Każdy SHA odpowiada dokładnie wskazanemu tagowi wydania.
+- PR Validation 50673801127 PASS; Workflow and Test Validation 50673801145 PASS; CodeQL Advanced 50673801139 PASS. PR Validation przeszło eksport WWW, build APK, kontrolę integralności APK i kompatybilność aktualizacji in-place.
+- Niezależny audyt referencji potwierdził 5 pełnych SHA i 0 nierozwiązanych wpisów. Nie zmieniano uprawnień, sekretów, środowisk, API, GPS ani danych.
+- Po merge uruchomienia Workflow and Test Validation 50676739022 i CodeQL Advanced 50676739016 były QUEUED; przed dalszymi zmianami w workflow należy sprawdzić ich zakończenie.
+- Nie opublikowano nowego APK ani nie wykonano deployu. Nie wykonano testów fizycznego telefonu.
+- Następny krok: monitorować dwa runy post-merge, następnie wrócić do stabilizacji GPS/ACK/odzyskiwania po awarii. Nie dotykać workflow PR Validation, dopóki post-merge CI nie zakończy się.
