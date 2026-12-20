@@ -97,3 +97,10 @@ Ten plik służy do bezpiecznego wznowienia prac nad 3GF. Kanoniczny łączny re
 - Issue #71 nadal otwarte; pozostały map preview/historia/filtry, audyt referencji AppRuntime.js oraz testy fizyczne GPS w tle, po restarcie i synchronizacji. Nie zamykać na podstawie samych testów CI.
 - Nie opublikowano nowego APK ani nie wykonano deployu. Nie wykonano testów fizycznego telefonu.
 - Następny krok: przygotować kontrolowany test ACK/retry na izolowanym branchu głównego procesu, z backupem main i bez delegowania krytycznej synchronizacji/API/produkcji. Ponownie ocenić zadania dokumentacyjne dla Copilota, unikając duplikatu Issue #118.
+
+
+## Korekta statusu Issue #118 (2026-12-20, 22:27 CET)
+
+- Ponowny odczyt Issue #118 wykazał assignees: gry17051997-commits oraz kflkfl17. To nie jest potwierdzenie uruchomienia Copilot Coding Agent.
+- Nadal nie potwierdzono oczekiwanego brancha copilot/3gf-ux-ui-inventory ani PR powiązanego z Issue #118. Status agenta: niepotwierdzony; nie klasyfikować jako rozpoczętego.
+- Aby uznać delegowanie za uruchomione, wymagany jest potwierdzony wpis Copilot w Assignees lub widoczna sesja/branch/PR agenta. Nie używać zwykłego przypisania konta kflkfl17 jako dowodu.
