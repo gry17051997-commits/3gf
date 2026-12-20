@@ -7,6 +7,8 @@ import {getLocationDeviceToken,setLocationDeviceToken,getVehicleLocationConfig,g
 import TripHistoryPanel from './TripHistoryPanel';
 import {getWarehouseLocations} from './warehouseLocations';
 import {buildLiveMapHtml} from './liveMapHtml';
+import {AuthButton,AuthCaption,AuthCard,AuthField,AuthHeader,AuthMessage,AuthScreen} from './ui/AuthComponents';
+import {getPinFieldErrors} from './ui/authFieldErrors';
 
 const USER_CACHE_KEY='3gf-cached-user-v1';
 const PIN_DISABLED_KEY='3gf-local-access-mode-v1';
@@ -428,61 +430,84 @@ export default function TelematicsApp(){
     setUser(null);setVehicles([]);setSelectedVehicleId('');setConfig({});setDiagnostics({});setBusy(false);
   };
 
+  const pinSetupFieldErrors=getPinFieldErrors(pinMessage,'setup');
+  const pinVerifyFieldErrors=getPinFieldErrors(pinMessage,'verify');
+  const pinRecoveryFieldErrors=getPinFieldErrors(pinRecoveryMessage,'recovery');
+  const pinChangeFieldErrors=getPinFieldErrors(pinChangeMessage,'change');
+
   if(booting)return <SafeAreaView style={[styles.root,{justifyContent:'center',alignItems:'center'}]}><ActivityIndicator size="large" color="#4b8cff"/><Text style={styles.muted}>Uruchamianie 3gf…</Text></SafeAreaView>;
 
-  if(!user)return <SafeAreaView style={styles.root}><ScrollView contentContainerStyle={[styles.page,{flexGrow:1,justifyContent:'center'}]}>
-    <View style={styles.header}><Text style={styles.brand}>3gf</Text><Text style={styles.subtitle}>TELEMATYKA POJAZDÓW</Text><Text style={[styles.text,{marginTop:12}]}>Zaloguj się kontem z systemu Grafik Pracy, aby zobaczyć przypisany pojazd i jego historię.</Text></View>
-    <View style={styles.card}><Text style={styles.title}>Logowanie</Text>
-      <TextInput value={email} onChangeText={setEmail} placeholder="Adres e-mail" placeholderTextColor="#738197" autoCapitalize="none" keyboardType="email-address" style={styles.input}/>
-      <TextInput value={password} onChangeText={setPassword} placeholder="Hasło" placeholderTextColor="#738197" secureTextEntry style={styles.input}/>
-      <TouchableOpacity style={styles.button} disabled={busy} onPress={login}><Text style={styles.buttonText}>{busy?'LOGOWANIE…':'ZALOGUJ SIĘ'}</Text></TouchableOpacity>
-      {!!error&&<Text style={styles.error}>{error}</Text>}
-      {sessionRetry&&<TouchableOpacity style={[styles.button,styles.secondary]} onPress={()=>setRetrySessionKey(x=>x+1)}><Text style={styles.buttonText}>PONÓW POŁĄCZENIE</Text></TouchableOpacity>}
-    </View>
-    <Text style={styles.muted}>3gf korzysta z tego samego konta co Grafik Pracy. Nie tworzy osobnej bazy użytkowników.</Text>
-  </ScrollView></SafeAreaView>;
+  if(!user)return <AuthScreen>
+    <AuthHeader
+      eyebrow="TELEMATYKA POJAZDÓW"
+      description="Zaloguj się kontem z systemu Grafik Pracy, aby zobaczyć przypisany pojazd i jego historię."
+    />
+    <AuthCard title="Logowanie">
+      <AuthField
+        label="Adres e-mail"
+        value={email}
+        onChangeText={setEmail}
+        placeholder="Adres e-mail"
+        autoCapitalize="none"
+        keyboardType="email-address"
+        textContentType="emailAddress"
+      />
+      <AuthField
+        label="Hasło"
+        error={error}
+        value={password}
+        onChangeText={setPassword}
+        placeholder="Hasło"
+        secureTextEntry
+        textContentType="password"
+      />
+      <AuthButton busy={busy} disabled={busy} onPress={login}>
+        {busy?'LOGOWANIE…':'ZALOGUJ SIĘ'}
+      </AuthButton>
+      {sessionRetry&&<AuthButton variant="secondary" onPress={()=>setRetrySessionKey(x=>x+1)}>PONÓW POŁĄCZENIE</AuthButton>}
+    </AuthCard>
+    <AuthCaption>3gf korzysta z tego samego konta co Grafik Pracy. Nie tworzy osobnej bazy użytkowników.</AuthCaption>
+  </AuthScreen>;
 
 
-  if(!pinPreferenceLoaded)return <SafeAreaView style={styles.root}><ActivityIndicator color="#75a8ff" size="large" /></SafeAreaView>;
+  if(!pinPreferenceLoaded)return <AuthScreen><ActivityIndicator accessibilityLabel="Wczytywanie ustawień blokady PIN" color="#9fc5ff" size="large" /></AuthScreen>;
 
-  if(!pinUnlocked&&!pinDisabled)return <SafeAreaView style={[styles.root,{justifyContent:'center'}]}>
-    <ScrollView contentContainerStyle={[styles.page,{flexGrow:1,justifyContent:'center'}]}>
-      <View style={styles.header}>
-        <Text style={styles.brand}>3gf</Text>
-        <Text style={styles.subtitle}>OCHRONA APLIKACJI</Text>
-        <Text style={[styles.text,{marginTop:12}]}>Lokalizacja może działać w tle. Dostęp do panelu 3gf wymaga PIN-u administratora.</Text>
-        <Text style={[styles.muted,{color:config.enabled===true?'#65d6a0':'#ffc46b'}]}>{config.enabled===true?'GPS działa w tle':'Usługa GPS nie jest obecnie potwierdzona jako aktywna'}</Text>
-      </View>
-      <View style={styles.card}>
-        {pinStatusLoading ? <Text style={styles.text}>Sprawdzanie zabezpieczeń…</Text> : !pinConfigured ? <>
-          <Text style={styles.title}>Konfiguracja PIN administratora</Text>
-          {user.role==='admin' ? <>
-            <Text style={styles.text}>Ustaw wspólny, czterocyfrowy PIN. Będzie wymagany na urządzeniach korzystających z 3gf.</Text>
-            <TextInput value={pinValue} onChangeText={v=>setPinValue(v.replace(/\D/g,'').slice(0,4))} placeholder="Nowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
-            <TextInput value={pinConfirm} onChangeText={v=>setPinConfirm(v.replace(/\D/g,'').slice(0,4))} placeholder="Powtórz PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
-            <TouchableOpacity style={styles.button} disabled={pinBusy} onPress={saveAdminPin}><Text style={styles.buttonText}>{pinBusy?'ZAPISYWANIE…':'USTAW PIN ADMINISTRATORA'}</Text></TouchableOpacity>
-          </> : <Text style={styles.text}>PIN nie został jeszcze ustawiony. Zaloguj się na konto administratora na urządzeniu administracyjnym, ustaw PIN i spróbuj ponownie.</Text>}
-        </> : <>
-          <Text style={styles.title}>Wymagany PIN administratora</Text>
-          <Text style={styles.text}>Wpisz PIN, aby otworzyć panel 3gf. Usługa lokalizacji może nadal pracować w tle.</Text>
-          <TextInput value={pinValue} onChangeText={v=>setPinValue(v.replace(/\D/g,'').slice(0,4))} placeholder="4-cyfrowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
-          <TouchableOpacity style={styles.button} disabled={pinBusy} onPress={unlockWithPin}><Text style={styles.buttonText}>{pinBusy?'SPRAWDZANIE…':'ODBLOKUJ 3gf'}</Text></TouchableOpacity>
-          {user.role==='admin'&&<View style={{marginTop:18,paddingTop:14,borderTopWidth:1,borderTopColor:'#293446'}}>
-            <Text style={styles.title}>Nie pamiętasz PIN-u?</Text>
-            <Text style={styles.muted}>Możesz ustawić nowy PIN po potwierdzeniu hasłem do konta administratora.</Text>
-            <TextInput value={pinRecoveryPassword} onChangeText={setPinRecoveryPassword} placeholder="Hasło administratora" placeholderTextColor="#738197" secureTextEntry autoCapitalize="none" style={styles.input}/>
-            <TextInput value={pinRecoveryValue} onChangeText={v=>{setPinRecoveryValue(v.replace(/[^0-9]/g,'').slice(0,4));setPinRecoveryMessage('');}} placeholder="Nowy 4-cyfrowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
-            <TextInput value={pinRecoveryConfirm} onChangeText={v=>{setPinRecoveryConfirm(v.replace(/[^0-9]/g,'').slice(0,4));setPinRecoveryMessage('');}} placeholder="Powtórz nowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
-            <TouchableOpacity style={[styles.button,styles.secondary]} disabled={pinRecoveryBusy} onPress={recoverAdminPin}><Text style={styles.buttonText}>{pinRecoveryBusy?'WERYFIKACJA I RESET…':'POTWIERDŹ HASŁEM I ZRESETUJ PIN'}</Text></TouchableOpacity>
-            {!!pinRecoveryMessage&&<Text style={pinRecoveryMessage.startsWith('PIN został zresetowany')?styles.good:styles.error}>{pinRecoveryMessage}</Text>}
-          </View>}
-        </>}
-        {!!pinMessage&&<Text style={styles.error}>{pinMessage}</Text>}
-        <TouchableOpacity style={[styles.button,styles.secondary]} onPress={refreshPinStatus} disabled={pinStatusLoading}><Text style={styles.buttonText}>ODŚWIEŻ STATUS PIN-U</Text></TouchableOpacity>
-      </View>
-      <Text style={styles.muted}>Blokada dotyczy interfejsu 3gf. Nie zatrzymuje usługi GPS przy przejściu do innych aplikacji.</Text>
-    </ScrollView>
-  </SafeAreaView>;
+  if(!pinUnlocked&&!pinDisabled)return <AuthScreen>
+    <AuthHeader
+      eyebrow="OCHRONA APLIKACJI"
+      description="Lokalizacja może działać w tle. Dostęp do panelu 3gf wymaga PIN-u administratora."
+    >
+      <AuthMessage tone="info">
+        {config.enabled===true?'GPS działa w tle':'Usługa GPS nie jest obecnie potwierdzona jako aktywna'}
+      </AuthMessage>
+    </AuthHeader>
+    <AuthCard title={pinStatusLoading?'Sprawdzanie zabezpieczeń…':!pinConfigured?'Konfiguracja PIN administratora':'Wymagany PIN administratora'}>
+      {pinStatusLoading ? <ActivityIndicator accessibilityLabel="Sprawdzanie zabezpieczeń" color="#9fc5ff" size="small" /> : !pinConfigured ? <>
+        {user.role==='admin' ? <>
+          <Text style={styles.text}>Ustaw wspólny, czterocyfrowy PIN. Będzie wymagany na urządzeniach korzystających z 3gf.</Text>
+          <AuthField label="Nowy PIN" error={pinSetupFieldErrors.pin} value={pinValue} onChangeText={v=>setPinValue(v.replace(/\D/g,'').slice(0,4))} placeholder="Nowy PIN" keyboardType="number-pad" secureTextEntry maxLength={4}/>
+          <AuthField label="Powtórz PIN" error={pinSetupFieldErrors.confirmation} value={pinConfirm} onChangeText={setPinConfirm} placeholder="Powtórz PIN" keyboardType="number-pad" secureTextEntry maxLength={4}/>
+          <AuthButton busy={pinBusy} disabled={pinBusy} onPress={saveAdminPin}>{pinBusy?'ZAPISYWANIE…':'USTAW PIN ADMINISTRATORA'}</AuthButton>
+        </> : <Text style={styles.text}>PIN nie został jeszcze ustawiony. Zaloguj się na konto administratora na urządzeniu administracyjnym, ustaw PIN i spróbuj ponownie.</Text>}
+      </> : <>
+        <Text style={styles.text}>Wpisz PIN, aby otworzyć panel 3gf. Usługa lokalizacji może nadal pracować w tle.</Text>
+        <AuthField label="4-cyfrowy PIN" error={pinVerifyFieldErrors.pin} value={pinValue} onChangeText={v=>setPinValue(v.replace(/\D/g,'').slice(0,4))} placeholder="4-cyfrowy PIN" keyboardType="number-pad" secureTextEntry maxLength={4}/>
+        <AuthButton busy={pinBusy} disabled={pinBusy} onPress={unlockWithPin}>{pinBusy?'SPRAWDZANIE…':'ODBLOKUJ 3gf'}</AuthButton>
+        {user.role==='admin'&&<View style={{marginTop:18,paddingTop:14,borderTopWidth:1,borderTopColor:'#34445c'}}>
+          <Text style={styles.title}>Nie pamiętasz PIN-u?</Text>
+          <Text style={styles.muted}>Możesz ustawić nowy PIN po potwierdzeniu hasłem do konta administratora.</Text>
+          <AuthField label="Hasło administratora" error={pinRecoveryFieldErrors.password} value={pinRecoveryPassword} onChangeText={setPinRecoveryPassword} placeholder="Hasło administratora" secureTextEntry autoCapitalize="none"/>
+          <AuthField label="Nowy 4-cyfrowy PIN" error={pinRecoveryFieldErrors.pin} value={pinRecoveryValue} onChangeText={v=>{setPinRecoveryValue(v.replace(/[^0-9]/g,'').slice(0,4));setPinRecoveryMessage('');}} placeholder="Nowy 4-cyfrowy PIN" keyboardType="number-pad" secureTextEntry maxLength={4}/>
+          <AuthField label="Powtórz nowy PIN" error={pinRecoveryFieldErrors.confirmation} value={pinRecoveryConfirm} onChangeText={v=>{setPinRecoveryConfirm(v.replace(/[^0-9]/g,'').slice(0,4));setPinRecoveryMessage('');}} placeholder="Powtórz nowy PIN" keyboardType="number-pad" secureTextEntry maxLength={4}/>
+          <AuthButton variant="secondary" busy={pinRecoveryBusy} disabled={pinRecoveryBusy} onPress={recoverAdminPin}>{pinRecoveryBusy?'WERYFIKACJA I RESET…':'POTWIERDŹ HASŁEM I ZRESETUJ PIN'}</AuthButton>
+          {!!pinRecoveryMessage&&!Object.values(pinRecoveryFieldErrors).includes(pinRecoveryMessage)&&<AuthMessage tone={pinRecoveryMessage.startsWith('PIN został zresetowany')?'success':'error'}>{pinRecoveryMessage}</AuthMessage>}
+        </View>}
+      </>}
+      {!!pinMessage&&!Object.values(pinSetupFieldErrors).includes(pinMessage)&&!Object.values(pinVerifyFieldErrors).includes(pinMessage)&&<AuthMessage tone={pinMessage==='Administrator musi najpierw ustawić wspólny PIN 3gf.'?'info':'error'}>{pinMessage}</AuthMessage>}
+      <AuthButton variant="secondary" disabled={pinStatusLoading} onPress={refreshPinStatus}>ODŚWIEŻ STATUS PIN-U</AuthButton>
+    </AuthCard>
+    <AuthCaption>Blokada dotyczy interfejsu 3gf. Nie zatrzymuje usługi GPS przy przejściu do innych aplikacji.</AuthCaption>
+  </AuthScreen>;
 
   return <SafeAreaView style={styles.root}><ScrollView contentContainerStyle={styles.page}>
     <View style={styles.header}>
@@ -509,14 +534,13 @@ export default function TelematicsApp(){
         </View>
       </>}
     </View> : <>
-    {user.role==='admin'&&<View style={styles.card}>
-      <Text style={styles.title}>Bezpieczeństwo 3gf</Text>
+    {user.role==='admin'&&<AuthCard title="Bezpieczeństwo 3gf">
       <Text style={styles.text}>Zmień wspólny PIN administratora. Nowy kod będzie obowiązywał na wszystkich urządzeniach po ponownym odblokowaniu aplikacji.</Text>
-      <TextInput value={pinChangeValue} onChangeText={v=>{setPinChangeValue(v.replace(/\D/g,'').slice(0,4));setPinChangeMessage('');}} placeholder="Nowy 4-cyfrowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
-      <TextInput value={pinChangeConfirm} onChangeText={v=>{setPinChangeConfirm(v.replace(/\D/g,'').slice(0,4));setPinChangeMessage('');}} placeholder="Powtórz nowy PIN" placeholderTextColor="#738197" keyboardType="number-pad" secureTextEntry maxLength={4} style={styles.input}/>
-      <TouchableOpacity style={styles.button} disabled={pinChangeBusy} onPress={saveChangedAdminPin}><Text style={styles.buttonText}>{pinChangeBusy?'ZAPISYWANIE…':'ZMIEŃ PIN ADMINISTRATORA'}</Text></TouchableOpacity>
-      {!!pinChangeMessage&&<Text style={pinChangeMessage.startsWith('PIN administratora został')?styles.good:styles.error}>{pinChangeMessage}</Text>}
-    </View>}
+      <AuthField label="Nowy 4-cyfrowy PIN" error={pinChangeFieldErrors.pin} value={pinChangeValue} onChangeText={v=>{setPinChangeValue(v.replace(/\D/g,'').slice(0,4));setPinChangeMessage('');}} placeholder="Nowy 4-cyfrowy PIN" keyboardType="number-pad" secureTextEntry maxLength={4}/>
+      <AuthField label="Powtórz nowy PIN" error={pinChangeFieldErrors.confirmation} value={pinChangeConfirm} onChangeText={v=>{setPinChangeConfirm(v.replace(/\D/g,'').slice(0,4));setPinChangeMessage('');}} placeholder="Powtórz nowy PIN" keyboardType="number-pad" secureTextEntry maxLength={4}/>
+      <AuthButton busy={pinChangeBusy} disabled={pinChangeBusy} onPress={saveChangedAdminPin}>{pinChangeBusy?'ZAPISYWANIE…':'ZMIEŃ PIN ADMINISTRATORA'}</AuthButton>
+      {!!pinChangeMessage&&!Object.values(pinChangeFieldErrors).includes(pinChangeMessage)&&<AuthMessage tone={pinChangeMessage.startsWith('PIN administratora został')?'success':'error'}>{pinChangeMessage}</AuthMessage>}
+    </AuthCard>}
 
     <View style={styles.card}>
       <Text style={styles.title}>Blokada PIN aplikacji</Text>
