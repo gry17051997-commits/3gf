@@ -82,6 +82,6 @@ Ten plik służy do bezpiecznego wznowienia prac nad 3GF. Kanoniczny łączny re
 - Zmieniono wyłącznie .github/workflows/pr-validation.yml: pięć bezpośrednich zależności Actions przypięto do pełnych SHA upstream. Każdy SHA odpowiada dokładnie wskazanemu tagowi wydania.
 - PR Validation 50673801127 PASS; Workflow and Test Validation 50673801145 PASS; CodeQL Advanced 50673801139 PASS. PR Validation przeszło eksport WWW, build APK, kontrolę integralności APK i kompatybilność aktualizacji in-place.
 - Niezależny audyt referencji potwierdził 5 pełnych SHA i 0 nierozwiązanych wpisów. Nie zmieniano uprawnień, sekretów, środowisk, API, GPS ani danych.
-- Po merge uruchomienia Workflow and Test Validation 50676739022 i CodeQL Advanced 50676739016 były QUEUED; przed dalszymi zmianami w workflow należy sprawdzić ich zakończenie.
+- Po merge Workflow and Test Validation 50676739022 zakończył się PASS; CodeQL Advanced 50676739016 pozostaje IN_PROGRESS. Przed dalszymi zmianami w workflow należy sprawdzić jego wynik końcowy.
 - Nie opublikowano nowego APK ani nie wykonano deployu. Nie wykonano testów fizycznego telefonu.
 - Następny krok: monitorować dwa runy post-merge, następnie wrócić do stabilizacji GPS/ACK/odzyskiwania po awarii. Nie dotykać workflow PR Validation, dopóki post-merge CI nie zakończy się.
