@@ -120,7 +120,7 @@ test('GPS queue rejects missing, non-finite and out-of-range coordinates',()=>{
     {latitude:51,longitude:null},
     {latitude:'NaN',longitude:17},
     {latitude:'   ',longitude:17},
-    {latitude:51,longitude:'\\t'},
+    {latitude:51,longitude:'\t'},
     {latitude:91,longitude:17},
     {latitude:51,longitude:181},
     {latitude:false,longitude:17}
