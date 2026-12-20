@@ -119,6 +119,8 @@ test('GPS queue rejects missing, non-finite and out-of-range coordinates',()=>{
     {latitude:undefined,longitude:17},
     {latitude:51,longitude:null},
     {latitude:'NaN',longitude:17},
+    {latitude:'   ',longitude:17},
+    {latitude:51,longitude:'\\t'},
     {latitude:91,longitude:17},
     {latitude:51,longitude:181},
     {latitude:false,longitude:17}
@@ -129,6 +131,29 @@ test('GPS queue rejects missing, non-finite and out-of-range coordinates',()=>{
       /GPS_QUEUE_INVALID_COORDINATES_0/
     );
   }
+});
+
+
+test('GPS queue accepts legacy numeric-string coordinates and preserves valid zero and boundary values',()=>{
+  const legacy=normalizePendingGpsQueue([{
+    vehicleId:'ABC',
+    queuedAt:'broken',
+    attempts:'NaN',
+    nextAttemptAt:'later',
+    payload:{observedAt:'1234',latitude:'51.5',longitude:'17.25',accuracy:4}
+  }]);
+  assert.equal(legacy.length,1);
+  assert.equal(legacy[0].queuedAt,1234);
+  assert.equal(legacy[0].attempts,0);
+  assert.equal(legacy[0].nextAttemptAt,0);
+  assert.equal(legacy[0].payload.latitude,51.5);
+  assert.equal(legacy[0].payload.longitude,17.25);
+  assert.equal(legacy[0].payload.pointId,'gps-1234-51.500000-17.250000');
+  const boundaries=normalizePendingGpsQueue([
+    {vehicleId:'ZERO',payload:{observedAt:1235,latitude:0,longitude:0}},
+    {vehicleId:'EDGE',payload:{observedAt:1236,latitude:90,longitude:180}}
+  ]);
+  assert.deepEqual(boundaries.map(item=>[item.payload.latitude,item.payload.longitude]),[[0,0],[90,180]]);
 });
 
 test('GPS queue accepts positive numeric timestamps represented as strings',()=>{
