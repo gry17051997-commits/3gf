@@ -912,7 +912,7 @@ test('central API warehouse geofence validation rejects malformed and self-inter
   ]}}}).valid,true);
 });
 
-test('warehouse geofence validator distinguishes separated collinear edges from touching edges',()=>{
+test('warehouse boundary validator accepts ordinary separated and touching polygon shapes',()=>{
   const separated=[
     {latitude:0,longitude:0},{latitude:0,longitude:1},{latitude:1,longitude:1},{latitude:1,longitude:0}
   ];
@@ -924,4 +924,20 @@ test('warehouse geofence validator distinguishes separated collinear edges from 
   assert.equal(validateWarehouseBoundary([
     {latitude:0,longitude:0},{latitude:0,longitude:1},{latitude:1,longitude:0},{latitude:1,longitude:1}
   ]).reason,'BOUNDARY_SELF_INTERSECTS');
+});
+
+
+test('warehouseZones main API writes validate the effective payload before persistence',async()=>{
+  const server=await fs.promises.readFile(new URL('../../backend/server.js',import.meta.url),'utf8');
+  assert.match(server,/import \{validateWarehouseGeoPayload\} from '\.\/warehouseZoneValidation\.js';/);
+  const routeStart=server.indexOf("app.put('/api/store/:collection/:id'");
+  const routeEnd=server.indexOf("app.post('/api/store/:collection'",routeStart);
+  assert.ok(routeStart>=0&&routeEnd>routeStart);
+  const route=server.slice(routeStart,routeEnd);
+  const permission=route.indexOf("canStoreWrite(req.params.collection");
+  const validation=route.indexOf("validateWarehouseGeoPayload(effective)");
+  const revision=route.indexOf("hasExpectedRevision");
+  assert.ok(permission>=0&&validation>permission&&revision>validation);
+  assert.match(route,/req\.params\.collection==='warehouseZones'&&req\.params\.id==='main'/);
+  assert.match(route,/res\.status\(400\)\.json\(\{error:validation\.reason,warehouse:validation\.warehouse\}\)/);
 });
