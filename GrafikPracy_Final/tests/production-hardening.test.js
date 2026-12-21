@@ -899,6 +899,7 @@ test('authenticated 3GF screen displays GPS errors so failed logout can be retri
 test('central API warehouse geofence validation rejects malformed and self-intersecting polygons',()=>{
   assert.deepEqual(validateWarehouseGeoPayload(null),{valid:false,reason:'INVALID_WAREHOUSE_PAYLOAD'});
   assert.equal(validateWarehouseGeoPayload({warehouseGeo:[]}).reason,'INVALID_WAREHOUSE_GEO');
+  assert.equal(validateWarehouseGeoPayload({warehouseGeo:{'PNT A':{boundary:[{latitude:null,longitude:17},{latitude:51,longitude:18},{latitude:52,longitude:19}]}}}).reason,'BOUNDARY_HAS_INVALID_COORDINATES');
   assert.equal(validateWarehouseGeoPayload({warehouseGeo:{'PNT A':{boundary:[{latitude:51,longitude:17}]}}}).reason,'BOUNDARY_REQUIRES_THREE_POINTS');
   assert.deepEqual(validateWarehouseGeoPayload({warehouseGeo:{'PNT A':{latitude:51,longitude:17,radius:220}}}),{valid:true,reason:null});
   const bowTie=[
@@ -936,7 +937,7 @@ test('warehouseZones main API writes validate the effective payload before persi
   const route=server.slice(routeStart,routeEnd);
   const permission=route.indexOf("canStoreWrite(req.params.collection");
   const validation=route.indexOf("validateWarehouseGeoPayload(effective)");
-  const revision=route.indexOf("hasExpectedRevision");
+  const revision=route.indexOf("if(hasExpectedRevision");
   assert.ok(permission>=0&&validation>permission&&revision>validation);
   assert.match(route,/req\.params\.collection==='warehouseZones'&&req\.params\.id==='main'/);
   assert.match(route,/res\.status\(400\)\.json\(\{error:validation\.reason,warehouse:validation\.warehouse\}\)/);
