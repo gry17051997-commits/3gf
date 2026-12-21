@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_WAREHOUSE_GEO, WAREHOUSE_MAP_LINKS, getWarehouseLocations, findNearestWarehouse, getTripWarehouseRoute} from '../warehouseLocations.js';
 import {tripMapHtml} from '../tripMapHtml.js';
+import {validateWarehouseBoundary,validateWarehouseGeoPayload} from '../../backend/warehouseZoneValidation.js';
 import {
   canAssignPersonToDay,
   maxAdditionalAssignments,
@@ -892,4 +893,35 @@ test('authenticated 3GF screen displays GPS errors so failed logout can be retri
   const error = app.indexOf('{!!error&&<Text style={styles.error}>{error}</Text>}', header);
   assert.ok(header >= 0 && error > header);
   assert.match(app, /Nie udało się bezpiecznie zatrzymać GPS/);
+});
+
+
+test('central API warehouse geofence validation rejects malformed and self-intersecting polygons',()=>{
+  assert.deepEqual(validateWarehouseGeoPayload(null),{valid:false,reason:'INVALID_WAREHOUSE_PAYLOAD'});
+  assert.equal(validateWarehouseGeoPayload({warehouseGeo:[]}).reason,'INVALID_WAREHOUSE_GEO');
+  assert.equal(validateWarehouseGeoPayload({warehouseGeo:{'PNT A':{boundary:[{latitude:51,longitude:17}]}}}).reason,'BOUNDARY_REQUIRES_THREE_POINTS');
+  assert.deepEqual(validateWarehouseGeoPayload({warehouseGeo:{'PNT A':{latitude:51,longitude:17,radius:220}}}),{valid:true,reason:null});
+  const bowTie=[
+    {latitude:0,longitude:0},{latitude:1,longitude:1},
+    {latitude:0,longitude:1},{latitude:1,longitude:0}
+  ];
+  assert.equal(validateWarehouseGeoPayload({warehouseGeo:{'PNT A':{boundary:bowTie}}}).reason,'BOUNDARY_SELF_INTERSECTS');
+  assert.equal(validateWarehouseGeoPayload({warehouseGeo:{'PNT A':{boundary:[
+    {latitude:0,longitude:0},{latitude:0,longitude:1},
+    {latitude:1,longitude:1},{latitude:1,longitude:0}
+  ]}}}).valid,true);
+});
+
+test('warehouse geofence validator distinguishes separated collinear edges from touching edges',()=>{
+  const separated=[
+    {latitude:0,longitude:0},{latitude:0,longitude:1},{latitude:1,longitude:1},{latitude:1,longitude:0}
+  ];
+  const touching=[
+    {latitude:0,longitude:1},{latitude:0,longitude:2},{latitude:1,longitude:2},{latitude:1,longitude:1}
+  ];
+  assert.equal(validateWarehouseBoundary(separated).valid,true);
+  assert.equal(validateWarehouseBoundary(touching).valid,true);
+  assert.equal(validateWarehouseBoundary([
+    {latitude:0,longitude:0},{latitude:0,longitude:1},{latitude:1,longitude:0},{latitude:1,longitude:1}
+  ]).reason,'BOUNDARY_SELF_INTERSECTS');
 });
