@@ -88,15 +88,29 @@ app.post('/api/auth/register',async(req,res)=>{
   const password=String(req.body?.password||'');
   const displayName=String(req.body?.displayName||email.split('@')[0]||'').trim();
   if(!validEmail(email)||password.length<6||password.length>128||displayName.length<2||displayName.length>100)return res.status(400).json({error:'INVALID_REGISTRATION'});
-  const count=await q('SELECT COUNT(*)::int AS n FROM users');
-  const role=Number(count.rows[0].n)===0?'admin':'employee';
+  const passwordHash=hashPassword(password);
+  const client=await pool.connect();
+  let transactionOpen=false;
   try{
+    await client.query('BEGIN');
+    transactionOpen=true;
+    // Serialize first-account creation so concurrent registrations cannot both become administrators.
+    await client.query('SELECT pg_advisory_xact_lock($1,$2)',[741205,1]);
+    const count=await client.query('SELECT COUNT(*)::int AS n FROM users');
+    const role=Number(count.rows[0].n)===0?'admin':'employee';
     const uid=id();
-    const r=await q('INSERT INTO users(id,email,password_hash,display_name,role) VALUES($1,$2,$3,$4,$5) RETURNING *',[uid,email,hashPassword(password),displayName,role]);
+    const r=await client.query('INSERT INTO users(id,email,password_hash,display_name,role) VALUES($1,$2,$3,$4,$5) RETURNING *',[uid,email,passwordHash,displayName,role]);
     const token=randomToken();
-    await q("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,NOW()+($3 || ' days')::interval)",[hashToken(token),uid,SESSION_DAYS]);
+    await client.query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,NOW()+($3 || ' days')::interval)",[hashToken(token),uid,SESSION_DAYS]);
+    await client.query('COMMIT');
+    transactionOpen=false;
     res.status(201).json({token,user:publicUser(r.rows[0])});
-  }catch(e){res.status(409).json({error:'USER_ALREADY_EXISTS'});}
+  }catch(e){
+    if(transactionOpen){try{await client.query('ROLLBACK');}catch{}}
+    res.status(e?.code==='23505'?409:500).json({error:e?.code==='23505'?'USER_ALREADY_EXISTS':'REGISTRATION_FAILED'});
+  }finally{
+    client.release();
+  }
 });
 
 app.post('/api/auth/login',async(req,res)=>{

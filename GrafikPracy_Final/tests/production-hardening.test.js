@@ -958,3 +958,20 @@ test('central GPS API rejects missing, empty and non-numeric coordinate inputs',
     valid:true,latitude:0,longitude:0
   });
 });
+
+
+test('first administrator bootstrap is serialized inside a PostgreSQL transaction', () => {
+  const server = fs.readFileSync(new URL('../../backend/server.js', import.meta.url), 'utf8');
+  const start = server.indexOf("app.post('/api/auth/register'");
+  const end = server.indexOf("app.post('/api/auth/login'", start);
+  assert.ok(start >= 0 && end > start);
+  const block = server.slice(start, end);
+  const lock = block.indexOf('pg_advisory_xact_lock');
+  const count = block.indexOf("SELECT COUNT(*)::int AS n FROM users");
+  const insert = block.indexOf("INSERT INTO users(id,email,password_hash,display_name,role)");
+  const commit = block.indexOf("client.query('COMMIT')");
+  assert.ok(block.includes("client.query('BEGIN')"));
+  assert.ok(lock > 0 && count > lock && insert > count && commit > insert);
+  assert.match(block, /client\.query\('ROLLBACK'\)/);
+  assert.match(block, /client\.release\(\)/);
+});
