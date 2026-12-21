@@ -1,5 +1,7 @@
 const validPoint = point => {
-  if(!point||typeof point!=='object'||Array.isArray(point)||point.latitude===null||point.longitude===null||point.latitude===''||point.longitude==='')return false;
+  if(!point||typeof point!=='object'||Array.isArray(point))return false;
+  const isCoordinate=value=>(typeof value==='number'||(typeof value==='string'&&value.trim()!==''))&&value!==null;
+  if(!isCoordinate(point.latitude)||!isCoordinate(point.longitude))return false;
   const latitude=Number(point.latitude),longitude=Number(point.longitude);
   return Number.isFinite(latitude)&&Number.isFinite(longitude)
     &&Math.abs(latitude)<=90&&Math.abs(longitude)<=180;
