@@ -1,6 +1,7 @@
 import express from 'express';
 import {matchGpsPoints} from './mapMatching.js';
 import {resolveDriverForGps} from './driverAssignment.js';
+import {validateWarehouseGeoPayload} from './warehouseZoneValidation.js';
 import cors from 'cors';
 import crypto from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -420,6 +421,10 @@ app.put('/api/store/:collection/:id',auth,async(req,res)=>{
     const currentRevision=existingResult.rows[0]?.revision||null;
     const effective=merge&&existing?{...existing,...payload}:payload;
     if(!canStoreWrite(req.params.collection,req.user,effective,existing))return res.status(403).json({error:'STORE_WRITE_FORBIDDEN'});
+    if(req.params.collection==='warehouseZones'&&req.params.id==='main'){
+      const validation=validateWarehouseGeoPayload(effective);
+      if(!validation.valid)return res.status(400).json({error:validation.reason,warehouse:validation.warehouse});
+    }
     if(hasExpectedRevision && currentRevision!==expectedRevision)return res.status(409).json({error:'REVISION_CONFLICT',revision:currentRevision});
     let r;
     if(hasExpectedRevision && existing){
