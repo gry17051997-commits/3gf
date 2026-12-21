@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {DEFAULT_WAREHOUSE_GEO, WAREHOUSE_MAP_LINKS, getWarehouseLocations, findNearestWarehouse, getTripWarehouseRoute} from '../warehouseLocations.js';
 import {tripMapHtml} from '../tripMapHtml.js';
 import {validateWarehouseBoundary,validateWarehouseGeoPayload} from '../../backend/warehouseZoneValidation.js';
+import {normalizeGpsCoordinates} from '../../backend/gpsCoordinateValidation.js';
 import {
   canAssignPersonToDay,
   maxAdditionalAssignments,
@@ -942,4 +943,18 @@ test('warehouseZones main API writes validate the effective payload before persi
   assert.ok(permission>=0&&validation>permission&&revision>validation);
   assert.match(route,/req\.params\.collection==='warehouseZones'&&req\.params\.id==='main'/);
   assert.match(route,/res\.status\(400\)\.json\(\{error:validation\.reason,warehouse:validation\.warehouse\}\)/);
+});
+
+test('central GPS API rejects missing, empty and non-numeric coordinate inputs',()=>{
+  for(const [latitude,longitude] of [
+    [undefined,20],[null,20],['',20],['   ',20],[true,20],['north',20],[91,20],[10,181]
+  ]){
+    assert.deepEqual(normalizeGpsCoordinates(latitude,longitude),{valid:false,reason:'INVALID_COORDINATES'});
+  }
+  assert.deepEqual(normalizeGpsCoordinates('51.1','17.03'),{
+    valid:true,latitude:51.1,longitude:17.03
+  });
+  assert.deepEqual(normalizeGpsCoordinates(0,0),{
+    valid:true,latitude:0,longitude:0
+  });
 });
