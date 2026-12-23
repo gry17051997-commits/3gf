@@ -170,6 +170,26 @@ jobs:
           done
           echo "Upgrade signature compatibility from installed v1.4.10 verified."
 
+      - name: Verify official v1.4.15 upgrade baseline
+        run: |
+          set -euo pipefail
+          BASELINE="$RUNNER_TEMP/3gf-1.4.15.apk"
+          CANDIDATE="android/app/build/outputs/apk/release/app-release.apk"
+          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' --output "$BASELINE" https://github.com/gry17051997-commits/3gf/releases/download/v1.4.15/app-release.apk
+          echo "59a0f9c18809ba8b04f90f76fde1e84709611dad2ca799ea851860ef456f297c  $BASELINE" | sha256sum --check
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$BASELINE" > "$RUNNER_TEMP/e4-baseline-certs.txt"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$CANDIDATE" > "$RUNNER_TEMP/e4-candidate-certs.txt"
+          OLD_CERT="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' "$RUNNER_TEMP/e4-baseline-certs.txt")"
+          NEW_CERT="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' "$RUNNER_TEMP/e4-candidate-certs.txt")"
+          test -n "$OLD_CERT"
+          test "$OLD_CERT" = "$NEW_CERT"
+          BADGING="$("$BUILD_TOOLS/aapt" dump badging "$BASELINE" | sed -n '1p')"
+          echo "$BADGING" | grep -F "package: name='pl.grafikpracy.threegf'"
+          echo "$BADGING" | grep -F "versionCode='56'"
+          echo "$BADGING" | grep -F "versionName='1.4.15'"
+          echo "Official baseline integrity and signing compatibility verified; runtime upgrade requires separate emulator test."
+
       - name: Upload verified APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
