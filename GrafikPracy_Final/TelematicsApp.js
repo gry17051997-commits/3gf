@@ -517,13 +517,13 @@ export default function TelematicsApp(){
       <Text style={styles.title}>CENTRUM AKTUALIZACJI 3gf</Text>
       <Text style={styles.text}>Zainstalowana wersja: 3gf v{APP_VERSION}</Text>
       <Text style={styles.muted}>Sprawdź nowe wydanie, przeczytaj listę zmian i zainstaluj aktualizację bez odinstalowywania aplikacji.</Text>
-      <TouchableOpacity style={styles.button} disabled={updateCheckBusy} onPress={checkForUpdates}><Text style={styles.buttonText}>{updateCheckBusy?'SPRAWDZANIE…':'🔄 SPRAWDŹ AKTUALIZACJE'}</Text></TouchableOpacity>
-      {!!updateMessage&&<Text style={styles.muted}>{updateMessage}</Text>}
+      <TouchableOpacity accessibilityRole="button" accessibilityState={{disabled:updateCheckBusy,busy:updateCheckBusy}} style={styles.button} disabled={updateCheckBusy} onPress={checkForUpdates}><Text style={styles.buttonText}>{updateCheckBusy?'SPRAWDZANIE…':'🔄 SPRAWDŹ AKTUALIZACJE'}</Text></TouchableOpacity>
+      {!!updateMessage&&<Text accessibilityLiveRegion="polite" style={styles.muted}>{updateMessage}</Text>}
       {appUpdate&&<>
         <View style={[styles.card,{marginTop:12,marginBottom:0,borderColor:'#4b8cff'}]}>
           <Text style={styles.title}>DOSTĘPNA WERSJA v{appUpdate.version}</Text>
           {!!appUpdate.notes&&<Text style={styles.text}>{appUpdate.notes}</Text>}
-          <TouchableOpacity style={styles.button} disabled={updateDownloadBusy||updateDownloaded} onPress={downloadUpdate}><Text style={styles.buttonText}>{updateDownloadBusy?'POBIERANIE…':updateDownloaded?'APK POBRANY':'⬇️ POBIERZ AKTUALIZACJĘ'}</Text></TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" accessibilityState={{disabled:updateDownloadBusy||updateDownloaded,busy:updateDownloadBusy}} style={styles.button} disabled={updateDownloadBusy||updateDownloaded} onPress={downloadUpdate}><Text style={styles.buttonText}>{updateDownloadBusy?'POBIERANIE…':updateDownloaded?'APK POBRANY':'⬇️ POBIERZ AKTUALIZACJĘ'}</Text></TouchableOpacity>
           {updateDownloaded&&<TouchableOpacity style={[styles.button,styles.secondary]} onPress={installUpdate}><Text style={styles.buttonText}>ZAINSTALUJ AKTUALIZACJĘ</Text></TouchableOpacity>}
           {!!updateInstallStatus&&<Text style={styles.muted}>{updateInstallStatus}</Text>}
         </View>
@@ -612,8 +612,8 @@ export default function TelematicsApp(){
     </>}
   </ScrollView>
   <View style={{flexDirection:'row',backgroundColor:'#151c27',borderTopWidth:1,borderColor:'#293446',paddingHorizontal:10,paddingTop:7,paddingBottom:Platform.OS==='android'?36:6}}>
-    <TouchableOpacity accessibilityRole="button" onPress={()=>setTab('live')} style={{flex:1,alignItems:'center',paddingVertical:8,borderRadius:10,backgroundColor:tab==='live'?'#293f63':'transparent'}}><Text style={{color:'#fff',fontWeight:'900',fontSize:12}}>📍 GPS</Text></TouchableOpacity>
-    <TouchableOpacity accessibilityRole="button" onPress={()=>setTab('updates')} style={{flex:1,alignItems:'center',paddingVertical:8,borderRadius:10,backgroundColor:tab==='updates'?'#293f63':'transparent'}}><Text style={{color:'#fff',fontWeight:'900',fontSize:12}}>⬇️ Aktualizacje</Text></TouchableOpacity>
+    <TouchableOpacity accessibilityRole="tab" accessibilityState={{selected:tab==='live'}} onPress={()=>setTab('live')} style={{flex:1,alignItems:'center',paddingVertical:8,borderRadius:10,backgroundColor:tab==='live'?'#293f63':'transparent'}}><Text style={{color:'#fff',fontWeight:'900',fontSize:12}}>📍 GPS</Text></TouchableOpacity>
+    <TouchableOpacity accessibilityRole="tab" accessibilityState={{selected:tab==='updates'}} onPress={()=>setTab('updates')} style={{flex:1,alignItems:'center',paddingVertical:8,borderRadius:10,backgroundColor:tab==='updates'?'#293f63':'transparent'}}><Text style={{color:'#fff',fontWeight:'900',fontSize:12}}>⬇️ Aktualizacje</Text></TouchableOpacity>
   </View>
   </SafeAreaView>;
 }
