@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {attemptStart,invalidateStartAttempt} from '../locationStartAttempt.js';
+let attemptStart, invalidateStartAttempt, confirmResume, requestStop;
+let runtime=0;
+// Each scenario models an independent runtime. Retries share the same module.
+test.beforeEach(async()=>{
+  ({attemptStart,invalidateStartAttempt,confirmResume,requestStop}=await import('../locationStartAttempt.js?case='+ ++runtime));
+});
 
 function setup() {
   const state = {
@@ -123,4 +128,107 @@ test('mutable caller state cannot retroactively enable a blocked attempt',async(
   calls.readRunning=async()=>{state.enabled=true;return false;};
   assert.equal(await attemptStart(calls),'blocked');
   assert.equal(store.starts,0);
+});
+
+test('idle STOP blocks retries before and after the STOP write, even on stale reads',async()=>{
+  const {calls,store}=setup();
+  const write=latch();
+  const pending=requestStop(async intent=>{
+    await write.promise;
+    store.stopped=intent.stopped;
+  });
+  await attemptStart(calls);
+  assert.equal(await confirmResume(resumeRequest(calls,store)),false);
+  write.release();
+  await pending;
+  await attemptStart(calls);
+  calls.readStopped=async()=>false;
+  await attemptStart(calls);
+  assert.equal(store.starts,0);
+});
+
+test('first read cancelled by STOP cannot unlock the next attempt in finally',async()=>{
+  const {calls,store}=setup();
+  const entered=latch(), resume=latch();
+  calls.readRunning=async()=>{entered.release();await resume.promise;return false;};
+  const pending=attemptStart(calls);
+  await entered.promise;
+  invalidateStartAttempt();
+  resume.release();
+  assert.equal(await pending,'cancelled');
+  await attemptStart(calls);
+  assert.equal(store.starts,0);
+});
+
+function resumeRequest(calls,store) {
+  return {...calls,explicit:true,writeResume:async request=>{
+    store.stopped=false;
+    return {...request,committed:true};
+  }};
+}
+
+for (const change of [{loggedIn:false},{foreground:'denied'},{background:'denied'},{consent:false}]) {
+  test('restoring stale state cannot undo '+Object.keys(change)[0],async()=>{
+    const {calls,state,store}=setup();
+    const previous={...state};
+    Object.assign(state,change);
+    await attemptStart(calls);
+    Object.assign(state,previous);
+    await attemptStart(calls);
+    assert.equal(store.starts,0);
+  });
+}
+
+test('rejected STOP write, implicit resume, failed write and stale receipts stay blocked',async()=>{
+  const {calls,store}=setup();
+  await assert.rejects(requestStop(async()=>{throw Error('STOP write failed');}),/STOP write failed/);
+  await attemptStart(calls);
+  assert.equal(store.starts,0);
+  const request=resumeRequest(calls,store);
+  for(const override of [
+    {explicit:false},
+    {writeResume:async()=>{throw Error('write failed');}},
+    {writeResume:async r=>({...r,committed:false})},
+    {writeResume:async r=>({...r,committed:true,requestId:r.requestId-1})},
+    {writeResume:async r=>({...r,committed:true,sessionId:'other'})},
+    {readStopped:async()=>true},
+    {readStopped:async()=>undefined}
+  ]) {
+    assert.equal(await confirmResume({...request,...override}),false);
+    await attemptStart(calls);
+    assert.equal(store.starts,0);
+  }
+});
+
+for(const change of [null,{loggedIn:false},{background:'denied'},{sessionId:'other'},{assignmentVehicleId:'B'}]){
+  test('pending resume rejected after '+(change?Object.keys(change)[0]:'newer STOP'),async()=>{
+    const {calls,store,state}=setup();
+    invalidateStartAttempt();
+    const entered=latch(),release=latch();
+    const pending=confirmResume({...resumeRequest(calls,store),writeResume:async r=>{
+      entered.release();
+      await release.promise;
+      return {...r,committed:true};
+    }});
+    await entered.promise;
+    await attemptStart(calls);
+    if(change)Object.assign(state,change);
+    else invalidateStartAttempt();
+    release.release();
+    assert.equal(await pending,false);
+    await attemptStart({...calls,getState:()=>setup().state});
+    assert.equal(store.starts,0);
+  });
+}
+
+test('only explicit verified resume permits one dispatch across twenty retries',async()=>{
+  const {calls,store}=setup();
+  invalidateStartAttempt();
+  store.stopped=true;
+  await attemptStart(calls);
+  assert.equal(store.starts,0);
+  assert.equal(await confirmResume(resumeRequest(calls,store)),true);
+  const results=await Promise.all(Array.from({length:20},()=>attemptStart(calls)));
+  assert.equal(results.filter(x=>x==='started').length,1);
+  assert.equal(store.starts,1);
 });
