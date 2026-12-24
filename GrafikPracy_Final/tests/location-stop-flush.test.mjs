@@ -14,11 +14,12 @@ async function boot(bytes,apiPostGps,hooks={}){
   let stopped=false;
   const scope={
     ...await import('../locationLifecyclePolicy.js'),
+    ...await import("../locationRecoveryPolicy.js"),
     AsyncStorage:{
       async getItem(k){return bytes.get(k)??null;},
       async getAllKeys(){return [...bytes.keys()];},
       async setItem(k,v){await hooks.beforeWrite?.(k);bytes.set(k,v);},
-      async removeItem(k){bytes.delete(k);}
+      async removeItem(k){hooks.beforeRemove?.(k);bytes.delete(k);}
     },
     Date:class extends Date {static now(){return now;}},
     AppState:{currentState:'active'},Platform:{OS:'android'},
@@ -26,16 +27,17 @@ async function boot(bytes,apiPostGps,hooks={}){
     AbortController,setTimeout,clearTimeout,
     Location:{Accuracy:{High:1},hasStartedLocationUpdatesAsync:async()=>!stopped,
       stopLocationUpdatesAsync:async()=>{await hooks.onStop?.();stopped=true;},
+      getForegroundPermissionsAsync:async()=>({status:"granted"}),getBackgroundPermissionsAsync:async()=>({status:"granted"}),
       requestForegroundPermissionsAsync:async()=>({status:'granted'}),
       requestBackgroundPermissionsAsync:async()=>({status:'granted'}),
       hasServicesEnabledAsync:async()=>true,
       startLocationUpdatesAsync:async()=>{stopped=false;},
       getCurrentPositionAsync:async()=>{hooks.onFix?.();return null;}},
-    TaskManager:{isTaskDefined:()=>false,defineTask:()=>{}},
+    TaskManager:{isTaskDefined:()=>false,defineTask:(_,task)=>{hooks.task=task;}},
     API_BASE_URL:'https://synthetic.invalid',apiPostGps,...geo,...policy,
     ...await import('../locationQueueStorage.js?isolated='+ ++bootId),createLocationOptions
   };
-  const expose='\nreturn {read:readPendingGpsQueueSegments,add:enqueuePendingGps,flush:flushPendingGpsQueue,save:saveLocation,start:startVehicleLocationTracking,stop:stopVehicleLocationTracking};';
+  const expose='\nreturn {ensure:ensureVehicleLocationTracking,force:forceRestartVehicleLocationTracking,read:readPendingGpsQueueSegments,add:enqueuePendingGps,flush:flushPendingGpsQueue,save:saveLocation,start:startVehicleLocationTracking,stop:stopVehicleLocationTracking};';
   const client=new Function(...Object.keys(scope),source+expose)(...Object.values(scope));
   client.items=async()=> (await client.read()).segments.flatMap(s=>s.items);
   return {...client,stopped:()=>stopped};
@@ -160,4 +162,47 @@ test('failed STOP persistence still invalidates work in this runtime',async()=>{
   await client.save(fix(2));
   assert.deepEqual(calls,[]);
   assert.equal(bytes.has(current),false);
+});
+
+for(const mode of ['ensure','force']){
+  test(mode+' delayed native stop cannot cross manual STOP and resume',async()=>{
+    const gate=barrier(), bytes=seed();
+    const client=await boot(bytes,null,{onStop:gate.hold});
+    const recovery=client[mode]();
+    await Promise.race([gate.entered,recovery.then(()=>assert.fail('stop not entered'))]);
+    let completed=false;
+    const stopping=client.stop().then(()=>{completed=true;});
+    try{
+      await new Promise(resolve=>setImmediate(resolve));
+      assert.equal(completed,false);
+      assert.equal((await client.start()).reason,'stopping');
+    }finally{gate.release();}
+    await stopping;
+    assert.equal((await recovery).reason,'disabled');
+    assert.equal(client.stopped(),true);
+    assert.equal((await client.start()).ok,true);
+    assert.equal(client.stopped(),false);
+  });
+}
+
+test('ENOSPC fallback survives headless restart with queue intact',async()=>{
+  const bytes=seed(), calls=[], hooks={};
+  const client=await boot(bytes,null,{beforeWrite:k=>{if(k===config)throw Error('ENOSPC');}});
+  await client.add(point(1),'A');
+  await assert.rejects(client.stop(),/ENOSPC/);
+  const reopened=await boot(new Map(bytes),async p=>calls.push(p.pointId),hooks);
+  await hooks.task({data:{locations:[fix(2)]}});
+  assert.equal((await reopened.ensure()).reason,'disabled');
+  assert.deepEqual(calls,[]);
+  assert.deepEqual((await reopened.items()).map(i=>i.payload.pointId),['P1']);
+});
+
+test('no durable STOP claim if deletion also fails',async()=>{
+  const bytes=seed();
+  const fail=k=>{if(k===config)throw Error('ENOSPC');};
+  const client=await boot(bytes,null,{beforeWrite:fail,beforeRemove:fail});
+  await assert.rejects(client.stop(),/STOP_NOT_PERSISTED/);
+  assert.equal(JSON.parse(bytes.get(config)).enabled,true);
+  assert.equal(client.stopped(),true);
+  assert.equal((await client.ensure()).reason,'disabled');
 });
