@@ -1,3 +1,4 @@
+import {validTripStops} from './validTripStops.js';
 import TripStops from './TripStops';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Alert, Linking, Modal, Platform, ScrollView, Text, TouchableOpacity, View} from 'react-native';
@@ -122,7 +123,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
       if(String(result?.vehicleId||'')!==requestedVehicle)throw new Error('HISTORY_VEHICLE_MISMATCH');
       const detail = result?.trip || result;
       if(String(detail?.vehicleId||'')!==requestedVehicle)throw new Error('HISTORY_VEHICLE_MISMATCH');
-      setSelected(detail);
+      setSelected(detail ? {...detail,stops:validTripStops(detail.stops)} : null);
       const segments = result?.matched === true && Array.isArray(result?.matchedSegments) ? result.matchedSegments : [];
       setMatchedSegments(segments);
       setMatchingStatus(result?.matched ? 'Ślad dopasowany do przebiegu dróg' : 'Pokazano oczyszczony ślad GPS, dopasowanie drogowe niedostępne');

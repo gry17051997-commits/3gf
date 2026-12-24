@@ -49,7 +49,6 @@ function StopRow({stop,number}){
 
 export default function TripStops({stops}){
   if(!Array.isArray(stops))return null;
-  return stops.map((s,i)=>s&&Number.isFinite(s.latitude)&&Number.isFinite(s.longitude)&&
-    Math.abs(s.latitude)<=90&&Math.abs(s.longitude)<=180&&s.durationSeconds>=600?
-    <StopRow key={s.id+':'+s.startedAt+':'+s.latitude+':'+s.longitude} stop={s} number={i+1}/>:null);
+  return stops.map((s,i)=>
+    <StopRow key={s.id+':'+s.startedAt+':'+s.latitude+':'+s.longitude} stop={s} number={i+1}/>);
 }

@@ -37,9 +37,11 @@ test('tripMapHtml returns a usable empty-state map when no route points are vali
 });
 
 test('trip map includes ordered stop coordinates only and ignores malformed stops',()=>{
+  const valid={accuracy:5,startedAt:'2026-01-01T10:00:00Z',endedAt:'2026-01-01T10:12:00Z',durationSeconds:720};
   const html=tripMapHtml([], 'trip-5', [], '#123456', {}, [
-    {latitude:51,longitude:17,label:'private address'},
-    {latitude:51.1,longitude:17.2},
+    {...valid,latitude:51,longitude:17,label:'private address'},
+    {latitude:51,longitude:17},
+    {...valid,latitude:51.1,longitude:17.2},
     {latitude:120,longitude:12}
   ]);
   assert.ok(html.includes('"markers":[[51,17,1],[51.1,17.2,2]]'));

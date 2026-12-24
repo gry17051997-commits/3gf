@@ -1,3 +1,4 @@
+import {validTripStops} from './validTripStops.js';
 import {getWarehouseLocations} from './warehouseLocations.js';
 
 export function tripMapHtml(points, routeId = '', matchedSegments = [], assignedColor = '#2d7cff', warehouseGeo = {}, stops = []) {
@@ -21,8 +22,7 @@ export function tripMapHtml(points, routeId = '', matchedSegments = [], assigned
   const warehouses=getWarehouseLocations(warehouseGeo).map(w=>({name:w.name,latitude:Number(w.latitude),longitude:Number(w.longitude)}))
     .filter(w=>Number.isFinite(w.latitude)&&Number.isFinite(w.longitude));
   const slash=String.fromCharCode(92);
-  const markers=(Array.isArray(stops)?stops:[]).map((s,i)=>[s?.latitude,s?.longitude,i+1])
-    .filter(([lat,lon])=>Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180);
+  const markers=validTripStops(stops).map((s,i)=>[s.latitude,s.longitude,i+1]);
   const payload=JSON.stringify({segments,warehouses,markers,color:assignedColor}).replace(/[<>\u2028\u2029]/g,char=>'\\u'+char.charCodeAt(0).toString(16).padStart(4,'0'));
   const script=[
     '(()=>{const data=',payload,';const root=document.getElementById("map");const render=()=>{',
