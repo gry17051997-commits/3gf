@@ -155,8 +155,21 @@ const enqueuePendingGps=async(payload,vehicleId)=>{
   }
   if(appended.accepted)await writePendingGpsQueueSegments(appended.segments,state.segments);
 };
+// STOP invalidates work synchronously, including callbacks waiting in saveQueue.
+// Serialize only local state changes. STOP must never wait for an HTTP reply.
+let trackingEpoch=0;
+let trackingStopped=false;
+let pendingStops=0;
+let stateWrites=Promise.resolve();
+const activeEpoch=epoch=>epoch===trackingEpoch && !trackingStopped;
+function writeTrackingState(operation){
+  const run=stateWrites.then(operation);
+  stateWrites=run.catch(()=>{});
+  return run;
+}
+
 let gpsQueueFlushPromise=null;
-const flushPendingGpsQueue=async(token,vehicleId)=>{
+const flushPendingGpsQueue=async(token,vehicleId,epoch=trackingEpoch)=>{
   if(gpsQueueFlushPromise)return gpsQueueFlushPromise;
   gpsQueueFlushPromise=(async()=>{
     let state=await readPendingGpsQueueSegments();
@@ -173,6 +186,8 @@ const flushPendingGpsQueue=async(token,vehicleId)=>{
       if(!selected)break;
       const item=selected.item,at=Date.now();
       if(Number(item.nextAttemptAt||0)>at)break;
+      // A completed request still settles its own item. Recheck before each new dispatch.
+      if(!activeEpoch(epoch) || (await getConfig()).enabled!==true || !activeEpoch(epoch))return false;
       try{
         await apiPostGps(item.payload,token);
         const removed=removePendingGpsQueueSegmentItem(state.segments,normalizedVehicleId,item.payload.pointId);
@@ -229,7 +244,8 @@ const getDeviceAssignment=async token=>{
 const LOCATION_OPTIONS=createLocationOptions(Location.Accuracy.High);
 
 let saveQueue=Promise.resolve();
-async function saveLocationInternal(location){
+async function saveLocationInternal(location,epoch){
+  if(!activeEpoch(epoch))return;
   if(!location?.coords||!API_BASE_URL)return;
   const cfg=await getConfig();
   if(cfg.enabled!==true)return;
@@ -248,10 +264,12 @@ async function saveLocationInternal(location){
   };
 
   // Trwały zapis lokalny musi zakończyć się przed jakąkolwiek próbą sieciową.
+  if(!activeEpoch(epoch))return;
   await enqueuePendingGps(payload,cfg.vehicleId);
-  try{await flushPendingGpsQueue(deviceToken,cfg.vehicleId);}catch(error){
+  try{await flushPendingGpsQueue(deviceToken,cfg.vehicleId,epoch);}catch(error){
     await patchDiagnostics({lastQueueFlushError:String(error?.message||error).slice(0,240),lastQueueFlushErrorAt:Date.now()});
   }
+  if(!activeEpoch(epoch))return;
   const remainingState=await readPendingGpsQueueSegments();
   const currentVehicleId=normalizeVehicleId(cfg.vehicleId);
   const currentPointWasSent=!remainingState.segments.some(segment=>segment.items.some(item=>normalizeVehicleId(item.vehicleId)===currentVehicleId&&item.payload?.pointId===payload.pointId));
@@ -267,18 +285,29 @@ async function saveLocationInternal(location){
       const moved=previous?distanceMeters(previous,payload):Infinity;
       const historyAt=Number(previous?.historyAt||0);
       local.historyAt=!previous||moved>=80||now-historyAt>=120000?now:historyAt;
-      await AsyncStorage.setItem(LOCATION_CURRENT_KEY,JSON.stringify(local));
+      await writeTrackingState(async()=>{
+        if((await getConfig()).enabled===true && activeEpoch(epoch)){
+          await AsyncStorage.setItem(LOCATION_CURRENT_KEY,JSON.stringify(local));
+        }
+      });
     }
   }catch(error){
     const message=String(error?.message||error||'unknown');
     await patchDiagnostics({lastUploadError:message.slice(0,240),lastUploadErrorAt:Date.now()});
   }
 }
-function saveLocation(location){const run=saveQueue.then(()=>saveLocationInternal(location));saveQueue=run.catch(()=>{});return run;}
+function saveLocation(location,epoch=trackingEpoch){
+  if(!activeEpoch(epoch))return Promise.resolve();
+  const run=saveQueue.then(()=>saveLocationInternal(location,epoch));
+  saveQueue=run.catch(()=>{});
+  return run;
+}
 
 // Background tasks are native-only. Avoid calling TaskManager APIs in web builds.
 if(Platform.OS!=='web'&&!TaskManager.isTaskDefined(LOCATION_TASK_NAME)){
   TaskManager.defineTask(LOCATION_TASK_NAME,async({data,error})=>{
+    const epoch=trackingEpoch;
+    if(!activeEpoch(epoch))return;
     if(error){
       await patchDiagnostics({lastTaskError:String(error.message||error).slice(0,240),lastTaskErrorAt:Date.now()});
       return;
@@ -288,7 +317,7 @@ if(Platform.OS!=='web'&&!TaskManager.isTaskDefined(LOCATION_TASK_NAME)){
     for(const location of data.locations){
       const coords=location?.coords||{};
       await patchDiagnostics({lastTaskAt:Date.now(),lastTaskError:null,lastTaskErrorAt:null,lastLocalObservedAt:Number(location.timestamp)||Date.now()});
-      try{await saveLocation(location);}catch(saveError){await patchDiagnostics({lastSaveError:String(saveError?.message||saveError).slice(0,240),lastSaveErrorAt:Date.now()});}
+      try{await saveLocation(location,epoch);}catch(saveError){await patchDiagnostics({lastSaveError:String(saveError?.message||saveError).slice(0,240),lastSaveErrorAt:Date.now()});}
     }
   });
 }
@@ -296,12 +325,16 @@ if(Platform.OS!=='web'&&!TaskManager.isTaskDefined(LOCATION_TASK_NAME)){
 export async function saveVehicleLocationAssignment(registration){
   const reg=String(registration||'').trim().toUpperCase();
   if(!reg)throw new Error('Brak numeru rejestracyjnego.');
-  const old=await getConfig();
-  await AsyncStorage.setItem(LOCATION_CONFIG_KEY,JSON.stringify({...old,vehicleId:normalizeVehicleId(reg),registration:reg}));
+  await writeTrackingState(async()=>{
+    const old=await getConfig();
+    await AsyncStorage.setItem(LOCATION_CONFIG_KEY,JSON.stringify({...old,vehicleId:normalizeVehicleId(reg),registration:reg}));
+  });
   return {ok:true,vehicleId:normalizeVehicleId(reg),registration:reg};
 }
 
 export async function startVehicleLocationTracking({vehicleId,registration}={}){
+  const epoch=trackingEpoch;
+  if(pendingStops)return {ok:false,reason:'stopping'};
   const preflight=evaluateTrackingStart({platform:Platform.OS,appActive:AppState.currentState==='active',apiConfigured:Boolean(API_BASE_URL)});
   if(!preflight.ok && preflight.reason!=='device-not-assigned')return preflight;
   const token=await getLocationDeviceToken();
@@ -323,30 +356,55 @@ export async function startVehicleLocationTracking({vehicleId,registration}={}){
   const bg=await Location.requestBackgroundPermissionsAsync();
   permissionCheck=evaluateTrackingPermissions({foreground:fg.status,servicesEnabled,background:bg.status});
   if(!permissionCheck.ok)return permissionCheck;
-  const old=await getConfig();
-  await AsyncStorage.setItem(LOCATION_CONFIG_KEY,JSON.stringify({...old,enabled:true,optionsVersion:LOCATION_OPTIONS_VERSION,vehicleId:normalizeVehicleId(assignment.vehicleId),registration:assignment.registration||registration||''}));
-  const alreadyRunning=await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME);
-  if(alreadyRunning && old.optionsVersion!==LOCATION_OPTIONS_VERSION){
-    await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
-  }
-  if(!alreadyRunning || old.optionsVersion!==LOCATION_OPTIONS_VERSION){
-    await Location.startLocationUpdatesAsync(LOCATION_TASK_NAME,LOCATION_OPTIONS);
-  }
-  try{await saveLocation(await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Highest,mayShowUserSettingsDialog:true}));}catch(e){console.log('LOCATION_INITIAL_FIX_ERROR',e);}
+  await writeTrackingState(async()=>{
+    const old=await getConfig();
+    if(epoch!==trackingEpoch)return;
+    await AsyncStorage.setItem(LOCATION_CONFIG_KEY,JSON.stringify({...old,enabled:true,optionsVersion:LOCATION_OPTIONS_VERSION,vehicleId:normalizeVehicleId(assignment.vehicleId),registration:assignment.registration||registration||''}));
+    const alreadyRunning=await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME);
+    if(epoch!==trackingEpoch)return;
+    if(alreadyRunning && old.optionsVersion!==LOCATION_OPTIONS_VERSION){
+      await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
+    }
+    if(epoch!==trackingEpoch)return;
+    if(!alreadyRunning || old.optionsVersion!==LOCATION_OPTIONS_VERSION){
+      await Location.startLocationUpdatesAsync(LOCATION_TASK_NAME,LOCATION_OPTIONS);
+    }
+    if(epoch===trackingEpoch)trackingStopped=false;
+  });
+  if(!activeEpoch(epoch))return {ok:false,reason:'disabled'};
+  try{await saveLocation(await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Highest,mayShowUserSettingsDialog:true}),epoch);}catch(e){console.log('LOCATION_INITIAL_FIX_ERROR',e);}
+  if(!activeEpoch(epoch))return {ok:false,reason:'disabled'};
   const startedAt=Date.now();
   await patchDiagnostics({lastTrackingStartedAt:startedAt,lastManualStartAt:startedAt,lastStartError:null});
   return {ok:true,vehicleId:assignment.vehicleId,registration:assignment.registration||''};
 }
 
 export async function stopVehicleLocationTracking(){
-  const running=Platform.OS!=='web'&&await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME);
-  if(shouldStopTrackingTask({platform:Platform.OS,running}))await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
-  const old=await getConfig();
-  await AsyncStorage.setItem(LOCATION_CONFIG_KEY,JSON.stringify({...old,enabled:false}));
-  await AsyncStorage.removeItem(LOCATION_CURRENT_KEY);
+  trackingStopped=true;
+  trackingEpoch++;
+  pendingStops++;
+  try{
+    await writeTrackingState(async()=>{
+      try{
+        const old=await getConfig();
+        await AsyncStorage.setItem(LOCATION_CONFIG_KEY,JSON.stringify({...old,enabled:false}));
+      }finally{
+        try{
+          const running=Platform.OS!=='web'&&await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME);
+          if(shouldStopTrackingTask({platform:Platform.OS,running}))await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
+        }finally{
+          await AsyncStorage.removeItem(LOCATION_CURRENT_KEY);
+        }
+      }
+    });
+  }finally{
+    pendingStops--;
+  }
 }
 
 async function ensureVehicleLocationTrackingInternal() {
+  const epoch=trackingEpoch;
+  if(!activeEpoch(epoch))return {ok:false,reason:'disabled'};
   if (Platform.OS === 'web' || !API_BASE_URL) return { ok: false, reason: 'unsupported' };
 
   const cfg = await getConfig();
@@ -367,6 +425,7 @@ async function ensureVehicleLocationTrackingInternal() {
     });
   }
 
+  if(!activeEpoch(epoch))return {ok:false,reason:'disabled'};
   if (!assignment?.vehicleId) {
     await patchDiagnostics({ lastEnsureError: 'device-not-assigned', lastEnsureErrorAt: Date.now() });
     await stopVehicleLocationTracking();
@@ -401,6 +460,7 @@ async function ensureVehicleLocationTrackingInternal() {
   const optionsChanged = Number(cfg.optionsVersion || 0) !== LOCATION_OPTIONS_VERSION;
 
   const taskTransition=evaluateTrackingTaskTransition({running,optionsChanged,restartForStale});
+  if(!activeEpoch(epoch))return {ok:false,reason:'disabled'};
   if (taskTransition.stop) {
     try {
       await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
@@ -425,7 +485,10 @@ async function ensureVehicleLocationTrackingInternal() {
   }
 
   if (!running && taskTransition.start) {
-    await Location.startLocationUpdatesAsync(LOCATION_TASK_NAME, LOCATION_OPTIONS);
+    await writeTrackingState(async()=>{
+      if(activeEpoch(epoch))await Location.startLocationUpdatesAsync(LOCATION_TASK_NAME, LOCATION_OPTIONS);
+    });
+    if(!activeEpoch(epoch))return {ok:false,reason:'disabled'};
     restarted = true;
     const recoveredAt = Date.now();
     const currentDiagnostics = await getLocationDiagnostics();
@@ -438,7 +501,7 @@ async function ensureVehicleLocationTrackingInternal() {
   }
 
   // Zapisz bieżące przypisanie i wersję opcji niezależnie od tego, czy task już działał.
-  await AsyncStorage.setItem(
+  await writeTrackingState(()=>activeEpoch(epoch) && AsyncStorage.setItem(
     LOCATION_CONFIG_KEY,
     JSON.stringify({
       ...cfg,
@@ -447,7 +510,8 @@ async function ensureVehicleLocationTrackingInternal() {
       vehicleId: normalizeVehicleId(assignment.vehicleId),
       registration: assignment.registration || cfg.registration || '',
     })
-  );
+  ));
+  if(!activeEpoch(epoch))return {ok:false,reason:'disabled'};
 
   // Ogranicz ręczne pobieranie pozycji: polling przypisania działa co 5 s,
   // ale ponawianie getCurrentPositionAsync w każdym cyklu może przeciążać GPS.
@@ -460,7 +524,7 @@ async function ensureVehicleLocationTrackingInternal() {
     await patchDiagnostics({ lastFreshFixRequestAt: requestedAt, lastFreshFixError: null });
     try {
       const freshLocation = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-      await saveLocation(freshLocation);
+      await saveLocation(freshLocation,epoch);
       await patchDiagnostics({ lastFreshFixSuccessAt: Date.now(), lastFreshFixError: null });
     } catch (e) {
       await patchDiagnostics({
