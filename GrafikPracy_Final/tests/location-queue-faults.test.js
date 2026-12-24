@@ -27,7 +27,7 @@ function snapshot(segments=old,version=3) {
 }
 
 // Each key operation is atomic. Only stored bytes survive a simulated restart.
-async function open(bytes, failAt=Infinity, after=false) {
+async function open(bytes, failAt=Infinity, after=false, onSet=()=>{}) {
   const api = await restart();
   let step = 0;
   function mutate(action) {
@@ -39,7 +39,7 @@ async function open(bytes, failAt=Infinity, after=false) {
   const storage = {
     async getItem(k) { return bytes.get(k) ?? null; },
     async getAllKeys() { return [...bytes.keys()]; },
-    async setItem(k,v) { mutate(()=>bytes.set(k,v)); },
+    async setItem(k,v) { mutate(()=>{ bytes.set(k,v); onSet(k); }); },
     async removeItem(k) { mutate(()=>bytes.delete(k)); }
   };
   const args = {...keys,storage,normalizeQueue,normalizeSegments};
@@ -127,9 +127,8 @@ test('retry racing a partial ACK must reload before removing a confirmed point',
   await verify(bytes,ack.segments,3);
 });
 
-// Keep the desired safety property explicit while production changes await review.
 test('an empty replacement must not retire an unacknowledged sample',
-  {todo:'GPS-03 / #136: reject empty staged segments before publishing the index'},async()=>{
+  async()=>{
     const base = [old[0]];
     const bytes = snapshot(base);
     await assert.rejects((await open(bytes,3)).write(base,[{...base[0],items:[...base[0].items,point(4)]}]),/ENOSPC/);
@@ -138,3 +137,87 @@ test('an empty replacement must not retire an unacknowledged sample',
     const recovered = await (await open(bytes)).read();
     assert.ok(records(recovered.segments).some(([,id])=>id==='p2'),'pending p2 missing');
   });
+
+for (const [label,raw] of [
+  ['empty','[]'], ['malformed','['], ['missing',null],
+  ['invalid entry','[{}]'], ['valid subset',JSON.stringify(normalizeQueue([point(4)]))]
+]) {
+  for (const published of [false,true]) {
+    test(label+' second replacement '+(published?'after':'before')+' index publication',async()=>{
+      const bytes = snapshot();
+      await assert.rejects((await open(bytes,published?5:4)).write(old,next),/ENOSPC/);
+      const key = 'seg-'+JSON.parse(bytes.get('journal')).stagedIds[1];
+      if (raw===null) bytes.delete(key);
+      else bytes.set(key,raw);
+      const before = new Map(bytes);
+      if (published) {
+        for (let i=0;i<2;i++) {
+          const client = await open(bytes);
+          await assert.rejects(client.read(),/SEGMENT_INVALID|MISSING_SEGMENT/);
+          await assert.rejects(client.write(old,next),/RECOVERY_REQUIRED/);
+          assert.deepEqual(bytes,before);
+        }
+      } else {
+        await assert.rejects((await open(bytes,1)).read(),/ENOSPC/);
+        assert.deepEqual(bytes,before);
+        await verify(bytes,old,1);
+        before.delete('journal');
+        assert.deepEqual(bytes,before);
+      }
+    });
+  }
+}
+
+test('legacy journal without checksums cannot promote an empty segment',async()=>{
+  const bytes = snapshot();
+  await assert.rejects((await open(bytes,4)).write(old,next),/ENOSPC/);
+  const journal = JSON.parse(bytes.get('journal'));
+  delete journal.stagedChecksums;
+  bytes.set('journal',JSON.stringify(journal));
+  bytes.set('seg-'+journal.stagedIds[0],'[]');
+  await verify(bytes,old,1);
+});
+
+test('reject an empty active segment and an empty write without modifying storage',async()=>{
+  const bytes = snapshot();
+  const client = await open(bytes);
+  await assert.rejects(client.write(old,[{id:old[0].id,items:[]}]),/SEGMENT_EMPTY/);
+  assert.deepEqual(bytes,snapshot());
+  bytes.set('seg-'+old[0].id,'[]');
+  const before = new Map(bytes);
+  await assert.rejects(client.read(),/SEGMENT_INVALID/);
+  assert.deepEqual(bytes,before);
+});
+
+test('restart after ACK replacing first segment retains later segment in order',async()=>{
+  const bytes = snapshot();
+  const ack = removePendingGpsQueueSegmentItem(old,'A','p1');
+  await assert.rejects((await open(bytes,3)).write(old,ack.segments),/ENOSPC/);
+  await verify(bytes,ack.segments,2);
+});
+
+for (const failAt of [2,3,4]) {
+  test('last ACK leaves a valid empty queue after interruption at '+failAt,async()=>{
+    const base = [old[1]];
+    const bytes = snapshot(base);
+    const ack = removePendingGpsQueueSegmentItem(base,'B','p3');
+    assert.deepEqual(ack.segments,[]);
+    await assert.rejects((await open(bytes,failAt)).write(base,ack.segments),/ENOSPC/);
+    await verify(bytes,[],2);
+    assert.deepEqual([...bytes.keys()],['index']);
+  });
+}
+
+for (const trigger of ['seg-00000004','index']) {
+  test('silent corruption at '+trigger+' stops live writer before cleanup',async()=>{
+    const bytes = snapshot();
+    const writer = await open(bytes,Infinity,false,key=>{
+      if (key===trigger) bytes.set('seg-00000003','[]');
+    });
+    await assert.rejects(writer.write(old,next),/SEGMENT_INVALID/);
+    assert.ok(bytes.has('journal'));
+    for (const {id} of old) assert.equal(bytes.get('seg-'+id),snapshot().get('seg-'+id));
+    assert.equal(bytes.get('seg-00000003'),'[]');
+    assert.equal(JSON.parse(bytes.get('index')).generation,trigger==='index'?2:1);
+  });
+}

@@ -31,6 +31,11 @@ function validateQueueTransaction(transaction,current) {
       !(current.exists && current.generation === targetGeneration && sameIds(current.segmentIds,nextIds))) {
     throw new Error('GPS_QUEUE_TRANSACTION_INDEX_MISMATCH');
   }
+  const checks = transaction.stagedChecksums;
+  if (checks !== undefined && (!Array.isArray(checks) || checks.length !== stagedIds.length ||
+      checks.some(n=>!Number.isInteger(n) || n<0 || n>0xffffffff))) {
+    throw new Error('GPS_QUEUE_TRANSACTION_INVALID');
+  }
   const previous = new Set(previousIds);
   const next = new Set(nextIds);
   const staged = new Set(stagedIds);
@@ -39,13 +44,46 @@ function validateQueueTransaction(transaction,current) {
       retiredIds.some(id => !previous.has(id) || next.has(id))) {
     throw new Error('GPS_QUEUE_TRANSACTION_SET_MISMATCH');
   }
-  const expectedNext = previousIds.filter(id => !retired.has(id)).concat(stagedIds);
-  if (!sameIds(expectedNext,nextIds)) {
+  // An ACK can replace the first segment while later segments stay put.
+  const retained = previousIds.filter(id => !retired.has(id));
+  if (!sameIds(retained,nextIds.filter(id=>!staged.has(id))) ||
+      !sameIds(stagedIds,nextIds.filter(id=>staged.has(id)))) {
     throw new Error('GPS_QUEUE_TRANSACTION_ORDER_MISMATCH');
   }
 }
 
 const segmentKey = (prefix,id) => prefix + id;
+
+// A valid JSON array may still be a truncated replacement. New journals
+// record a non-cryptographic checksum of each staged value (UTF-16 units).
+// Older journals still receive structural validation.
+function checksum(raw) {
+  let hash = 2166136261;
+  for (let i=0; i<raw.length; i++) hash = Math.imul(hash ^ raw.charCodeAt(i),16777619);
+  return hash >>> 0;
+}
+
+class InvalidSegment extends Error {}
+
+function decodeSegment(raw,id,normalizeQueue,expected) {
+  if (raw === null) throw new InvalidSegment('GPS_QUEUE_INDEX_REFERENCES_MISSING_SEGMENT_' + id);
+  try {
+    const items = normalizeQueue(JSON.parse(raw));
+    if (items.length && (expected === undefined || checksum(raw) === expected)) return items;
+  } catch {
+    // Report only the segment id, never the serialized locations.
+  }
+  throw new InvalidSegment('GPS_QUEUE_SEGMENT_INVALID_' + id);
+}
+
+async function verifyTarget(storage,prefix,transaction,normalizeQueue) {
+  const {nextIds,stagedIds,stagedChecksums} = transaction;
+  const expected = new Map(stagedIds.map((id,i)=>[id,stagedChecksums?.[i]]));
+  for (const id of nextIds) {
+    const raw = await storage.getItem(segmentKey(prefix,id));
+    decodeSegment(raw,id,normalizeQueue,expected.get(id));
+  }
+}
 
 const queueStorageLocks = new WeakMap();
 
@@ -68,11 +106,17 @@ function withQueueStorageLock(storage, transactionKey, operation) {
   });
 }
 
-async function cleanupRetiredSegments(storage,prefix,retiredIds,nextIds) {
+async function finishCommit(storage,indexKey,prefix,transactionKey,transaction,normalizeQueue) {
+  const {retiredIds,nextIds,targetGeneration} = transaction;
+  const published = parseQueueIndex(await storage.getItem(indexKey));
+  if (!published.exists || published.generation !== targetGeneration ||
+      !sameIds(published.segmentIds,nextIds)) throw new Error('GPS_QUEUE_TRANSACTION_CONFLICT');
+  await verifyTarget(storage,prefix,transaction,normalizeQueue);
   const active = new Set(nextIds);
   for (const id of retiredIds) {
     if (!active.has(id)) await storage.removeItem(segmentKey(prefix,id));
   }
+  await storage.removeItem(transactionKey);
 }
 
 async function recoverQueueSegmentsTransactionUnlocked({
@@ -94,8 +138,9 @@ async function recoverQueueSegmentsTransactionUnlocked({
     sameIds(current.segmentIds,transaction.nextIds);
 
   if (committed) {
-    await cleanupRetiredSegments(storage,segmentPrefix,transaction.retiredIds,transaction.nextIds);
-    await storage.removeItem(transactionKey);
+    // Never roll back a published ACK. Keep journal and remaining bytes
+    // intact if the new generation cannot be read safely.
+    await finishCommit(storage,indexKey,segmentPrefix,transactionKey,transaction,normalizeQueue);
     return {recovered:true,rolledBack:false,committed:true};
   }
 
@@ -104,16 +149,11 @@ async function recoverQueueSegmentsTransactionUnlocked({
   if (!baseMatches) throw new Error('GPS_QUEUE_TRANSACTION_CONFLICT');
 
   let stagedComplete = true;
-  for (const id of transaction.stagedIds) {
-    const raw = await storage.getItem(segmentKey(segmentPrefix,id));
-    if (raw === null) { stagedComplete = false; break; }
-    try {
-      const parsed = JSON.parse(raw);
-      normalizeQueue(parsed);
-    } catch {
-      stagedComplete = false;
-      break;
-    }
+  try {
+    await verifyTarget(storage,segmentPrefix,transaction,normalizeQueue);
+  } catch (error) {
+    if (!(error instanceof InvalidSegment)) throw error;
+    stagedComplete = false;
   }
 
   if (stagedComplete) {
@@ -122,8 +162,7 @@ async function recoverQueueSegmentsTransactionUnlocked({
       generation:transaction.targetGeneration,
       segmentIds:transaction.nextIds
     }));
-    await cleanupRetiredSegments(storage,segmentPrefix,transaction.retiredIds,transaction.nextIds);
-    await storage.removeItem(transactionKey);
+    await finishCommit(storage,indexKey,segmentPrefix,transactionKey,transaction,normalizeQueue);
     return {recovered:true,rolledBack:false,committed:true};
   }
 
@@ -161,11 +200,7 @@ async function readQueueSegmentsFromIndexUnlocked({
   const segments = [];
   for (const id of index.segmentIds) {
     const raw = await storage.getItem(segmentKey(segmentPrefix,id));
-    if (raw === null) throw new Error('GPS_QUEUE_INDEX_REFERENCES_MISSING_SEGMENT_' + id);
-    let items;
-    try { items = normalizeQueue(JSON.parse(raw)); }
-    catch { throw new Error('GPS_QUEUE_SEGMENT_INVALID_' + id); }
-    if (items.length) segments.push({id,items});
+    segments.push({id,items:decodeSegment(raw,id,normalizeQueue)});
   }
 
   // Upgrade the old index format without changing its active segment set.
@@ -196,6 +231,9 @@ async function persistQueueSegmentsTransactionUnlocked({
   normalizeQueue,normalizeSegments
 }) {
   const index = parseQueueIndex(await storage.getItem(indexKey));
+  if (await storage.getItem(transactionKey) !== null) throw new Error('GPS_QUEUE_RECOVERY_REQUIRED');
+  // Empty queue = no ids. A segment with no records is never an ACK.
+  if (nextSegments.some(segment=>segment?.items?.length===0)) throw new Error('GPS_QUEUE_SEGMENT_EMPTY');
   const previous = normalizeSegments(previousSegments);
   const next = normalizeSegments(nextSegments);
   const previousIds = previous.map(segment=>segment.id);
@@ -247,7 +285,9 @@ async function persistQueueSegmentsTransactionUnlocked({
 
   if (!needsCommit) return committedSegments;
 
+  const encoded = stagedSegments.map(segment=>JSON.stringify(segment.items));
   const transaction = {
+    stagedChecksums:encoded.map(checksum),
     version:1,
     baseGeneration:index.generation,
     targetGeneration:index.generation+1,
@@ -260,16 +300,16 @@ async function persistQueueSegmentsTransactionUnlocked({
   // Write-ahead intent first, immutable replacement segments second, and
   // the generation index last. Old segment keys remain intact until commit.
   await storage.setItem(transactionKey,JSON.stringify(transaction));
-  for (const segment of stagedSegments) {
-    await storage.setItem(segmentKey(segmentPrefix,segment.id),JSON.stringify(segment.items));
+  for (const [i,segment] of stagedSegments.entries()) {
+    await storage.setItem(segmentKey(segmentPrefix,segment.id),encoded[i]);
   }
+  await verifyTarget(storage,segmentPrefix,transaction,normalizeQueue);
   await storage.setItem(indexKey,JSON.stringify({
     version:3,
     generation:transaction.targetGeneration,
     segmentIds:nextIds
   }));
-  await cleanupRetiredSegments(storage,segmentPrefix,retiredIds,nextIds);
-  await storage.removeItem(transactionKey);
+  await finishCommit(storage,indexKey,segmentPrefix,transactionKey,transaction,normalizeQueue);
   return committedSegments;
 }
 
