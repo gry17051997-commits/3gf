@@ -8,7 +8,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "test": "node --test tests/trip-stops-ui.test.js tests/api-contract.test.js tests/api-fixtures.test.js tests/location-queue-storage.test.js tests/location-lifecycle-policy.test.js tests/location-recovery-policy.test.js tests/location-options.test.js tests/location-queue-policy.test.js tests/location-geo.test.js tests/production-hardening.test.js tests/admin-pin.test.js tests/driver-stats.test.js ../backend/tripHistory.test.js ../backend/driverAssignment.test.js tests/trip-history-filters.test.js tests/live-map-html.test.js tests/trip-map-html.test.js tests/app-update-version.test.js",
+    "test": "node --test tests/trip-stops-ui.test.js tests/api-contract.test.js tests/api-fixtures.test.js tests/location-queue-storage.test.js tests/location-lifecycle-policy.test.js tests/location-recovery-policy.test.js tests/location-options.test.js tests/location-queue-policy.test.js tests/location-geo.test.js tests/production-hardening.test.js tests/admin-pin.test.js tests/driver-stats.test.js ../backend/tripHistory.test.js ../backend/driverAssignment.test.js tests/trip-history-filters.test.js tests/live-map-html.test.js tests/trip-map-html.test.js tests/app-update-version.test.js tests/orphan-unique-point.test.mjs",
     "check": "npm test",
     "postinstall": "node scripts/fix-app-build.js && node scripts/fix-chat-build.js"
   },
