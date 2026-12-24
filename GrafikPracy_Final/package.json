@@ -4,6 +4,7 @@
   "private": true,
   "main": "index.js",
   "scripts": {
+    "pretest": "node --test tests/location-queue-faults.test.js",
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",

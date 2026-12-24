@@ -221,3 +221,64 @@ for (const trigger of ['seg-00000004','index']) {
     assert.equal(JSON.parse(bytes.get('index')).generation,trigger==='index'?2:1);
   });
 }
+
+// Fixture from the actual 3a0d1f0 writer interrupted before mutation 4 or 5.
+// Keep it independent of the current writer and its checksums.
+function legacySnapshot(published) {
+  const bytes = snapshot();
+  const journal = {
+    version:1,baseGeneration:1,targetGeneration:2,
+    previousIds:['00000001','00000002'],nextIds:['00000003','00000004'],
+    stagedIds:['00000003','00000004'],retiredIds:['00000001','00000002']
+  };
+  bytes.set('journal',JSON.stringify(journal));
+  bytes.set('seg-00000003',JSON.stringify(normalizeQueue([point(2)])));
+  bytes.set('seg-00000004',JSON.stringify(normalizeQueue([point(4)])));
+  if (published) bytes.set('index',JSON.stringify({version:3,generation:2,segmentIds:journal.nextIds}));
+  return bytes;
+}
+
+test('legacy valid subset before publication retains both generations across two restarts',async()=>{
+  const bytes = legacySnapshot(false);
+  const original = new Map(bytes);
+  await assert.rejects((await open(bytes,1)).read(),/ENOSPC/);
+  assert.deepEqual(bytes,original);
+  original.delete('journal');
+  for (let i=0;i<2;i++) {
+    const state = await (await open(bytes)).read();
+    assert.deepEqual(records(state.segments),records(old));
+    assert.deepEqual(state.orphanIds,['00000003','00000004']);
+    assert.deepEqual(bytes,original);
+  }
+});
+
+test('legacy ambiguous published replacement blocks cleanup and writes on both restarts',async()=>{
+  const bytes = legacySnapshot(true);
+  const original = new Map(bytes);
+  for (let i=0;i<2;i++) {
+    const client = await open(bytes);
+    await assert.rejects(client.read(),/LEGACY_REPLACEMENT_AMBIGUOUS/);
+    await assert.rejects(client.write(old,next),/RECOVERY_REQUIRED/);
+    assert.deepEqual(bytes,original);
+  }
+});
+
+test('legacy append retaining every sample can finish after restart',async()=>{
+  const bytes = legacySnapshot(false);
+  bytes.set('seg-00000003',JSON.stringify(normalizeQueue(old[0].items)));
+  bytes.set('seg-00000004',JSON.stringify(normalizeQueue(next[1].items)));
+  await verify(bytes,[old[0],next[1]],2);
+});
+
+for (const published of [false,true]) {
+  test('legacy final ACK before/after publication: '+published,async()=>{
+    const bytes = snapshot([old[1]]);
+    bytes.set('journal',JSON.stringify({
+      version:1,baseGeneration:1,targetGeneration:2,previousIds:[old[1].id],
+      nextIds:[],stagedIds:[],retiredIds:[old[1].id]
+    }));
+    if (published) bytes.set('index',JSON.stringify({version:3,generation:2,segmentIds:[]}));
+    await verify(bytes,[],2);
+    assert.deepEqual([...bytes.keys()],['index']);
+  });
+}

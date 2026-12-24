@@ -79,9 +79,26 @@ function decodeSegment(raw,id,normalizeQueue,expected) {
 async function verifyTarget(storage,prefix,transaction,normalizeQueue) {
   const {nextIds,stagedIds,stagedChecksums} = transaction;
   const expected = new Map(stagedIds.map((id,i)=>[id,stagedChecksums?.[i]]));
+  // A v1 writer without checksums cannot distinguish a partial ACK from
+  // a truncated replacement. Only retire bytes when all old samples survive.
+  // Removing whole segments without replacements (including last ACK) is valid.
+  const legacy = stagedChecksums === undefined && stagedIds.length > 0;
+  const samples = new Set();
+  const identity = ({vehicleId,payload:p}) =>
+    JSON.stringify([vehicleId,p.pointId,p.observedAt,p.latitude,p.longitude]);
   for (const id of nextIds) {
     const raw = await storage.getItem(segmentKey(prefix,id));
-    decodeSegment(raw,id,normalizeQueue,expected.get(id));
+    const items = decodeSegment(raw,id,normalizeQueue,expected.get(id));
+    if (legacy && expected.has(id)) for (const item of items) samples.add(identity(item));
+  }
+  if (!legacy) return;
+  for (const id of transaction.retiredIds) {
+    const raw = await storage.getItem(segmentKey(prefix,id));
+    if (raw === null) throw new InvalidSegment('GPS_QUEUE_LEGACY_REPLACEMENT_AMBIGUOUS');
+    const items = decodeSegment(raw,id,normalizeQueue);
+    if (items.some(item=>!samples.has(identity(item)))) {
+      throw new InvalidSegment('GPS_QUEUE_LEGACY_REPLACEMENT_AMBIGUOUS');
+    }
   }
 }
 
