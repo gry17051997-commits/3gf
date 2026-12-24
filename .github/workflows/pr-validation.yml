@@ -29,7 +29,7 @@ env:
 jobs:
   validate:
     name: Validate Web + Android + Stage 3
-    runs-on: ${{ github.event.pull_request.number == 134 && 'ubuntu-24.04' || 'ubuntu-latest' }}
+    runs-on: ${{ github.event.pull_request.number == 135 && 'ubuntu-24.04' || 'ubuntu-latest' }}
     timeout-minutes: 60
     env:
       EXPO_PUBLIC_API_URL: https://grafik-pracy-api-fra.onrender.com
@@ -82,7 +82,7 @@ jobs:
           test -s ci-dist/index.html
           find ci-dist -type f | head -20
       - name: E4 web
-        if: github.event.pull_request.number == 134
+        if: github.event.pull_request.number == 135
         id: web
         continue-on-error: true
         env:
@@ -186,13 +186,13 @@ jobs:
           done
           echo "Upgrade signature compatibility from installed v1.4.10 verified."
 
-      - name: Verify official v1.4.15 upgrade baseline
+      - name: Verify official v1.4.16 upgrade baseline
         run: |
           set -euo pipefail
-          BASELINE="$RUNNER_TEMP/3gf-1.4.15.apk"
+          BASELINE="$RUNNER_TEMP/3gf-1.4.16.apk"
           CANDIDATE="android/app/build/outputs/apk/release/app-release.apk"
-          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' --output "$BASELINE" https://github.com/gry17051997-commits/3gf/releases/download/v1.4.15/app-release.apk
-          echo "59a0f9c18809ba8b04f90f76fde1e84709611dad2ca799ea851860ef456f297c  $BASELINE" | sha256sum --check
+          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' --output "$BASELINE" https://github.com/gry17051997-commits/3gf/releases/download/v1.4.16/app-release.apk
+          echo "94df9fa6959a83680cb897452882929f3f998c7b95a6f322c2c9babddf245271  $BASELINE" | sha256sum --check
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$BASELINE" > "$RUNNER_TEMP/e4-baseline-certs.txt"
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$CANDIDATE" > "$RUNNER_TEMP/e4-candidate-certs.txt"
@@ -202,12 +202,12 @@ jobs:
           test "$OLD_CERT" = "$NEW_CERT"
           BADGING="$("$BUILD_TOOLS/aapt" dump badging "$BASELINE" | sed -n '1p')"
           echo "$BADGING" | grep -F "package: name='pl.grafikpracy.threegf'"
-          echo "$BADGING" | grep -F "versionCode='56'"
-          echo "$BADGING" | grep -F "versionName='1.4.15'"
+          echo "$BADGING" | grep -F "versionCode='57'"
+          echo "$BADGING" | grep -F "versionName='1.4.16'"
           echo "Official baseline integrity and signing compatibility verified; runtime upgrade requires separate emulator test."
 
       - name: Enable KVM for this ephemeral runner
-        if: github.event.pull_request.number == 134
+        if: github.event.pull_request.number == 135
         run: |
           if test -c /dev/kvm; then
             sudo chgrp "$(id -gn)" /dev/kvm
@@ -215,7 +215,7 @@ jobs:
             test -w /dev/kvm
           fi
       - name: E4 Android
-        if: github.event.pull_request.number == 134
+        if: github.event.pull_request.number == 135
         id: android
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         env:
@@ -230,9 +230,9 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
-          script: python3 "$GITHUB_WORKSPACE/GrafikPracy_Final/scripts/e4.py" "$RUNNER_TEMP/3gf-1.4.15.apk" "$GITHUB_WORKSPACE/GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk"
+          script: python3 "$GITHUB_WORKSPACE/GrafikPracy_Final/scripts/e4.py" "$RUNNER_TEMP/3gf-1.4.16.apk" "$GITHUB_WORKSPACE/GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk"
       - name: Require E4 tests
-        if: always() && github.event.pull_request.number == 134
+        if: always() && github.event.pull_request.number == 135
         run: |
           test "${{ steps.web.outcome }}" = success
           test "${{ steps.android.outcome }}" = success
