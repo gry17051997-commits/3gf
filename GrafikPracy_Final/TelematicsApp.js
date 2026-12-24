@@ -517,13 +517,13 @@ export default function TelematicsApp(){
       <Text style={styles.title}>CENTRUM AKTUALIZACJI 3gf</Text>
       <Text style={styles.text}>Zainstalowana wersja: 3gf v{APP_VERSION}</Text>
       <Text style={styles.muted}>Sprawdź nowe wydanie, przeczytaj listę zmian i zainstaluj aktualizację bez odinstalowywania aplikacji.</Text>
-      <TouchableOpacity style={styles.button} disabled={updateCheckBusy} onPress={checkForUpdates}><Text style={styles.buttonText}>{updateCheckBusy?'SPRAWDZANIE…':'🔄 SPRAWDŹ AKTUALIZACJE'}</Text></TouchableOpacity>
-      {!!updateMessage&&<Text style={styles.muted}>{updateMessage}</Text>}
+      <TouchableOpacity accessibilityRole="button" accessibilityState={{disabled:updateCheckBusy,busy:updateCheckBusy}} style={styles.button} disabled={updateCheckBusy} onPress={checkForUpdates}><Text style={styles.buttonText}>{updateCheckBusy?'SPRAWDZANIE…':'🔄 SPRAWDŹ AKTUALIZACJE'}</Text></TouchableOpacity>
+      {!!updateMessage&&<Text accessibilityLiveRegion="polite" style={styles.muted}>{updateMessage}</Text>}
       {appUpdate&&<>
         <View style={[styles.card,{marginTop:12,marginBottom:0,borderColor:'#4b8cff'}]}>
           <Text style={styles.title}>DOSTĘPNA WERSJA v{appUpdate.version}</Text>
           {!!appUpdate.notes&&<Text style={styles.text}>{appUpdate.notes}</Text>}
-          <TouchableOpacity style={styles.button} disabled={updateDownloadBusy||updateDownloaded} onPress={downloadUpdate}><Text style={styles.buttonText}>{updateDownloadBusy?'POBIERANIE…':updateDownloaded?'APK POBRANY':'⬇️ POBIERZ AKTUALIZACJĘ'}</Text></TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" accessibilityState={{disabled:updateDownloadBusy||updateDownloaded,busy:updateDownloadBusy}} style={styles.button} disabled={updateDownloadBusy||updateDownloaded} onPress={downloadUpdate}><Text style={styles.buttonText}>{updateDownloadBusy?'POBIERANIE…':updateDownloaded?'APK POBRANY':'⬇️ POBIERZ AKTUALIZACJĘ'}</Text></TouchableOpacity>
           {updateDownloaded&&<TouchableOpacity style={[styles.button,styles.secondary]} onPress={installUpdate}><Text style={styles.buttonText}>ZAINSTALUJ AKTUALIZACJĘ</Text></TouchableOpacity>}
           {!!updateInstallStatus&&<Text style={styles.muted}>{updateInstallStatus}</Text>}
         </View>
@@ -569,12 +569,12 @@ export default function TelematicsApp(){
     </View>}
 
     <View style={styles.card}>
-      <View style={styles.row}><Text style={[styles.title,{marginBottom:0,flex:1}]}>Lokalizacja na żywo</Text><TouchableOpacity onPress={refreshAll} disabled={loading}><Text style={{color:'#75a8ff',fontWeight:'800'}}>{loading?'ODŚWIEŻANIE…':'ODŚWIEŻ'}</Text></TouchableOpacity></View>
-      {vehicles.length>0&&<View style={{flexDirection:'row',flexWrap:'wrap',marginTop:10}}>{vehicles.map(v=><TouchableOpacity key={v.id} onPress={()=>setSelectedVehicleId(String(v.id))} style={[styles.pill,String(selectedVehicle?.id)===String(v.id)&&styles.selected]}><Text style={styles.buttonText}>{v.registration||v.name||v.id}</Text></TouchableOpacity>)}</View>}
+      <View style={[styles.row,{flexWrap:'wrap'}]}><Text style={[styles.title,{marginBottom:0,flexGrow:1,flexShrink:1}]}>Lokalizacja na żywo</Text><TouchableOpacity accessibilityRole="button" accessibilityState={{disabled:loading,busy:loading}} onPress={refreshAll} disabled={loading} style={{minHeight:44,justifyContent:'center',paddingHorizontal:8,opacity:loading?0.65:1}}><Text style={{color:'#75a8ff',fontWeight:'800'}}>{loading?'ODŚWIEŻANIE…':'ODŚWIEŻ'}</Text></TouchableOpacity></View>
+      {vehicles.length>0&&<View style={{flexDirection:'row',flexWrap:'wrap',marginTop:10}}>{vehicles.map(v=><TouchableOpacity key={v.id} accessibilityRole="button" accessibilityState={{selected:String(selectedVehicle?.id)===String(v.id)}} onPress={()=>setSelectedVehicleId(String(v.id))} style={[styles.pill,{minHeight:44,maxWidth:'100%',justifyContent:'center'},String(selectedVehicle?.id)===String(v.id)&&styles.selected]}><Text style={styles.buttonText}>{v.registration||v.name||v.id}</Text></TouchableOpacity>)}</View>}
       {selectedVehicle?<><Text style={styles.text}>{selectedVehicle.registration||selectedVehicle.name||'Pojazd'} · {selectedVehicle.speed==null?'brak prędkości':Math.round(Number(selectedVehicle.speed)*3.6)+' km/h'}</Text>
         <Text style={styles.muted}>{hasPosition?latitude.toFixed(5)+', '+longitude.toFixed(5):'Brak odebranej pozycji GPS'}{ageMinutes!==null?' · '+ageMinutes+' min temu':''}</Text>
         <View style={styles.map}>{Platform.OS==='web'?<iframe title="Mapa 3gf" srcDoc={MAP_HTML} style={{width:'100%',height:'100%',border:0}}/>:<WebView key={'vehicle-map-'+String(selectedVehicle.id)} ref={mapRef} originWhitelist={['*']} source={{html:MAP_HTML}} javaScriptEnabled domStorageEnabled onLoadEnd={()=>setMapReady(true)} onError={()=>setMapReady(false)} style={{flex:1,width:'100%',alignSelf:'stretch',backgroundColor:'#0d131d'}}/>}</View>
-      </>:<Text style={styles.muted}>Brak przypisanego pojazdu lub brak dostępu do lokalizacji.</Text>}
+      </>:<Text style={[styles.muted,{marginTop:8}]}>{loading?'Pobieranie danych pojazdów…':'Brak przypisanego pojazdu lub brak dostępu do lokalizacji. Możesz odświeżyć dane.'}</Text>}
     </View>
 
     <View style={styles.card}>
@@ -612,8 +612,8 @@ export default function TelematicsApp(){
     </>}
   </ScrollView>
   <View style={{flexDirection:'row',backgroundColor:'#151c27',borderTopWidth:1,borderColor:'#293446',paddingHorizontal:10,paddingTop:7,paddingBottom:Platform.OS==='android'?36:6}}>
-    <TouchableOpacity accessibilityRole="button" onPress={()=>setTab('live')} style={{flex:1,alignItems:'center',paddingVertical:8,borderRadius:10,backgroundColor:tab==='live'?'#293f63':'transparent'}}><Text style={{color:'#fff',fontWeight:'900',fontSize:12}}>📍 GPS</Text></TouchableOpacity>
-    <TouchableOpacity accessibilityRole="button" onPress={()=>setTab('updates')} style={{flex:1,alignItems:'center',paddingVertical:8,borderRadius:10,backgroundColor:tab==='updates'?'#293f63':'transparent'}}><Text style={{color:'#fff',fontWeight:'900',fontSize:12}}>⬇️ Aktualizacje</Text></TouchableOpacity>
+    <TouchableOpacity accessibilityRole="tab" accessibilityState={{selected:tab==='live'}} onPress={()=>setTab('live')} style={{flex:1,alignItems:'center',paddingVertical:8,borderRadius:10,backgroundColor:tab==='live'?'#293f63':'transparent'}}><Text style={{color:'#fff',fontWeight:'900',fontSize:12}}>📍 GPS</Text></TouchableOpacity>
+    <TouchableOpacity accessibilityRole="tab" accessibilityState={{selected:tab==='updates'}} onPress={()=>setTab('updates')} style={{flex:1,alignItems:'center',paddingVertical:8,borderRadius:10,backgroundColor:tab==='updates'?'#293f63':'transparent'}}><Text style={{color:'#fff',fontWeight:'900',fontSize:12}}>⬇️ Aktualizacje</Text></TouchableOpacity>
   </View>
   </SafeAreaView>;
 }
