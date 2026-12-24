@@ -143,17 +143,60 @@ const incrementDiagnostic=async (key,amount=1)=>{
   const d=await getLocationDiagnostics();
   await patchDiagnostics({[key]:(Number(d[key])||0)+amount});
 };
-const enqueuePendingGps=async(payload,vehicleId)=>{
-  const normalizedVehicleId=normalizeVehicleId(vehicleId);
-  const state=await readPendingGpsQueueSegments();
-  const pointId=buildGpsPointId(payload);
-  const item={payload:{...payload,pointId},vehicleId:normalizedVehicleId,queuedAt:Date.now(),attempts:0,nextAttemptAt:0};
+// Keep incoming samples outside both generations of an unresolved legacy
+// transaction. Keys contain no coordinates, device tokens or vehicle ids.
+const DEFERRED_PREFIX='3gf-location-deferred-v1-';
+async function deferSample(item){
+  const raw=JSON.stringify(normalizePendingGpsQueue([item])[0]);
+  const key=DEFERRED_PREFIX+Date.now()+'-'+Math.random().toString(36).slice(2);
+  if(await AsyncStorage.getItem(key)!==null)throw new Error('GPS_DEFERRED_KEY_CONFLICT');
+  await AsyncStorage.setItem(key,raw);
+  if(await AsyncStorage.getItem(key)!==raw)throw new Error('GPS_DEFERRED_WRITE_FAILED');
+  await patchDiagnostics({pendingGpsQueueRecoveryRequired:true,lastDeferredGpsAt:Date.now()});
+}
+
+async function appendSample(state,item){
   const appended=appendPendingGpsQueueSegment(state.segments,item);
   if(appended.segmentLimitReached){
     await incrementDiagnostic('pendingGpsQueueSegmentLimitReached');
     throw new Error('GPS_QUEUE_SEGMENT_LIMIT_REACHED');
   }
-  if(appended.accepted)await writePendingGpsQueueSegments(appended.segments,state.segments);
+  return appended.accepted ? writePendingGpsQueueSegments(appended.segments,state.segments) : state.segments;
+}
+
+// Called inside saveQueue, before any HTTP. A crash between commit and
+// removal leaves a duplicate which vehicleId + pointId will collapse.
+async function replayDeferred(segments,vehicleId){
+  const keys=(await AsyncStorage.getAllKeys()).filter(key=>key.startsWith(DEFERRED_PREFIX)).sort();
+  let remaining=0;
+  for(const key of keys){
+    const raw=await AsyncStorage.getItem(key);
+    if(raw===null)continue;
+    let item;
+    try{[item]=normalizePendingGpsQueue([JSON.parse(raw)]);}
+    catch{throw new Error('GPS_DEFERRED_INVALID');}
+    if(item.vehicleId!==vehicleId){remaining++;continue;}
+    segments=await appendSample({segments},item);
+    await AsyncStorage.removeItem(key);
+  }
+  if(keys.length)await patchDiagnostics({pendingGpsQueueRecoveryRequired:remaining>0});
+}
+
+const enqueuePendingGps=async(payload,vehicleId)=>{
+  const normalizedVehicleId=normalizeVehicleId(vehicleId);
+  const pointId=buildGpsPointId(payload);
+  const item={payload:{...payload,pointId},vehicleId:normalizedVehicleId,queuedAt:Date.now(),attempts:0,nextAttemptAt:0};
+  let state;
+  try{state=await readPendingGpsQueueSegments();}
+  catch(error){
+    if(error?.message!=='GPS_QUEUE_LEGACY_REPLACEMENT_AMBIGUOUS')throw error;
+    if(!String(vehicleId??'').trim())throw new Error('GPS_DEFERRED_NO_VEHICLE');
+    await deferSample(item);
+    return false;
+  }
+  const segments=await appendSample(state,item);
+  await replayDeferred(segments,normalizedVehicleId);
+  return true;
 };
 let gpsQueueFlushPromise=null;
 const flushPendingGpsQueue=async(token,vehicleId)=>{
@@ -248,7 +291,7 @@ async function saveLocationInternal(location){
   };
 
   // Trwały zapis lokalny musi zakończyć się przed jakąkolwiek próbą sieciową.
-  await enqueuePendingGps(payload,cfg.vehicleId);
+  if(!await enqueuePendingGps(payload,cfg.vehicleId))return;
   try{await flushPendingGpsQueue(deviceToken,cfg.vehicleId);}catch(error){
     await patchDiagnostics({lastQueueFlushError:String(error?.message||error).slice(0,240),lastQueueFlushErrorAt:Date.now()});
   }

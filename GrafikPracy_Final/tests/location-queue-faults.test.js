@@ -282,3 +282,118 @@ for (const published of [false,true]) {
     assert.deepEqual([...bytes.keys()],['index']);
   });
 }
+
+// Execute the production task registration, callback and save path. Only the
+// native boundary, HTTP and storage are substituted. Each boot gets fresh JS.
+import {readFileSync} from 'node:fs';
+import * as policy from '../locationQueuePolicy.js';
+import * as geo from '../locationGeo.js';
+import {createLocationOptions} from '../locationOptions.js';
+const source = readFileSync(new URL('../LocationService.js',import.meta.url),'utf8')
+  .replace(/^(import .*|export \{.*)$/gm,'').replace(/^export /gm,'');
+const prefix = '3gf-location-pending-queue-';
+const nativeKeys = {
+  indexKey:prefix+'index-v2',segmentPrefix:prefix+'segment-v2-',transactionKey:prefix+'transaction-v1'
+};
+const bufferKeys = bytes=>[...bytes.keys()].filter(k=>k.startsWith('3gf-location-deferred-'));
+const sample = n=>({timestamp:point(n).payload.observedAt,coords:{latitude:0,longitude:0}});
+async function boot(bytes,sent,vehicleId='A',fault=()=>{}) {
+  let callback;
+  const AsyncStorage = {
+    async getItem(k){return bytes.get(k)??null;},
+    async getAllKeys(){return [...bytes.keys()];},
+    async setItem(k,v){fault('before',k);bytes.set(k,v);fault('after',k);},
+    async removeItem(k){fault('remove',k);bytes.delete(k);}
+  };
+  bytes.set('3gf-location-config-v2',JSON.stringify({enabled:true,vehicleId}));
+  bytes.set('3gf-location-device-token-v1','synthetic');
+  const scope = {
+    AsyncStorage,Platform:{OS:'android'},Location:{Accuracy:{High:1}},
+    TaskManager:{isTaskDefined:()=>false,defineTask:(_,fn)=>{callback=fn;}},
+    API_BASE_URL:'https://synthetic.invalid',apiPostGps:async p=>{sent.push(p);return {ok:true};},
+    ...geo,...policy,...await restart(),createLocationOptions
+  };
+  new Function(...Object.keys(scope),source)(...Object.values(scope));
+  return (...locations)=>callback({data:{locations}});
+}
+
+// Published index after ACK p1, before the legacy writer retired segment 1.
+function afterLegacyAck() {
+  const {indexKey,segmentPrefix,transactionKey}=nativeKeys;
+  return new Map([
+    [indexKey,JSON.stringify({version:3,generation:2,segmentIds:['00000002']})],
+    [segmentPrefix+'00000001',JSON.stringify(old[0].items)],
+    [segmentPrefix+'00000002',JSON.stringify(normalizeQueue([point(2)]))],
+    [transactionKey,JSON.stringify({version:1,baseGeneration:1,targetGeneration:2,
+      previousIds:['00000001'],nextIds:['00000002'],stagedIds:['00000002'],retiredIds:['00000001']})]
+  ]);
+}
+
+// Simulate an external decision confirming the published generation.
+// The application must never make this decision for an ambiguous journal.
+function resolveAck(bytes) {
+  bytes.delete(nativeKeys.transactionKey);
+  bytes.delete(nativeKeys.segmentPrefix+'00000001');
+}
+
+test('legacy partial ACK: callback persists across two boots and resumes in order',async()=>{
+  const bytes=afterLegacyAck(), original=new Map(bytes), sent=[];
+  await (await boot(bytes,sent))(sample(3));
+  assert.equal(bufferKeys(bytes).length,1);
+  await (await boot(bytes,sent))(sample(3),sample(4));
+  for (const [k,v] of original) assert.equal(bytes.get(k),v);
+  assert.deepEqual(sent,[]);
+  resolveAck(bytes);
+  await (await boot(bytes,sent))(sample(5));
+  assert.deepEqual(sent.map(p=>p.observedAt),[2,3,4,5].map(n=>sample(n).timestamp));
+  assert.equal(bufferKeys(bytes).length,0);
+});
+
+for(const phase of ['before','after']){
+  test('interruption '+phase+' deferred write preserves original and previously buffered samples',async()=>{
+    const bytes=afterLegacyAck(), sent=[];
+    await (await boot(bytes,sent))(sample(3));
+    const saved=new Map(bytes);
+    const fail=(op,k)=>{
+      if(op===phase && k.startsWith('3gf-location-deferred-'))throw Error('ENOSPC');
+    };
+    await (await boot(bytes,sent,'A',fail))(sample(4));
+    for(const [k,v] of saved)if(k!=='3gf-location-diagnostics-v1')assert.equal(bytes.get(k),v);
+    assert.equal(JSON.parse(bytes.get('3gf-location-diagnostics-v1')).lastSaveError,'ENOSPC');
+    assert.equal(bufferKeys(bytes).length,phase==='before'?1:2);
+    assert.deepEqual(sent,[]);
+    resolveAck(bytes);
+    await (await boot(bytes,sent))(sample(5));
+    const expected=phase==='before'?[2,3,5]:[2,3,4,5];
+    assert.deepEqual(sent.map(p=>p.observedAt),expected.map(n=>sample(n).timestamp));
+  });
+}
+
+test('restart between promotion and buffer cleanup does not send duplicate samples',async()=>{
+  const bytes=afterLegacyAck(), sent=[];
+  await (await boot(bytes,sent))(sample(3));
+  resolveAck(bytes);
+  const fail=(op,k)=>{
+    if(op==='remove' && bufferKeys(bytes).includes(k))throw Error('INTERRUPTED');
+  };
+  await (await boot(bytes,sent,'A',fail))(sample(4));
+  assert.equal(bufferKeys(bytes).length,1);
+  assert.deepEqual(sent,[]);
+  await (await boot(bytes,sent))(sample(5));
+  assert.equal(bufferKeys(bytes).length,0);
+  assert.deepEqual(sent.map(p=>p.observedAt),[2,3,4,5].map(n=>sample(n).timestamp));
+});
+
+test('same observation on two vehicles stays isolated through deferred replay',async()=>{
+  const bytes=afterLegacyAck(), sent=[];
+  await (await boot(bytes,sent,'A'))(sample(3));
+  await (await boot(bytes,sent,'B'))(sample(3));
+  resolveAck(bytes);
+  await (await boot(bytes,sent,'B'))(sample(4));
+  assert.deepEqual(sent.map(p=>p.observedAt),[3,4].map(n=>sample(n).timestamp));
+  assert.equal(bufferKeys(bytes).length,1);
+  assert.equal(JSON.parse(bytes.get(bufferKeys(bytes)[0])).vehicleId,'A');
+  await (await boot(bytes,sent,'A'))(sample(5));
+  assert.deepEqual(sent.map(p=>p.observedAt),[3,4,2,3,5].map(n=>sample(n).timestamp));
+  assert.equal(bufferKeys(bytes).length,0);
+});
