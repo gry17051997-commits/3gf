@@ -78,3 +78,30 @@ export const queueCases = [
   {name:'late duplicate cannot consume next',events:[[a,receipt(a)],[a,receipt(a,'duplicate')]],remain:['p2','p3']},
   {name:'malformed middle and late valid retry',events:[[a,receipt(a)],[b,{}],[back,receipt(back)],[b,receipt(b,'duplicate')]],remain:[]}
 ].map(v=>({...v,queue:[a,b,back]}));
+
+// Independent synthetic timeline for QA-TEST-001. F and D may reuse a pointId.
+const windows = [
+  period('A1','A',t-60000,t+120000,'before-SP3'),
+  {...period('C1','C',t-60000,t+120000,'other-driver'),device:'F'}
+];
+const original = {...a,observedAt:t,latitude:0,longitude:0};
+const moved = {...original,latitude:1,longitude:1};
+const other = {...moved,vehicleId:'C',assignmentId:'C1'};
+const snapshot = {device:'D',sample:{...original}};
+const stored = {periods:windows,prior:snapshot,currentAt:t,current:{...original}};
+const third = accepted('C','C1','other-driver');
+const otherDevice = {periods:windows,device:'F',grant:'second'};
+server.push(
+  vector('changed position and time inside A1',{...moved,observedAt:t+60000},stored,{
+    ...conflict,historyAfter:[{...original}],currentAfter:{...original}
+  }),
+  vector('shared ID D first',original,{periods:windows},first),
+  vector('shared ID F first',other,otherDevice,third),
+  vector('shared ID D retry',{...original},stored,duplicate),
+  vector('shared ID F retry',{...other},{
+    ...otherDevice,prior:{device:'F',sample:{...other}},currentAt:t,current:{...other}
+  },{...third,status:'duplicate',historyWrites:0,currentWrites:0}),
+  vector('equal time distinct point',{...moved,pointId:'p-new'},{
+    ...stored,prior:null,history:[{...original}]
+  },{...first,currentWrites:0,currentAfter:{...original},historyAfter:[{...original},{...moved,pointId:'p-new'}]})
+);
