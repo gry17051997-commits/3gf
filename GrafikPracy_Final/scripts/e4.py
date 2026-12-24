@@ -31,7 +31,7 @@ def find(root, text, *, clickable=False):
     for node in root.iter("node"):
         if clickable and (node.get("clickable") != "true" or node.get("enabled") != "true"):
             continue
-        if text in (node.get("text", "") + " " + node.get("content-desc", "")):
+        if text.casefold() in (node.get("text", "") + " " + node.get("content-desc", "")).casefold():
             bounds = [int(x) for x in re.findall(r"\d+", node.get("bounds", ""))]
             if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
                 return bounds
@@ -50,6 +50,7 @@ def wait(text, seconds=120):
         except (RuntimeError, ET.ParseError):
             pass
         time.sleep(1)
+    print([(n.get("package"),n.get("text"),n.get("content-desc")) for n in dump().iter("node")][:35])
     raise AssertionError(f"Missing visible UI: {text}")
 
 def tap(bounds):
@@ -203,9 +204,14 @@ if __name__ == "__main__":
         (EVIDENCE / "android-isolation.txt").write_text(repr((airplane, wifi, routes, routes6, connectivity, dummy_link)))
         print(json.dumps(isolation_checks(airplane, wifi, routes, routes6, connectivity, dummy_link)), flush=True)
         raise RuntimeError("Cannot verify emulator network isolation; refusing APK installation")
+    adb("shell","wm","size","720x1600")
+    adb("shell","wm","density","240")
     adb("install", "-g", sys.argv[1])
     launch()
-    wait("ZALOGUJ")
+    wait("Adres e-mail")
+    if not find(dump(), "ZALOGUJ SIĘ"):
+        adb("shell","input","swipe","300","850","300","250","500")
+    wait("ZALOGUJ SIĘ")
     capture("login")
     seed(False)
     launch()
