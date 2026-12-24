@@ -143,16 +143,16 @@ const incrementDiagnostic=async (key,amount=1)=>{
   const d=await getLocationDiagnostics();
   await patchDiagnostics({[key]:(Number(d[key])||0)+amount});
 };
-// Keep incoming samples outside both generations of an unresolved legacy
-// transaction. Keys contain no coordinates, device tokens or vehicle ids.
+// Keep incoming samples outside the queue whenever its read or recovery
+// fails. Never infer ACKs or start a flush on this path. Keys contain no coordinates, device tokens or vehicle ids.
 const DEFERRED_PREFIX='3gf-location-deferred-v1-';
-async function deferSample(item){
+async function deferSample(item,reason){
   const raw=JSON.stringify(normalizePendingGpsQueue([item])[0]);
   const key=DEFERRED_PREFIX+Date.now()+'-'+Math.random().toString(36).slice(2);
   if(await AsyncStorage.getItem(key)!==null)throw new Error('GPS_DEFERRED_KEY_CONFLICT');
   await AsyncStorage.setItem(key,raw);
   if(await AsyncStorage.getItem(key)!==raw)throw new Error('GPS_DEFERRED_WRITE_FAILED');
-  await patchDiagnostics({pendingGpsQueueRecoveryRequired:true,lastDeferredGpsAt:Date.now()});
+  await patchDiagnostics({pendingGpsQueueRecoveryRequired:true,pendingGpsQueueReadError:reason,lastDeferredGpsAt:Date.now()});
 }
 
 async function appendSample(state,item){
@@ -189,9 +189,11 @@ const enqueuePendingGps=async(payload,vehicleId)=>{
   let state;
   try{state=await readPendingGpsQueueSegments();}
   catch(error){
-    if(error?.message!=='GPS_QUEUE_LEGACY_REPLACEMENT_AMBIGUOUS')throw error;
+    // Native read errors may contain private data. Record only the category.
+    const reason=String(error?.message||'').startsWith('GPS_QUEUE_')
+      ? 'GPS_QUEUE_RECOVERY_FAILED' : 'GPS_QUEUE_READ_FAILED';
     if(!String(vehicleId??'').trim())throw new Error('GPS_DEFERRED_NO_VEHICLE');
-    await deferSample(item);
+    await deferSample(item,reason);
     return false;
   }
   const segments=await appendSample(state,item);

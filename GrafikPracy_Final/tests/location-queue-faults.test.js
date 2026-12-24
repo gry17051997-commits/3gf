@@ -300,7 +300,7 @@ const sample = n=>({timestamp:point(n).payload.observedAt,coords:{latitude:0,lon
 async function boot(bytes,sent,vehicleId='A',fault=()=>{}) {
   let callback;
   const AsyncStorage = {
-    async getItem(k){return bytes.get(k)??null;},
+    async getItem(k){fault('read',k);return bytes.get(k)??null;},
     async getAllKeys(){return [...bytes.keys()];},
     async setItem(k,v){fault('before',k);bytes.set(k,v);fault('after',k);},
     async removeItem(k){fault('remove',k);bytes.delete(k);}
@@ -396,4 +396,97 @@ test('same observation on two vehicles stays isolated through deferred replay',a
   await (await boot(bytes,sent,'A'))(sample(5));
   assert.deepEqual(sent.map(p=>p.observedAt),[3,4,2,3,5].map(n=>sample(n).timestamp));
   assert.equal(bufferKeys(bytes).length,0);
+});
+
+function emptyActiveSegment(published) {
+  const bytes=afterLegacyAck();
+  if(!published) resolveAck(bytes);
+  bytes.set(nativeKeys.segmentPrefix+'00000002','[]');
+  return bytes;
+}
+
+const diagnostics = bytes=>JSON.parse(bytes.get('3gf-location-diagnostics-v1'));
+for (const published of [true,false]) {
+  const scenario=published?'empty published replacement':'empty active segment';
+  test(scenario+': preserve 60 samples across two restarts and interrupted promotion',async()=>{
+    const bytes=emptyActiveSegment(published), original=new Map(bytes), sent=[];
+    const samples=Array.from({length:60},(_,i)=>sample(i+3));
+    for(let i=0;i<3;i++){
+      const callback=await boot(bytes,sent);
+      await callback(...samples.slice(i*20,i*20+20));
+      for(const [key,value] of original)assert.equal(bytes.get(key),value);
+      assert.deepEqual(sent,[]);
+    }
+    const saved=bufferKeys(bytes).map(k=>JSON.parse(bytes.get(k)));
+    assert.equal(saved.length,60,diagnostics(bytes).lastSaveError);
+    assert.ok(saved.every(item=>item.vehicleId==='A'));
+    assert.deepEqual(saved.map(item=>item.payload.observedAt).sort((a,b)=>a-b),samples.map(s=>s.timestamp));
+    assert.equal(diagnostics(bytes).lastUploadAt,undefined);
+    await (await boot(bytes,sent,'B'))(sample(3));
+    assert.equal(bufferKeys(bytes).length,61);
+    assert.deepEqual(sent,[]);
+    for(const [key,value] of original)assert.equal(bytes.get(key),value);
+
+    // External reconciliation restores the verified segment, not an inferred ACK.
+    if(published)resolveAck(bytes);
+    bytes.set(nativeKeys.segmentPrefix+'00000002',JSON.stringify(normalizeQueue([point(2)])));
+    let removals=0;
+    const interrupt=(op,key)=>{
+      if(op==='remove' && bufferKeys(bytes).includes(key) && ++removals===2)throw Error('INTERRUPTED');
+    };
+    await (await boot(bytes,sent,'A',interrupt))(sample(63));
+    assert.equal(diagnostics(bytes).lastSaveError,'INTERRUPTED');
+    assert.equal(bufferKeys(bytes).length,60);
+    assert.deepEqual(sent,[]);
+    // Existing HTTP policy sends at most twenty samples per pass.
+    await (await boot(bytes,sent))(sample(64),sample(65),sample(66),sample(67));
+    assert.deepEqual(sent.map(p=>p.observedAt),Array.from({length:66},(_,i)=>sample(i+2).timestamp));
+    assert.equal(new Set(sent.map(p=>p.pointId)).size,66);
+    assert.equal(bufferKeys(bytes).length,1);
+    assert.equal(JSON.parse(bytes.get(bufferKeys(bytes)[0])).vehicleId,'B');
+    await (await boot(bytes,sent,'B'))(sample(68));
+    assert.deepEqual(sent.slice(66).map(p=>p.observedAt),[sample(3).timestamp,sample(68).timestamp]);
+    assert.equal(bufferKeys(bytes).length,0);
+  });
+
+  for(const reason of ['ENOSPC','EIO']){
+    test(scenario+' rejects deferred write without false success: '+reason,async()=>{
+      const bytes=emptyActiveSegment(published), original=new Map(bytes), sent=[];
+      const fail=(op,k)=>{
+        if(op==='before' && k.startsWith('3gf-location-deferred-'))throw Error(reason);
+      };
+      await (await boot(bytes,sent,'A',fail))(sample(3));
+      for(const [key,value] of original)assert.equal(bytes.get(key),value);
+      assert.deepEqual(sent,[]);
+      assert.equal(bufferKeys(bytes).length,0);
+      assert.equal(diagnostics(bytes).lastSaveError,reason);
+      assert.equal(diagnostics(bytes).lastDeferredGpsAt,undefined);
+      assert.equal(diagnostics(bytes).lastUploadAt,undefined);
+    });
+  }
+}
+
+test('native read error defers the sample and only logs the category',async()=>{
+  const bytes=new Map(), sent=[];
+  const fail=(op,k)=>{
+    if(op==='read' && k===nativeKeys.indexKey)throw Error('synthetic native failure');
+  };
+  await (await boot(bytes,sent,'A',fail))(sample(3));
+  assert.equal(bufferKeys(bytes).length,1);
+  assert.deepEqual(sent,[]);
+  assert.equal(diagnostics(bytes).pendingGpsQueueReadError,'GPS_QUEUE_READ_FAILED');
+  await (await boot(bytes,sent))(sample(4));
+  assert.deepEqual(sent.map(p=>p.observedAt),[sample(3).timestamp,sample(4).timestamp]);
+});
+
+test('a silent dropped write cannot be reported as durable',async()=>{
+  const bytes=emptyActiveSegment(true), sent=[];
+  const drop=(op,k)=>{
+    if(op==='after' && k.startsWith('3gf-location-deferred-'))bytes.delete(k);
+  };
+  await (await boot(bytes,sent,'A',drop))(sample(3));
+  assert.equal(diagnostics(bytes).lastSaveError,'GPS_DEFERRED_WRITE_FAILED');
+  assert.equal(diagnostics(bytes).lastDeferredGpsAt,undefined);
+  assert.equal(diagnostics(bytes).lastUploadAt,undefined);
+  assert.deepEqual(sent,[]);
 });
