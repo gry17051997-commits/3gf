@@ -1,6 +1,7 @@
 import React,{useMemo} from 'react';
 import {View,Text,StyleSheet} from 'react-native';
 import useSecondTicker from './hooks/useSecondTicker';
+import {getActiveShiftEmptyState} from './dashboardPresentation';
 
 const PEOPLE={P:'Paweł',M:'Mateusz',L:'Łukasz'};
 const DAYS=['Poniedziałek','Wtorek','Środa','Czwartek','Piątek','Sobota','Niedziela'];
@@ -38,10 +39,11 @@ export default function Dashboard({weeks,rotation,warehouse,times,now=new Date()
   return {active:all.filter(x=>now>=x.start&&now<x.end).sort((a,b)=>a.end-b.end)[0]||null,next:all.filter(x=>x.start>now).sort((a,b)=>a.start-b.start)[0]||null};
  },[weeks,rotation,warehouse,times,now]);
  const active=info.active,next=info.next;
+ const emptyState=getActiveShiftEmptyState(active);
  return <View style={S.wrap}>
   <View style={S.card}>
    <Text style={S.kicker}>🟢 KTO TERAZ PRACUJE?</Text>
-   {active?<><Text style={S.name}>{PEOPLE[active.person]||active.person||'Nieznany pracownik'}</Text><Text style={S.line}>📦 {active.warehouse}</Text><Text style={S.line}>🕐 {fmt(active.start)} – {fmt(active.end)}</Text><Text style={S.count}>⏳ {countdown(active.end)}</Text></>:<Text style={S.name}>Nikt</Text>}
+   {active?<><Text style={S.name}>{PEOPLE[active.person]||active.person||'Nieznany pracownik'}</Text><Text style={S.line}>📦 {active.warehouse}</Text><Text style={S.line}>🕐 {fmt(active.start)} – {fmt(active.end)}</Text><Text style={S.count}>⏳ {countdown(active.end)}</Text></>:<><Text style={S.emptyTitle}>{emptyState.title}</Text><Text style={S.emptyHint}>{emptyState.description}</Text></>}
   </View>
   <View style={S.next}>
    <Text style={S.kicker}>⏭️ NASTĘPNA ZMIANA</Text>
@@ -49,4 +51,4 @@ export default function Dashboard({weeks,rotation,warehouse,times,now=new Date()
   </View>
  </View>;
 }
-const S=StyleSheet.create({wrap:{paddingHorizontal:14},card:{backgroundColor:'#467ff1',borderRadius:20,padding:20,marginBottom:12},next:{backgroundColor:'rgba(28,32,41,0.96)',borderRadius:17,padding:17,marginBottom:12,borderWidth:1,borderColor:'#2b313d'},kicker:{color:'#e7efff',fontWeight:'900',fontSize:13},name:{color:'#fff',fontSize:29,fontWeight:'900',marginTop:5},nextName:{color:'#fff',fontSize:23,fontWeight:'900',marginTop:5},line:{color:'#e6edff',fontSize:15,marginTop:5},count:{color:'#fff',fontSize:25,fontWeight:'900',marginTop:10}});
+const S=StyleSheet.create({wrap:{paddingHorizontal:14},card:{backgroundColor:'#467ff1',borderRadius:20,padding:20,marginBottom:12},next:{backgroundColor:'rgba(28,32,41,0.96)',borderRadius:17,padding:17,marginBottom:12,borderWidth:1,borderColor:'#2b313d'},kicker:{color:'#e7efff',fontWeight:'900',fontSize:13},name:{color:'#fff',fontSize:29,fontWeight:'900',marginTop:5},nextName:{color:'#fff',fontSize:23,fontWeight:'900',marginTop:5},line:{color:'#e6edff',fontSize:15,marginTop:5},count:{color:'#fff',fontSize:25,fontWeight:'900',marginTop:10},emptyTitle:{color:'#fff',fontSize:21,fontWeight:'900',marginTop:10},emptyHint:{color:'#e7efff',fontSize:14,lineHeight:20,marginTop:5}});
