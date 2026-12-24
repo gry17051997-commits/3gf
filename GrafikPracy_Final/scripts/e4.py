@@ -192,6 +192,9 @@ if __name__ == "__main__":
     while time.monotonic() < deadline:
         airplane = adb("shell", "settings", "get", "global", "airplane_mode_on")
         wifi = adb("shell", "settings", "get", "global", "wifi_on")
+        if wifi != "0":
+            adb("shell","cmd","wifi","set-wifi-enabled","disabled")
+            adb("shell","svc","wifi","disable")
         routes = adb("shell", "ip", "-4", "route", "show", "table", "all")
         routes6 = adb("shell", "ip", "-6", "route", "show", "table", "all")
         connectivity = adb("shell", "dumpsys", "connectivity")
