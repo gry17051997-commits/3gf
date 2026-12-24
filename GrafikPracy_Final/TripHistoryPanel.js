@@ -47,9 +47,11 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
   const [historyFilterPeriod,setHistoryFilterPeriod]=useState('all');
   const [historyFilterDriver,setHistoryFilterDriver]=useState('');
   const [historyFilterShift,setHistoryFilterShift]=useState('');
-  useEffect(() => {
-    let active = true;
-    let inFlight = false;
+  const clearing=useRef(false);
+  const resetHistory=()=>{
+    requestSequenceRef.current++;
+    detailRequestSequenceRef.current++;
+    setLoading(false);
     // Never leave the previous vehicle's trips visible while the next vehicle loads.
     setLoadedKey(null);
     setHistoryError('');
@@ -61,10 +63,21 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     setMatchedSegments([]);
     setMatchingStatus('');
     setError('');
+  };
+  const denied=e=>{
+    if(e?.status!==401 && e?.status!==403)return false;
+    resetHistory();
+    setHistoryError('Brak dostępu do historii tras.');
+    return true;
+  };
+  useEffect(() => {
+    let active=true;
+    let inFlight=0;
+    resetHistory();
     const loadTrips = async (manual = false) => {
-      if (!vehicleId || inFlight) return;
-      inFlight = true;
+      if (!active || !vehicleId || clearing.current || (inFlight===requestSequenceRef.current && !manual)) return;
       const requestId=++requestSequenceRef.current;
+      inFlight=requestId;
       if (active) setRefreshing(true);
       try {
         const data = await apiGetGpsTrips(vehicleId,{range:historyRange});
@@ -74,9 +87,9 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
           setTrips(data.trips); setWarehouseStops(data.warehouseStops || []); setLoadedKey(contextKey); setHistoryError('');
         }
       } catch (e) {
-        if (active && requestId===requestSequenceRef.current) setHistoryError(e?.message==='HISTORY_VEHICLE_MISMATCH'?'Serwer zwrócił historię innego pojazdu. Dane zostały zablokowane.':String(e?.message || 'Nie udało się pobrać historii tras'));
+        if (active && requestId===requestSequenceRef.current && !denied(e)) setHistoryError(e?.message==='HISTORY_VEHICLE_MISMATCH'?'Serwer zwrócił historię innego pojazdu. Dane zostały zablokowane.':String(e?.message || 'Nie udało się pobrać historii tras'));
       } finally {
-        inFlight = false;
+        if(inFlight===requestId) inFlight=0;
         if (active && requestId===requestSequenceRef.current) setRefreshing(false);
       }
     };
@@ -90,23 +103,27 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
   const refreshTrips = () => loaderRef.current?.(true);
   const clearHistory = () => {
     if (!isAdmin || !vehicleId) return;
+    const owner=loaderRef.current;
+    const generation=requestSequenceRef.current;
     Alert.alert(
       'Wyczyścić historię tras?',
       'Usuniesz wszystkie zapisane przejazdy i punkty GPS tego pojazdu. Tej operacji nie można cofnąć.',
       [
         {text:'Anuluj',style:'cancel'},
         {text:'Wyczyść historię',style:'destructive',onPress:async()=>{
+          if(!owner || owner!==loaderRef.current || generation!==requestSequenceRef.current || clearing.current)return;
+          let reload=true;
+          clearing.current=true;
+          resetHistory();
+          setRefreshing(true);
           try {
-            setRefreshing(true);
             await apiClearGpsTripHistory(vehicleId);
-            setTrips([]); setWarehouseStops([]);
-            setSelected(null);
-            setSelectedPoint(null);
-            setError('');
           } catch (e) {
-            setError(String(e?.message || 'Nie udało się wyczyścić historii tras'));
+            if(owner===loaderRef.current && denied(e))reload=false;
+            else if(owner===loaderRef.current)setError(String(e?.message || 'Nie udało się wyczyścić historii tras'));
           } finally {
-            setRefreshing(false);
+            clearing.current=false;
+            if(reload)await loaderRef.current?.(true);
           }
         }}
       ]
@@ -114,7 +131,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
   };
   const openTrip = async trip => {
     const tripId=String(typeof trip==='string'?trip:trip?.id||'');
-    if(!tripId||!vehicleId)return;
+    if(!tripId||!vehicleId||clearing.current)return;
     const requestId=++detailRequestSequenceRef.current;
     const requestedVehicle=String(vehicleId);
     try {
@@ -125,12 +142,14 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
       if(String(result?.vehicleId||'')!==requestedVehicle)throw new Error('HISTORY_VEHICLE_MISMATCH');
       const detail = result?.trip || result;
       if(String(detail?.vehicleId||'')!==requestedVehicle)throw new Error('HISTORY_VEHICLE_MISMATCH');
+      if(String(detail?.id??'')!==tripId)throw new Error('Niezgodny identyfikator przejazdu.');
       setSelected(detail ? {...detail,stops:validTripStops(detail.stops)} : null);
       const segments = result?.matched === true && Array.isArray(result?.matchedSegments) ? result.matchedSegments : [];
       setMatchedSegments(segments);
       setMatchingStatus(result?.matched ? 'Ślad dopasowany do przebiegu dróg' : 'Pokazano oczyszczony ślad GPS, dopasowanie drogowe niedostępne');
     } catch (e) {
       if(requestId===detailRequestSequenceRef.current) {
+        if(denied(e))return;
         if(e?.message==='HISTORY_VEHICLE_MISMATCH')setError('Serwer zwrócił przejazd innego pojazdu. Otwieranie zostało zablokowane.');
         else setError(String(e?.message || 'Nie udało się otworzyć trasy'));
       }
