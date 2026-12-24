@@ -206,6 +206,14 @@ jobs:
           echo "$BADGING" | grep -F "versionName='1.4.15'"
           echo "Official baseline integrity and signing compatibility verified; runtime upgrade requires separate emulator test."
 
+      - name: Enable KVM for this ephemeral runner
+        if: github.event.pull_request.number == 134
+        run: |
+          if test -c /dev/kvm; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+            test -w /dev/kvm
+          fi
       - name: E4 Android
         if: github.event.pull_request.number == 134
         id: android

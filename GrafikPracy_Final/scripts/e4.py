@@ -18,7 +18,7 @@ PREF = "3gf-local-access-mode-v1"
 KEY = "3gf-cached-user-v1"
 
 def adb(*args, binary=False, check=True):
-    p = subprocess.run(["adb", *args], capture_output=True, check=False, timeout=90)
+    p = subprocess.run(["adb", *args], capture_output=True, check=False, timeout=420 if args[0] == "install" else 90)
     if check and p.returncode:
         raise RuntimeError(f"adb {args}: {p.stderr.decode(errors='replace')}")
     return p.stdout if binary else p.stdout.decode(errors="replace").strip()
@@ -37,7 +37,7 @@ def find(root, text, *, clickable=False):
                 return bounds
     return None
 
-def wait(text, seconds=45):
+def wait(text, seconds=120):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         try:
