@@ -8,6 +8,7 @@ import {buildGpsPointId,normalizePendingGpsQueue,normalizePendingGpsQueueSegment
 import {readQueueSegmentsFromIndex,persistQueueSegmentsTransaction} from './locationQueueStorage';
 import {createLocationOptions} from './locationOptions';
 import {evaluateTrackingHealth} from './locationRecoveryPolicy';
+import {readTrackingConsent,writeTrackingConsent,createTrackingGeneration} from './trackingConsentStore';
 import {evaluateTrackingStart,evaluateTrackingPermissions,evaluateTrackingTaskTransition,shouldStopTrackingTask} from './locationLifecyclePolicy';
 export {normalizeVehicleId} from './locationGeo';
 
@@ -30,6 +31,19 @@ let ensureTrackingPromise = null;
 
 
 const getConfig=async()=>{try{const raw=await AsyncStorage.getItem(LOCATION_CONFIG_KEY);return raw?JSON.parse(raw):{};}catch{return{};}};
+// The native record and config are independently persisted. Neither alone can authorize sending.
+const consentStatus=async cfg=>{
+  if(cfg.enabled!==true)return 'disabled';
+  if(typeof cfg.trackingGeneration!=='string'||!cfg.trackingGeneration)return 'legacy-unconfirmed';
+  try{
+    const record=await readTrackingConsent();
+    if(record?.version!==1||typeof record.generation!=='string')return 'consent-unconfirmed';
+    if(record.enabled===false)return 'stopped';
+    if(record.enabled===true&&record.generation===cfg.trackingGeneration)return 'active';
+    return 'consent-unconfirmed';
+  }catch{return 'consent-unconfirmed';}
+};
+const hasTrackingConsent=async cfg=>(await consentStatus(cfg))==='active';
 export const getLocationDeviceToken=()=>AsyncStorage.getItem(LOCATION_DEVICE_TOKEN_KEY);
 export const getLocationDiagnostics=async()=>{try{const raw=await AsyncStorage.getItem(LOCATION_DIAGNOSTICS_KEY);return raw?JSON.parse(raw):{};}catch{return{};}};
 const patchDiagnostics=async patch=>{try{const old=await getLocationDiagnostics();await AsyncStorage.setItem(LOCATION_DIAGNOSTICS_KEY,JSON.stringify({...old,...patch}));}catch(error){console.log('LOCATION_DIAGNOSTICS_WRITE_ERROR',error?.message||error);}};
@@ -159,6 +173,7 @@ const enqueuePendingGps=async(payload,vehicleId)=>{
 // Serialize only local state changes. STOP must never wait for an HTTP reply.
 let trackingEpoch=0;
 let trackingStopped=false;
+let stopUnconfirmed=false;
 let pendingStops=0;
 let stateWrites=Promise.resolve();
 const activeEpoch=epoch=>epoch===trackingEpoch && !trackingStopped;
@@ -187,7 +202,7 @@ const flushPendingGpsQueue=async(token,vehicleId,epoch=trackingEpoch)=>{
       const item=selected.item,at=Date.now();
       if(Number(item.nextAttemptAt||0)>at)break;
       // A completed request still settles its own item. Recheck before each new dispatch.
-      if(!activeEpoch(epoch) || (await getConfig()).enabled!==true || !activeEpoch(epoch))return false;
+      if(!activeEpoch(epoch) || !(await hasTrackingConsent(await getConfig())) || !activeEpoch(epoch))return false;
       try{
         await apiPostGps(item.payload,token);
         const removed=removePendingGpsQueueSegmentItem(state.segments,normalizedVehicleId,item.payload.pointId);
@@ -248,7 +263,7 @@ async function saveLocationInternal(location,epoch){
   if(!activeEpoch(epoch))return;
   if(!location?.coords||!API_BASE_URL)return;
   const cfg=await getConfig();
-  if(cfg.enabled!==true)return;
+  if(!(await hasTrackingConsent(cfg))||!activeEpoch(epoch))return;
   const deviceToken=await getLocationDeviceToken();
   if(!deviceToken)return;
   const c=location.coords,now=Date.now();
@@ -264,7 +279,7 @@ async function saveLocationInternal(location,epoch){
   };
 
   // Trwały zapis lokalny musi zakończyć się przed jakąkolwiek próbą sieciową.
-  if(!activeEpoch(epoch))return;
+  if(!activeEpoch(epoch)||!(await hasTrackingConsent(await getConfig()))||!activeEpoch(epoch))return;
   await enqueuePendingGps(payload,cfg.vehicleId);
   try{await flushPendingGpsQueue(deviceToken,cfg.vehicleId,epoch);}catch(error){
     await patchDiagnostics({lastQueueFlushError:String(error?.message||error).slice(0,240),lastQueueFlushErrorAt:Date.now()});
@@ -286,7 +301,7 @@ async function saveLocationInternal(location,epoch){
       const historyAt=Number(previous?.historyAt||0);
       local.historyAt=!previous||moved>=80||now-historyAt>=120000?now:historyAt;
       await writeTrackingState(async()=>{
-        if((await getConfig()).enabled===true && activeEpoch(epoch)){
+        if((await hasTrackingConsent(await getConfig())) && activeEpoch(epoch)){
           await AsyncStorage.setItem(LOCATION_CURRENT_KEY,JSON.stringify(local));
         }
       });
@@ -364,7 +379,14 @@ export async function startVehicleLocationTracking({vehicleId,registration}={}){
   await writeTrackingState(async()=>{
     const old=await getConfig();
     if(epoch!==trackingEpoch)return;
-    await AsyncStorage.setItem(LOCATION_CONFIG_KEY,JSON.stringify({...old,enabled:true,optionsVersion:LOCATION_OPTIONS_VERSION,vehicleId:normalizeVehicleId(assignment.vehicleId),registration:assignment.registration||registration||''}));
+    const generation=createTrackingGeneration();
+    await AsyncStorage.setItem(LOCATION_CONFIG_KEY,JSON.stringify({...old,enabled:true,trackingGeneration:generation,optionsVersion:LOCATION_OPTIONS_VERSION,vehicleId:normalizeVehicleId(assignment.vehicleId),registration:assignment.registration||registration||''}));
+    if(epoch!==trackingEpoch)return;
+    const stored=await getConfig();
+    if(stored.enabled!==true||stored.trackingGeneration!==generation)throw new Error('START_CONFIG_NOT_CONFIRMED');
+    if(epoch!==trackingEpoch)return;
+    await writeTrackingConsent({version:1,generation,enabled:true});
+    if(!(await hasTrackingConsent(stored)))throw new Error('START_CONSENT_NOT_CONFIRMED');
     if(epoch!==trackingEpoch)return;
     const alreadyRunning=await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME);
     if(epoch!==trackingEpoch)return;
@@ -375,7 +397,7 @@ export async function startVehicleLocationTracking({vehicleId,registration}={}){
     if(!alreadyRunning || old.optionsVersion!==LOCATION_OPTIONS_VERSION){
       await Location.startLocationUpdatesAsync(LOCATION_TASK_NAME,LOCATION_OPTIONS);
     }
-    if(epoch===trackingEpoch)trackingStopped=false;
+    if(epoch===trackingEpoch){trackingStopped=false;stopUnconfirmed=false;}
   });
   if(!activeEpoch(epoch))return {ok:false,reason:'disabled'};
   try{await saveLocation(await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Highest,mayShowUserSettingsDialog:true}),epoch);}catch(e){console.log('LOCATION_INITIAL_FIX_ERROR',e);}
@@ -387,26 +409,46 @@ export async function startVehicleLocationTracking({vehicleId,registration}={}){
 }
 
 async function persistStop(){
-  const old=await getConfig();
-  try{
-    await AsyncStorage.setItem(LOCATION_CONFIG_KEY,JSON.stringify({...old,enabled:false}));
-  }catch(error){
-    // A full store may still permit deleting the local enable flag.
-    // Never delete the device token, assignments on the server or queue.
+  // Start the two independent persistence attempts without waiting for either store.
+  const nativeStop=(async()=>{
+    if(Platform.OS==='web')return {confirmed:false};
     try{
-      await AsyncStorage.removeItem(LOCATION_CONFIG_KEY);
-      if(await AsyncStorage.getItem(LOCATION_CONFIG_KEY)!==null)throw Error('unconfirmed');
-    }catch{
-      throw new Error('STOP_NOT_PERSISTED: '+error.message,{cause:error});
+      const generation=createTrackingGeneration();
+      await writeTrackingConsent({version:1,generation,enabled:false});
+      const verified=await readTrackingConsent();
+      if(verified?.version!==1||verified.generation!==generation||verified.enabled!==false)throw Error('STOP_NATIVE_NOT_CONFIRMED');
+      return {confirmed:true};
+    }catch(error){return {confirmed:false,error};}
+  })();
+  const configStop=(async()=>{
+    const old=await getConfig();
+    try{
+      await AsyncStorage.setItem(LOCATION_CONFIG_KEY,JSON.stringify({...old,enabled:false}));
+      const raw=await AsyncStorage.getItem(LOCATION_CONFIG_KEY);
+      if(raw===null||JSON.parse(raw).enabled!==false)throw Error('STOP_CONFIG_NOT_CONFIRMED');
+      return {confirmed:true};
+    }catch(error){
+      // Full JS store may still permit deletion. Never delete token or GPS queue.
+      try{
+        await AsyncStorage.removeItem(LOCATION_CONFIG_KEY);
+        if(await AsyncStorage.getItem(LOCATION_CONFIG_KEY)!==null)throw Error('unconfirmed');
+        return {confirmed:true,error};
+      }catch{return {confirmed:false,error};}
     }
-    throw error;
-  }
+  })();
+  const [native,config]=await Promise.all([nativeStop,configStop]);
+  if(!native.confirmed&&!config.confirmed)throw new Error('STOP_NOT_PERSISTED: '+(config.error?.message||native.error?.message||'unconfirmed'));
+  if(!config.confirmed)throw new Error('STOP_CONFIG_WRITE_FAILED: '+config.error?.message,{cause:config.error});
+  if(config.error)throw config.error;
+  if(native.error)throw new Error('STOP_NATIVE_WRITE_FAILED: '+native.error.message,{cause:native.error});
 }
 
 export async function stopVehicleLocationTracking(){
   trackingStopped=true;
+  stopUnconfirmed=true;
   trackingEpoch++;
   pendingStops++;
+  let completed=false;
   try{
     await writeTrackingState(async()=>{
       try{
@@ -419,8 +461,11 @@ export async function stopVehicleLocationTracking(){
           await AsyncStorage.removeItem(LOCATION_CURRENT_KEY);
         }
       }
+      stopUnconfirmed=false;
     });
+    completed=true;
   }finally{
+    if(!completed)stopUnconfirmed=true;
     pendingStops--;
   }
 }
@@ -436,7 +481,9 @@ async function recoverTracking(force) {
 
   const cfg = await getConfig();
   if(!activeEpoch(epoch))return {ok:false,reason:'disabled'};
-  if (cfg.enabled !== true) return { ok: false, reason: 'disabled' };
+  const status=await consentStatus(cfg);
+  if(!activeEpoch(epoch))return {ok:false,reason:'disabled'};
+  if(status!=='active')return {ok:false,reason:status==='stopped'?'disabled':status};
 
   const token = await getLocationDeviceToken();
   if(!activeEpoch(epoch))return {ok:false,reason:'disabled'};
@@ -496,7 +543,7 @@ async function recoverTracking(force) {
   const optionsChanged = Number(cfg.optionsVersion || 0) !== LOCATION_OPTIONS_VERSION;
   // Keep native transitions together. Network and fix requests stay outside the lock.
   const failure=await writeTrackingState(async()=>{
-    if(!activeEpoch(epoch))return {ok:false,reason:'disabled'};
+    if(!activeEpoch(epoch)||!(await hasTrackingConsent(await getConfig()))||!activeEpoch(epoch))return {ok:false,reason:'disabled'};
     let running = await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME);
     if(!activeEpoch(epoch))return {ok:false,reason:'disabled'};
     const taskTransition=evaluateTrackingTaskTransition({running,optionsChanged,restartForStale:force || restartForStale});
@@ -532,7 +579,7 @@ async function recoverTracking(force) {
       if(force){
         await new Promise(resolve=>setTimeout(resolve,400));
       }
-      if(!activeEpoch(epoch))return {ok:false,reason:'disabled'};
+      if(!activeEpoch(epoch)||!(await hasTrackingConsent(await getConfig()))||!activeEpoch(epoch))return {ok:false,reason:'disabled'};
       await Location.startLocationUpdatesAsync(LOCATION_TASK_NAME, LOCATION_OPTIONS);
       if(!activeEpoch(epoch))return {ok:false,reason:'disabled'};
       restarted = true;
@@ -554,7 +601,7 @@ async function recoverTracking(force) {
   }
 
   // Zapisz bieżące przypisanie i wersję opcji niezależnie od tego, czy task już działał.
-  await writeTrackingState(()=>activeEpoch(epoch) && AsyncStorage.setItem(
+  await writeTrackingState(async()=>activeEpoch(epoch) && (await hasTrackingConsent(await getConfig())) && activeEpoch(epoch) && AsyncStorage.setItem(
     LOCATION_CONFIG_KEY,
     JSON.stringify({
       ...cfg,
@@ -638,7 +685,9 @@ export async function forceRestartVehicleLocationTracking() {
 
 export async function getVehicleLocationConfig(){
   const cfg=await getConfig();
+  const trackingStatus=(stopUnconfirmed||pendingStops)?'stop-unconfirmed':trackingStopped?'stopped':await consentStatus(cfg);
+  const effective={...cfg,enabled:trackingStatus==='active',trackingStatus};
   const token=await getLocationDeviceToken();
-  if(token&&API_BASE_URL){try{const assignment=await getDeviceAssignment(token);if(assignment)return {...cfg,vehicleId:normalizeVehicleId(assignment.vehicleId),registration:assignment.registration||'',enabled:cfg.enabled===true};}catch{}}
-  return cfg;
+  if(token&&API_BASE_URL){try{const assignment=await getDeviceAssignment(token);if(assignment)return {...effective,vehicleId:normalizeVehicleId(assignment.vehicleId),registration:assignment.registration||''};}catch{}}
+  return effective;
 }
