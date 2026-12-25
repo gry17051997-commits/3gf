@@ -177,13 +177,23 @@ async function recoverQueueSegmentsTransactionUnlocked({
   // Never delete old bytes or the journal on an unverifiable transaction,
   // even when an index already claims the new generation.
   await verifyNextSegments(storage,segmentPrefix,transaction,normalizeQueue);
+  let expectedIndexRaw=currentRaw;
   if (!committed) {
-    await storage.setItem(indexKey,JSON.stringify({
+    expectedIndexRaw=JSON.stringify({
       version:3,
       generation:transaction.targetGeneration,
       segmentIds:transaction.nextIds
-    }));
+    });
+    await storage.setItem(indexKey,expectedIndexRaw);
     await verifyNextSegments(storage,segmentPrefix,transaction,normalizeQueue);
+  }
+  // An acknowledged storage write is not evidence that the index is durable.
+  // Never retire old segments if either the index or intent cannot be verified.
+  if (await storage.getItem(indexKey)!==expectedIndexRaw) {
+    throw new Error('GPS_QUEUE_TRANSACTION_INDEX_UNVERIFIED');
+  }
+  if (await storage.getItem(transactionKey)!==transactionRaw) {
+    throw new Error('GPS_QUEUE_TRANSACTION_JOURNAL_UNVERIFIED');
   }
   await cleanupRetiredSegments(storage,segmentPrefix,transaction.retiredIds,transaction.nextIds);
   await storage.removeItem(transactionKey);
@@ -343,17 +353,28 @@ async function persistQueueSegmentsTransactionUnlocked({
 
   // Write-ahead intent first, immutable replacement segments second, and
   // the generation index last. Old segment keys remain intact until commit.
-  await storage.setItem(transactionKey,JSON.stringify(transaction));
+  const transactionRaw=JSON.stringify(transaction);
+  await storage.setItem(transactionKey,transactionRaw);
+  if (await storage.getItem(transactionKey)!==transactionRaw) {
+    throw new Error('GPS_QUEUE_TRANSACTION_JOURNAL_UNVERIFIED');
+  }
   for (const segment of stagedSegments) {
     await storage.setItem(segmentKey(segmentPrefix,segment.id),stagedById.get(segment.id));
   }
   await verifyNextSegments(storage,segmentPrefix,transaction,normalizeQueue);
-  await storage.setItem(indexKey,JSON.stringify({
+  const expectedIndexRaw=JSON.stringify({
     version:3,
     generation:transaction.targetGeneration,
     segmentIds:nextIds
-  }));
+  });
+  await storage.setItem(indexKey,expectedIndexRaw);
   await verifyNextSegments(storage,segmentPrefix,transaction,normalizeQueue);
+  if (await storage.getItem(indexKey)!==expectedIndexRaw) {
+    throw new Error('GPS_QUEUE_TRANSACTION_INDEX_UNVERIFIED');
+  }
+  if (await storage.getItem(transactionKey)!==transactionRaw) {
+    throw new Error('GPS_QUEUE_TRANSACTION_JOURNAL_UNVERIFIED');
+  }
   await cleanupRetiredSegments(storage,segmentPrefix,retiredIds,nextIds);
   await storage.removeItem(transactionKey);
   return committedSegments;

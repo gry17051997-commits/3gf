@@ -390,3 +390,74 @@ test('unwritten intent must remain active if archived journal write is not verif
  assert.equal(await storage.getItem(TX),tx);
  assert.notEqual(await storage.getItem(PREFIX+old.id),null);
 });
+
+for(const path of ['persist','recover'])for(const fault of ['drop','corrupt']){
+ test('P0: '+path+' silently '+fault+' index write retains previous bytes and journal',async()=>{
+  const old={id:'00000001',items:[point('a',100)]};
+  const next=[{id:old.id,items:[...old.items,point('b',200)]}];
+  const storage=await makeStorage([old]);
+  const oldRaw=await storage.getItem(PREFIX+old.id);
+  let journalBefore;
+  if(path==='recover'){
+   storage.failSetKey=INDEX;
+   await assert.rejects(()=>persist(storage,next,[old]),/injected setItem failure/);
+   journalBefore=await storage.getItem(TX);
+  }
+  const write=storage.setItem.bind(storage);
+  storage.setItem=async(k,v)=>{
+   if(k===INDEX){
+    if(fault==='drop')return;
+    if(fault==='corrupt')return write(k,encode({version:3,generation:2,segmentIds:[]}));
+   }
+   return write(k,v);
+  };
+  const result=await Promise.allSettled([path==='persist'?persist(storage,next,[old]):read(storage)]);
+  assert.equal(await storage.getItem(PREFIX+old.id),oldRaw);
+  const journal=await storage.getItem(TX);
+  assert.notEqual(journal,null);
+  if(journalBefore!==undefined)assert.equal(journal,journalBefore);
+  assert.equal(result[0].status,'rejected');
+  const stagedId=JSON.parse(journal).stagedIds[0];
+  assert.notEqual(await storage.getItem(PREFIX+stagedId),null);
+  storage.setItem=write;
+  if(fault==='drop'){
+   assert.deepEqual((await read(storage)).segments.flatMap(s=>s.items).map(p=>p.payload.pointId),['a','b']);
+   assert.equal(await storage.getItem(TX),null);
+  }else{
+   await assert.rejects(()=>read(storage),/GPS_QUEUE/);
+   assert.equal(await storage.getItem(PREFIX+old.id),oldRaw);
+   assert.equal(await storage.getItem(TX),journal);
+  }
+ });
+}
+for(const fault of ['drop','corrupt']){
+ test('P0: silently '+fault+' journal write must not stage or activate a new segment',async()=>{
+  const old={id:'00000001',items:[point('a',100)]};
+  const storage=await makeStorage([old]);const oldRaw=await storage.getItem(PREFIX+old.id);
+  const oldIndex=await storage.getItem(INDEX);const write=storage.setItem.bind(storage);
+  storage.setItem=async(k,v)=>{
+   if(k===TX){if(fault==='drop')return;return write(k,'{}');}
+   return write(k,v);
+  };
+  const result=await Promise.allSettled([persist(storage,[{id:old.id,items:[...old.items,point('b',200)]}],[old])]);
+  assert.equal(await storage.getItem(PREFIX+old.id),oldRaw);
+  assert.equal(await storage.getItem(INDEX),oldIndex);
+  assert.equal(await storage.getItem(PREFIX+'00000002'),null);
+  assert.equal(result[0].status,'rejected');
+  storage.setItem=write;
+  if(fault==='drop')assert.deepEqual((await read(storage)).segments.flatMap(s=>s.items).map(p=>p.payload.pointId),['a']);
+  else await assert.rejects(()=>read(storage),/GPS_QUEUE/);
+ });
+}
+test('P0: committed index changed during verification does not permit cleanup',async()=>{
+ const old={id:'00000001',items:[point('a',100)]};
+ const storage=await makeStorage([old]);const oldRaw=await storage.getItem(PREFIX+old.id);
+ storage.failRemoveKey=PREFIX+old.id;
+ await assert.rejects(()=>persist(storage,[{id:old.id,items:[...old.items,point('b',200)]}],[old]),/injected removeItem failure/);
+ const journal=await storage.getItem(TX);const stagedId=JSON.parse(journal).stagedIds[0];
+ const get=storage.getItem.bind(storage),write=storage.setItem.bind(storage);
+ storage.getItem=async(k)=>{const raw=await get(k);if(k===PREFIX+stagedId)await write(INDEX,encode({version:3,generation:2,segmentIds:[]}));return raw;};
+ await assert.rejects(()=>read(storage),/GPS_QUEUE/);
+ assert.equal(await storage.getItem(PREFIX+old.id),oldRaw);
+ assert.equal(await storage.getItem(TX),journal);
+});
