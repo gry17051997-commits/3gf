@@ -29,7 +29,7 @@ env:
 jobs:
   validate:
     name: Validate Web + Android + Stage 3
-    runs-on: ${{ github.event.pull_request.number == 135 && 'ubuntu-24.04' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event.pull_request.number == 135 || github.event.pull_request.number == 161) && 'ubuntu-24.04' || 'ubuntu-latest' }}
     timeout-minutes: 60
     env:
       EXPO_PUBLIC_API_URL: https://grafik-pracy-api-fra.onrender.com
@@ -56,6 +56,35 @@ jobs:
           echo "Central API URL configured."
           test -n "$EXPO_PUBLIC_MAPTILER_KEY"
           echo "MapTiler key configured."
+      - name: Preflight public exact-release metadata access
+        if: github.event.pull_request.number == 161
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          RELEASE_PR=161
+          test "$GITHUB_REPOSITORY" = "gry17051997-commits/3gf"
+          [[ "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          PR_JSON="$(curl --fail --silent --show-error --max-time 10 --proto '=https' "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$RELEASE_PR")"
+          jq -e --arg head "$PR_HEAD" --arg repo "$GITHUB_REPOSITORY" '
+            .number==161 and .state=="open" and .merged==false and .base.ref=="main" and
+            .base.repo.full_name==$repo and .head.repo.full_name==$repo and .head.sha==$head
+          ' <<< "$PR_JSON" >/dev/null
+          read_public_comments() {
+            local page payload count
+            for page in $(seq 1 50); do
+              payload="$(curl --fail --silent --show-error --max-time 10 --proto '=https' "https://api.github.com/repos/$GITHUB_REPOSITORY/issues/$RELEASE_PR/comments?per_page=100&page=$page")" || return 1
+              count="$(jq -er 'if type=="array" then length else error("Invalid comment page") end' <<< "$payload")" || return 1
+              printf '%s\n' "$payload"
+              if [ "$count" -lt 100 ]; then return 0; fi
+              if [ "$count" -ne 100 ]; then return 1; fi
+            done
+            return 1
+          }
+          read_public_comments | jq -s -e 'length>0 and all(.[]; type=="array")' >/dev/null
+          echo "Public exact-release PR and complete comment pages accessible; preflight only."
+
       - name: Install dependencies
         run: npm install --ignore-scripts
       - name: Production hardening tests
@@ -82,7 +111,7 @@ jobs:
           test -s ci-dist/index.html
           find ci-dist -type f | head -20
       - name: E4 web
-        if: github.event.pull_request.number == 135
+        if: (github.event.pull_request.number == 135 || github.event.pull_request.number == 161)
         id: web
         continue-on-error: true
         env:
@@ -128,6 +157,7 @@ jobs:
           unzip -t android/app/build/outputs/apk/release/app-release.apk >/dev/null
           ls -lh android/app/build/outputs/apk/release/app-release.apk
       - name: Download installed-version APK for upgrade compatibility
+        if: github.event.pull_request.number == 135
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: Grafik-Pracy-Standalone-APK
@@ -136,6 +166,7 @@ jobs:
           run-id: 49752931265
 
       - name: Verify current-version in-place upgrade compatibility
+        if: github.event.pull_request.number == 135
         run: |
           set -euo pipefail
           OLD_APK_1410="$RUNNER_TEMP/3gf-1.4.10/app-release.apk"
@@ -154,22 +185,58 @@ jobs:
           NEW_REPORT="$RUNNER_TEMP/new-apksigner-report.txt"
           "$APKSIGNER" verify --verbose --print-certs "$OLD_APK_1410" > "$OLD_REPORT" 2>&1
           "$APKSIGNER" verify --verbose --print-certs "$NEW_APK" > "$NEW_REPORT" 2>&1
-          echo "Previous APK signer report:"
-          cat "$OLD_REPORT"
-          echo "New APK signer report:"
-          cat "$NEW_REPORT"
-          CERT_1410="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' "$OLD_REPORT")"
-          CERT_NEW="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' "$NEW_REPORT")"
-          if [ -z "$CERT_1410" ] || [ -z "$CERT_NEW" ]; then
-            echo "::error::Could not extract SHA-256 signing certificate digest. Full apksigner reports are printed above."
-            exit 1
-          fi
-          echo "Certificate SHA-256 v1.4.10: $CERT_1410"
-          echo "Certificate SHA-256 new:    $CERT_NEW"
-          if [ "$CERT_1410" != "$CERT_NEW" ]; then
-            echo "::error::New APK signing certificate differs from v1.3.9. In-place update would fail."
-            exit 1
-          fi
+          echo "Android Build Tools: $(basename "$BUILD_TOOLS")"
+          "$APKSIGNER" version
+          # Build Tools 37 labels v2 signing certificates differently from older SDKs.
+          # Parse complete, numbered signer sets only; never use source stamp or lineage.
+          extract_apk_certs() {
+            local report="$1" output="$2"
+            if ! awk '
+              /^Number of signers:/ {
+                if ($0 !~ /^Number of signers: [1-9][0-9]*$/ || ++count_lines != 1) bad=1
+                expected=$NF+0
+                next
+              }
+              /^Verified using / {
+                if ($0 !~ /^Verified using v[0-9]+([.][0-9]+)? scheme .*: (true|false)$/ || scheme_seen[$3]++) bad=1
+                if ($3=="v2" && $NF=="true") v2++
+                if ($3!="v1" && $3!="v2" && $NF=="true") bad=1
+                next
+              }
+              /^Source Stamp Signer:? certificate SHA-256 digest:/ { stamps++; next }
+              /certificate SHA-256 digest:/ {
+                if ($0 ~ /^Signer #[1-9][0-9]* certificate SHA-256 digest: /) {
+                  kind="legacy"; index_text=$2; sub(/^#/, "", index_text)
+                } else if ($0 ~ /^V2 Signer: certificate SHA-256 digest: /) {
+                  kind="v2-single"; index_text=1
+                } else if ($0 ~ /^V2 Signer #[1-9][0-9]*: certificate SHA-256 digest: /) {
+                  kind="v2-numbered"; index_text=$3; sub(/^#/, "", index_text); sub(/:$/, "", index_text)
+                } else { bad=1; next }
+                if (mode != "" && mode != kind) bad=1
+                mode=kind
+                if (seen[index_text]++ || length($NF)!=64 || $NF !~ /^[[:xdigit:]]+$/ ||
+                    split($0, parts, "certificate SHA-256 digest: ")!=2 || parts[2]!=$NF ||
+                    digest_seen[tolower($NF)]++) bad=1
+                else { digests[index_text]=tolower($NF); actual++ }
+              }
+              END {
+                if (v2!=1 || count_lines!=1 || expected!=actual || expected<1 ||
+                    (mode=="v2-single" && expected!=1) ||
+                    (mode=="v2-numbered" && expected<2)) bad=1
+                for (i in digests) if (i<1 || i>expected) bad=1
+                printf "APK signer report: format=%s declared=%d parsed=%d sourceStamp=%d v2=%d\n",
+                  mode, expected, actual, stamps, v2 > "/dev/stderr"
+                if (bad) exit 1
+                for (i in digests) print digests[i]
+              }
+            ' "$report" | sort > "$output"; then
+              echo "::error::APK signing certificate set is missing, malformed or unsupported."
+              return 1
+            fi
+          }
+          extract_apk_certs "$OLD_REPORT" "$RUNNER_TEMP/old-apk-certs.txt"
+          extract_apk_certs "$NEW_REPORT" "$RUNNER_TEMP/new-apk-certs.txt"
+          cmp "$RUNNER_TEMP/old-apk-certs.txt" "$RUNNER_TEMP/new-apk-certs.txt"
           CURRENT_VERSION="$(node -p 'require("./app.json").expo.version')"
           CURRENT_VERSION_CODE="$(node -p 'require("./app.json").expo.android.versionCode')"
           echo "Current app.json version: $CURRENT_VERSION (versionCode $CURRENT_VERSION_CODE)"
@@ -186,36 +253,100 @@ jobs:
           done
           echo "Upgrade signature compatibility from installed v1.4.10 verified."
 
-      - name: Verify official v1.4.16 upgrade baseline
+      - name: Verify official signed upgrade baseline
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          BASELINE="$RUNNER_TEMP/3gf-1.4.16.apk"
-          CANDIDATE="android/app/build/outputs/apk/release/app-release.apk"
-          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' --output "$BASELINE" https://github.com/gry17051997-commits/3gf/releases/download/v1.4.16/app-release.apk
-          echo "94df9fa6959a83680cb897452882929f3f998c7b95a6f322c2c9babddf245271  $BASELINE" | sha256sum --check
+          CURRENT_VERSION="$(node -p 'require("./app.json").expo.version')"
+          CURRENT_VERSION_CODE="$(node -p 'require("./app.json").expo.android.versionCode')"
+          case "$PR_NUMBER" in
+            135) OLD_VERSION=1.4.16; OLD_CODE=57; OLD_SHA=94df9fa6959a83680cb897452882929f3f998c7b95a6f322c2c9babddf245271; test "$CURRENT_VERSION" = 1.4.17; test "$CURRENT_VERSION_CODE" = 58 ;;
+            161) OLD_VERSION=1.4.17; OLD_CODE=58; OLD_SHA=414f62494c98c62fcd87ac4ea298f95bb0201bddc246a18eb8090185480be84a; test "$CURRENT_VERSION" = 1.4.18; test "$CURRENT_VERSION_CODE" = 59 ;;
+            *) OLD_VERSION=1.4.17; OLD_CODE=58; OLD_SHA=414f62494c98c62fcd87ac4ea298f95bb0201bddc246a18eb8090185480be84a ;;
+          esac
+          BASELINE="$RUNNER_TEMP/3gf-official-baseline.apk"
+          NEW_APK="android/app/build/outputs/apk/release/app-release.apk"
+          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' --output "$BASELINE" "https://github.com/gry17051997-commits/3gf/releases/download/v$OLD_VERSION/app-release.apk"
+          echo "$OLD_SHA  $BASELINE" | sha256sum --check
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$BASELINE" > "$RUNNER_TEMP/e4-baseline-certs.txt"
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$CANDIDATE" > "$RUNNER_TEMP/e4-candidate-certs.txt"
-          OLD_CERT="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' "$RUNNER_TEMP/e4-baseline-certs.txt")"
-          NEW_CERT="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' "$RUNNER_TEMP/e4-candidate-certs.txt")"
-          test -n "$OLD_CERT"
-          test "$OLD_CERT" = "$NEW_CERT"
-          BADGING="$("$BUILD_TOOLS/aapt" dump badging "$BASELINE" | sed -n '1p')"
-          echo "$BADGING" | grep -F "package: name='pl.grafikpracy.threegf'"
-          echo "$BADGING" | grep -F "versionCode='57'"
-          echo "$BADGING" | grep -F "versionName='1.4.16'"
+          echo "Android Build Tools: $(basename "$BUILD_TOOLS")"
+          "$BUILD_TOOLS/apksigner" version
+          # Build Tools 37 labels v2 signing certificates differently from older SDKs.
+          # Parse complete, numbered signer sets only; never use source stamp or lineage.
+          extract_apk_certs() {
+            local report="$1" output="$2"
+            if ! awk '
+              /^Number of signers:/ {
+                if ($0 !~ /^Number of signers: [1-9][0-9]*$/ || ++count_lines != 1) bad=1
+                expected=$NF+0
+                next
+              }
+              /^Verified using / {
+                if ($0 !~ /^Verified using v[0-9]+([.][0-9]+)? scheme .*: (true|false)$/ || scheme_seen[$3]++) bad=1
+                if ($3=="v2" && $NF=="true") v2++
+                if ($3!="v1" && $3!="v2" && $NF=="true") bad=1
+                next
+              }
+              /^Source Stamp Signer:? certificate SHA-256 digest:/ { stamps++; next }
+              /certificate SHA-256 digest:/ {
+                if ($0 ~ /^Signer #[1-9][0-9]* certificate SHA-256 digest: /) {
+                  kind="legacy"; index_text=$2; sub(/^#/, "", index_text)
+                } else if ($0 ~ /^V2 Signer: certificate SHA-256 digest: /) {
+                  kind="v2-single"; index_text=1
+                } else if ($0 ~ /^V2 Signer #[1-9][0-9]*: certificate SHA-256 digest: /) {
+                  kind="v2-numbered"; index_text=$3; sub(/^#/, "", index_text); sub(/:$/, "", index_text)
+                } else { bad=1; next }
+                if (mode != "" && mode != kind) bad=1
+                mode=kind
+                if (seen[index_text]++ || length($NF)!=64 || $NF !~ /^[[:xdigit:]]+$/ ||
+                    split($0, parts, "certificate SHA-256 digest: ")!=2 || parts[2]!=$NF ||
+                    digest_seen[tolower($NF)]++) bad=1
+                else { digests[index_text]=tolower($NF); actual++ }
+              }
+              END {
+                if (v2!=1 || count_lines!=1 || expected!=actual || expected<1 ||
+                    (mode=="v2-single" && expected!=1) ||
+                    (mode=="v2-numbered" && expected<2)) bad=1
+                for (i in digests) if (i<1 || i>expected) bad=1
+                printf "APK signer report: format=%s declared=%d parsed=%d sourceStamp=%d v2=%d\n",
+                  mode, expected, actual, stamps, v2 > "/dev/stderr"
+                if (bad) exit 1
+                for (i in digests) print digests[i]
+              }
+            ' "$report" | sort > "$output"; then
+              echo "::error::APK signing certificate set is missing, malformed or unsupported."
+              return 1
+            fi
+          }
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$BASELINE" > "$RUNNER_TEMP/e4-baseline-report.txt"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$NEW_APK" > "$RUNNER_TEMP/e4-candidate-report.txt"
+          extract_apk_certs "$RUNNER_TEMP/e4-baseline-report.txt" "$RUNNER_TEMP/e4-baseline-certs.txt"
+          extract_apk_certs "$RUNNER_TEMP/e4-candidate-report.txt" "$RUNNER_TEMP/e4-candidate-certs.txt"
+          cmp "$RUNNER_TEMP/e4-baseline-certs.txt" "$RUNNER_TEMP/e4-candidate-certs.txt"
+          for EXPECTED in "$OLD_VERSION:$OLD_CODE:$BASELINE" "$CURRENT_VERSION:$CURRENT_VERSION_CODE:$NEW_APK"; do
+            VERSION="${EXPECTED%%:*}"
+            REST="${EXPECTED#*:}"
+            CODE="${REST%%:*}"
+            APK="${REST#*:}"
+            BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK" | sed -n '1p')"
+            echo "$BADGING" | grep -q "package: name='pl.grafikpracy.threegf'"
+            echo "$BADGING" | grep -q "versionCode='$CODE'"
+            echo "$BADGING" | grep -q "versionName='$VERSION'"
+            echo "Verified $VERSION (versionCode $CODE)"
+          done
           echo "Official baseline integrity and signing compatibility verified; runtime upgrade requires separate emulator test."
 
       - name: Enable KVM for this ephemeral runner
-        if: github.event.pull_request.number == 135
+        if: (github.event.pull_request.number == 135 || github.event.pull_request.number == 161)
         run: |
-          if test -c /dev/kvm; then
-            sudo chgrp "$(id -gn)" /dev/kvm
-            sudo chmod g+rw /dev/kvm
-            test -w /dev/kvm
-          fi
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
       - name: E4 Android
-        if: github.event.pull_request.number == 135
+        if: (github.event.pull_request.number == 135 || github.event.pull_request.number == 161)
         id: android
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         env:
@@ -230,9 +361,17 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
-          script: python3 "$GITHUB_WORKSPACE/GrafikPracy_Final/scripts/e4.py" "$RUNNER_TEMP/3gf-1.4.16.apk" "$GITHUB_WORKSPACE/GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk"
+          script: python3 "$GITHUB_WORKSPACE/GrafikPracy_Final/scripts/e4.py" "$RUNNER_TEMP/3gf-official-baseline.apk" "$GITHUB_WORKSPACE/GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk"
+      - name: Upload E4 UI and Android upgrade evidence
+        if: always() && (github.event.pull_request.number == 135 || github.event.pull_request.number == 161)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: 3gf-e4-evidence
+          path: ${{ runner.temp }}/e4/
+          if-no-files-found: error
+          retention-days: 14
       - name: Require E4 tests
-        if: always() && github.event.pull_request.number == 135
+        if: always() && (github.event.pull_request.number == 135 || github.event.pull_request.number == 161)
         run: |
           test "${{ steps.web.outcome }}" = success
           test "${{ steps.android.outcome }}" = success
