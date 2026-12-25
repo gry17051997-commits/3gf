@@ -326,7 +326,7 @@ export default function TelematicsApp(){
       if(state!=='active')return;
       try{
         const cfg=await getVehicleLocationConfig();
-        if(user.role==='locator'&&cfg.enabled===true)await ensureVehicleLocationTracking();
+        if(user.role==='locator'&&(cfg.enabled===true||cfg.trackingStatus==='consent-unconfirmed'))await ensureVehicleLocationTracking();
       }catch(e){setError(String(e?.message||'Nie udało się wznowić kontroli GPS.'));}
       refreshAll();
     });
@@ -406,7 +406,7 @@ export default function TelematicsApp(){
   const stopTracking=async()=>{
     setBusy(true);setError('');
     try{await stopVehicleLocationTracking();await refreshDiagnostics();}
-    catch(e){setError(String(e?.message||'Nie udało się zatrzymać GPS.'));}
+    catch(e){await refreshDiagnostics();setError(String(e?.message||'Nie udało się zatrzymać GPS.'));}
     finally{setBusy(false);}
   };
 
@@ -562,10 +562,10 @@ export default function TelematicsApp(){
       <TextInput value={deviceToken} onChangeText={v=>{setDeviceToken(v);setTokenSaved(false);}} placeholder="Token urządzenia" placeholderTextColor="#738197" secureTextEntry style={styles.input} autoCapitalize="none"/>
       <TouchableOpacity style={[styles.button,styles.secondary]} disabled={busy} onPress={saveToken}><Text style={styles.buttonText}>{tokenSaved?'TOKEN ZAPISANY':'ZAPISZ TOKEN URZĄDZENIA'}</Text></TouchableOpacity>
       <View style={styles.row}>
-        <TouchableOpacity style={[styles.button,{flex:1}]} disabled={busy||config.enabled===true} onPress={startTracking}><Text style={styles.buttonText}>{busy?'…':'URUCHOM GPS'}</Text></TouchableOpacity>
-        <TouchableOpacity style={[styles.button,styles.danger,{flex:1}]} disabled={busy||config.enabled!==true} onPress={stopTracking}><Text style={styles.buttonText}>ZATRZYMAJ</Text></TouchableOpacity>
+        <TouchableOpacity style={[styles.button,{flex:1}]} disabled={busy||config.enabled===true||config.trackingStatus==='stop-unconfirmed'} onPress={startTracking}><Text style={styles.buttonText}>{busy?'…':'URUCHOM GPS'}</Text></TouchableOpacity>
+        <TouchableOpacity style={[styles.button,styles.danger,{flex:1}]} disabled={busy||(config.enabled!==true&&!['consent-unconfirmed','legacy-unconfirmed','stop-unconfirmed'].includes(config.trackingStatus))} onPress={stopTracking}><Text style={styles.buttonText}>ZATRZYMAJ</Text></TouchableOpacity>
       </View>
-      <Text style={[styles.muted,config.enabled===true?styles.good:styles.warning]}>{config.enabled===true?'Śledzenie włączone':'Śledzenie wyłączone'}</Text>
+      <Text style={[styles.muted,config.enabled===true?styles.good:styles.warning]}>{config.enabled===true?'Śledzenie włączone':config.trackingStatus==='stop-unconfirmed'?'Nie potwierdzono trwałego STOP. Wysyłka wstrzymana w tej sesji; ponów STOP.':config.trackingStatus==='consent-unconfirmed'?'Brak trwałego potwierdzenia GPS. Wysyłka wstrzymana; możesz ponowić STOP.':config.trackingStatus==='legacy-unconfirmed'?'Po aktualizacji nie można potwierdzić poprzedniego START. Wysyłka wstrzymana.':'Śledzenie wyłączone'}</Text>
     </View>}
 
     <View style={styles.card}>
