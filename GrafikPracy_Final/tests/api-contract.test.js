@@ -35,7 +35,7 @@ test('trip list and trip detail response shapes match the active 3GF client', as
   const panel = await read('../TripHistoryPanel.js');
 
   assert.match(client, /apiGetGpsTrips\(vehicleId/);
-  assert.match(client, /trips:data\.trips\|\|\[\],warehouseStops:data\.warehouseStops\|\|\[\]/);
+  assert.match(client, /trips:data\.trips,warehouseStops:data\.warehouseStops\|\|\[\]/);
   assert.match(client, /apiGetGpsTrip\(vehicleId,tripId/);
   assert.match(client, /return matched\?data/);
   assert.match(backend, /app\.get\('\/api\/gps\/:vehicleId\/trips'/);
@@ -52,7 +52,8 @@ test('older trip-list responses without optional fields remain compatible', asyn
   const client = await read('../apiClient.js');
   assert.match(client, /String\(data\.vehicleId\|\|''\)/);
   assert.match(client, /String\(data\.registration\|\|''\)/);
-  assert.match(client, /trips:data\.trips\|\|\[\]/);
+  assert.match(client, /if\(!Array\.isArray\(data\?\.trips\)\)throw new Error\('HISTORY_INVALID_RESPONSE'\)/);
+  assert.match(client, /trips:data\.trips,/);
   assert.match(client, /warehouseStops:data\.warehouseStops\|\|\[\]/);
 });
 

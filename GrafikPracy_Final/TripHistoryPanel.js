@@ -22,6 +22,7 @@ const fmtDuration = seconds => {
 export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initialTripId='',isAdmin=false,warehouseGeo={}}) {
   const detailMapRef=useRef(null);
   const requestSequenceRef=useRef(0);
+  const clearEpochRef=useRef(0);
   const detailRequestSequenceRef=useRef(0);
   const initialTripHandledRef=useRef('');
   const [tripRows, setTrips] = useState([]);
@@ -49,6 +50,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
   const [historyFilterShift,setHistoryFilterShift]=useState('');
   const clearing=useRef(false);
   const resetHistory=()=>{
+    clearEpochRef.current++;
     requestSequenceRef.current++;
     detailRequestSequenceRef.current++;
     setLoading(false);
@@ -98,20 +100,23 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     loadTrips();
     const timer = setInterval(() => loadTrips(), 30000);
     return () => { active = false; loaderRef.current=null; requestSequenceRef.current++; detailRequestSequenceRef.current++; clearInterval(timer); };
-  }, [vehicleId,historyRange]);
+  }, [vehicleId,historyRange,isAdmin]);
   const stats = useMemo(()=>buildDriverStats(trips,statsPeriod,statsDriver),[trips,statsPeriod,statsDriver]);
   const refreshTrips = () => loaderRef.current?.(true);
   const clearHistory = () => {
     if (!isAdmin || !vehicleId) return;
     const owner=loaderRef.current;
-    const generation=requestSequenceRef.current;
+    const generation=clearEpochRef.current;
     Alert.alert(
       'Wyczyścić historię tras?',
       'Usuniesz wszystkie zapisane przejazdy i punkty GPS tego pojazdu. Tej operacji nie można cofnąć.',
       [
         {text:'Anuluj',style:'cancel'},
         {text:'Wyczyść historię',style:'destructive',onPress:async()=>{
-          if(!owner || owner!==loaderRef.current || generation!==requestSequenceRef.current || clearing.current)return;
+          if(!owner || owner!==loaderRef.current || generation!==clearEpochRef.current || clearing.current){
+            setError('Kontekst historii uległ zmianie. Ponów potwierdzenie, jeśli nadal chcesz wyczyścić historię.');
+            return;
+          }
           let reload=true;
           clearing.current=true;
           resetHistory();
