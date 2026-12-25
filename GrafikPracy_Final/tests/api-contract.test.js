@@ -35,7 +35,7 @@ test('trip list and trip detail response shapes match the active 3GF client', as
   const panel = await read('../TripHistoryPanel.js');
 
   assert.match(client, /apiGetGpsTrips\(vehicleId/);
-  assert.match(client, /trips:data\.trips\|\|\[\],warehouseStops:data\.warehouseStops\|\|\[\]/);
+  assert.match(client, /trips:data\.trips,warehouseStops:data\.warehouseStops\|\|\[\]/);
   assert.match(client, /apiGetGpsTrip\(vehicleId,tripId/);
   assert.match(client, /return matched\?data/);
   assert.match(backend, /app\.get\('\/api\/gps\/:vehicleId\/trips'/);
@@ -45,14 +45,17 @@ test('trip list and trip detail response shapes match the active 3GF client', as
   assert.match(tripHistory, /shiftNumber: rows\[0\]\?\.shift_number/);
   assert.match(backend, /app\.get\('\/api\/gps\/:vehicleId\/trips\/:tripId'/);
   assert.match(backend, /matchedSegments:matching\.matchedSegments/);
-  assert.match(panel, /setWarehouseStops\(data\.warehouseStops\s*\|\|\s*\[\]\)/);
+  assert.match(panel, /const stops=data\.warehouseStops \?\? \[\]/);
+  assert.match(panel, /!data\.trips\.every\(belongsToVehicle\) \|\| !stops\.every\(belongsToVehicle\)/);
+  assert.match(panel, /setWarehouseStops\(stops\)/);
 });
 
 test('older trip-list responses without optional fields remain compatible', async () => {
   const client = await read('../apiClient.js');
   assert.match(client, /String\(data\.vehicleId\|\|''\)/);
   assert.match(client, /String\(data\.registration\|\|''\)/);
-  assert.match(client, /trips:data\.trips\|\|\[\]/);
+  assert.match(client, /if\(!Array\.isArray\(data\?\.trips\)\)throw new Error\('HISTORY_INVALID_RESPONSE'\)/);
+  assert.match(client, /trips:data\.trips,/);
   assert.match(client, /warehouseStops:data\.warehouseStops\|\|\[\]/);
 });
 
@@ -62,3 +65,4 @@ test('trip-history clearing remains an authenticated administrator-only operatio
   assert.match(client, /apiClearGpsTripHistory\(vehicleId\)\{return api\('\/gps\/'.+method:'DELETE'/);
   assert.match(backend, /app\.delete\('\/api\/gps\/:vehicleId\/trips',auth,admin,clearGpsTripHistory\)/);
 });
+
