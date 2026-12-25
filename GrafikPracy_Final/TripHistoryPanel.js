@@ -85,8 +85,12 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
         const data = await apiGetGpsTrips(vehicleId,{range:historyRange});
         if (active && requestId===requestSequenceRef.current) {
           if(String(data.vehicleId||'')!==String(vehicleId)) throw new Error('HISTORY_VEHICLE_MISMATCH');
-          if(!Array.isArray(data.trips)) throw new Error('HISTORY_INVALID_RESPONSE');
-          setTrips(data.trips); setWarehouseStops(data.warehouseStops || []); setLoadedKey(contextKey); setHistoryError('');
+          const stops=data.warehouseStops ?? [];
+          if(!Array.isArray(data.trips) || !Array.isArray(stops)) throw new Error('HISTORY_INVALID_RESPONSE');
+          // The envelope alone is insufficient: never display rows or statistics from another vehicle.
+          const belongsToVehicle=row=>row && String(row.vehicleId??'')===String(vehicleId);
+          if(!data.trips.every(belongsToVehicle) || !stops.every(belongsToVehicle)) throw new Error('HISTORY_VEHICLE_MISMATCH');
+          setTrips(data.trips); setWarehouseStops(stops); setLoadedKey(contextKey); setHistoryError('');
         }
       } catch (e) {
         if (active && requestId===requestSequenceRef.current && !denied(e)) setHistoryError(e?.message==='HISTORY_VEHICLE_MISMATCH'?'Serwer zwrócił historię innego pojazdu. Dane zostały zablokowane.':String(e?.message || 'Nie udało się pobrać historii tras'));
@@ -107,32 +111,38 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     if (!isAdmin || !vehicleId) return;
     const owner=loaderRef.current;
     const generation=clearEpochRef.current;
-    Alert.alert(
-      'Wyczyścić historię tras?',
-      'Usuniesz wszystkie zapisane przejazdy i punkty GPS tego pojazdu. Tej operacji nie można cofnąć.',
-      [
-        {text:'Anuluj',style:'cancel'},
-        {text:'Wyczyść historię',style:'destructive',onPress:async()=>{
-          if(!owner || owner!==loaderRef.current || generation!==clearEpochRef.current || clearing.current){
-            setError('Kontekst historii uległ zmianie. Ponów potwierdzenie, jeśli nadal chcesz wyczyścić historię.');
-            return;
-          }
-          let reload=true;
-          clearing.current=true;
-          resetHistory();
-          setRefreshing(true);
-          try {
-            await apiClearGpsTripHistory(vehicleId);
-          } catch (e) {
-            if(owner===loaderRef.current && denied(e))reload=false;
-            else if(owner===loaderRef.current)setError(String(e?.message || 'Nie udało się wyczyścić historii tras'));
-          } finally {
-            clearing.current=false;
-            if(reload)await loaderRef.current?.(true);
-          }
-        }}
-      ]
-    );
+    const title='Wyczyścić historię tras?';
+    const message='Usuniesz wszystkie zapisane przejazdy i punkty GPS tego pojazdu. Tej operacji nie można cofnąć.';
+    const confirmClear=async()=>{
+      if(!owner || owner!==loaderRef.current || generation!==clearEpochRef.current || clearing.current){
+        setError('Kontekst historii uległ zmianie. Ponów potwierdzenie, jeśli nadal chcesz wyczyścić historię.');
+        return;
+      }
+      let reload=true;
+      clearing.current=true;
+      resetHistory();
+      setRefreshing(true);
+      try {
+        await apiClearGpsTripHistory(vehicleId);
+      } catch (e) {
+        if(owner===loaderRef.current && denied(e))reload=false;
+        else if(owner===loaderRef.current)setError(String(e?.message || 'Nie udało się wyczyścić historii tras'));
+      } finally {
+        clearing.current=false;
+        if(reload)await loaderRef.current?.(true);
+      }
+    };
+    if(Platform.OS==='web'){
+      // React Native Web does not implement Alert.alert. Require explicit browser confirmation.
+      if(typeof window!=='undefined' && typeof window.confirm==='function' && window.confirm(title+'\n\n'+message)){
+        return confirmClear();
+      }
+      return;
+    }
+    Alert.alert(title,message,[
+      {text:'Anuluj',style:'cancel'},
+      {text:'Wyczyść historię',style:'destructive',onPress:confirmClear}
+    ]);
   };
   const openTrip = async trip => {
     const tripId=String(typeof trip==='string'?trip:trip?.id||'');
@@ -295,3 +305,4 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     </Modal>
   </View>;
 }
+

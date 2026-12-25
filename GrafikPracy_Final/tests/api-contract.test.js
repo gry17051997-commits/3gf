@@ -45,7 +45,9 @@ test('trip list and trip detail response shapes match the active 3GF client', as
   assert.match(tripHistory, /shiftNumber: rows\[0\]\?\.shift_number/);
   assert.match(backend, /app\.get\('\/api\/gps\/:vehicleId\/trips\/:tripId'/);
   assert.match(backend, /matchedSegments:matching\.matchedSegments/);
-  assert.match(panel, /setWarehouseStops\(data\.warehouseStops\s*\|\|\s*\[\]\)/);
+  assert.match(panel, /const stops=data\.warehouseStops \?\? \[\]/);
+  assert.match(panel, /!data\.trips\.every\(belongsToVehicle\) \|\| !stops\.every\(belongsToVehicle\)/);
+  assert.match(panel, /setWarehouseStops\(stops\)/);
 });
 
 test('older trip-list responses without optional fields remain compatible', async () => {
@@ -63,3 +65,4 @@ test('trip-history clearing remains an authenticated administrator-only operatio
   assert.match(client, /apiClearGpsTripHistory\(vehicleId\)\{return api\('\/gps\/'.+method:'DELETE'/);
   assert.match(backend, /app\.delete\('\/api\/gps\/:vehicleId\/trips',auth,admin,clearGpsTripHistory\)/);
 });
+
