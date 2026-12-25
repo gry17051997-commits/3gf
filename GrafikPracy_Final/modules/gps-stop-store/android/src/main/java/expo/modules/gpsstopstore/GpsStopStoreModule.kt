@@ -34,6 +34,16 @@ class GpsStopStoreModule : Module() {
       }
     }
 
+    AsyncFunction("revoke") {
+      synchronized(lock) {
+        val file = store()
+        val base = file.baseFile
+        file.delete()
+        check(!base.exists() && !File(base.path + ".bak").exists() &&
+          !File(base.path + ".new").exists()) { "GPS_CONSENT_REVOKE_NOT_CONFIRMED" }
+      }
+    }
+
     AsyncFunction("write") { generation: String, enabled: Boolean ->
       require(generation.isNotBlank() && generation.length <= 128)
       val bytes = JSONObject().put("version", 1).put("generation", generation)

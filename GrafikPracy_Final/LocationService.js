@@ -8,7 +8,7 @@ import {buildGpsPointId,normalizePendingGpsQueue,normalizePendingGpsQueueSegment
 import {readQueueSegmentsFromIndex,persistQueueSegmentsTransaction} from './locationQueueStorage';
 import {createLocationOptions} from './locationOptions';
 import {evaluateTrackingHealth} from './locationRecoveryPolicy';
-import {readTrackingConsent,writeTrackingConsent,createTrackingGeneration} from './trackingConsentStore';
+import {readTrackingConsent,writeTrackingConsent,revokeTrackingConsent,createTrackingGeneration} from './trackingConsentStore';
 import {evaluateTrackingStart,evaluateTrackingPermissions,evaluateTrackingTaskTransition,shouldStopTrackingTask} from './locationLifecyclePolicy';
 export {normalizeVehicleId} from './locationGeo';
 
@@ -176,6 +176,8 @@ let trackingStopped=false;
 let stopUnconfirmed=false;
 let pendingStops=0;
 let stateWrites=Promise.resolve();
+// The current-position cache cannot block durable consent revocation.
+let currentWrite=Promise.resolve();
 const activeEpoch=epoch=>epoch===trackingEpoch && !trackingStopped;
 function writeTrackingState(operation){
   const run=stateWrites.then(operation);
@@ -300,11 +302,11 @@ async function saveLocationInternal(location,epoch){
       const moved=previous?distanceMeters(previous,payload):Infinity;
       const historyAt=Number(previous?.historyAt||0);
       local.historyAt=!previous||moved>=80||now-historyAt>=120000?now:historyAt;
-      await writeTrackingState(async()=>{
-        if((await hasTrackingConsent(await getConfig())) && activeEpoch(epoch)){
-          await AsyncStorage.setItem(LOCATION_CURRENT_KEY,JSON.stringify(local));
-        }
-      });
+      if(activeEpoch(epoch) && (await hasTrackingConsent(await getConfig())) && activeEpoch(epoch)){
+        const write=AsyncStorage.setItem(LOCATION_CURRENT_KEY,JSON.stringify(local));
+        currentWrite=write.catch(()=>{});
+        await write;
+      }
     }
   }catch(error){
     const message=String(error?.message||error||'unknown');
@@ -418,7 +420,14 @@ async function persistStop(){
       const verified=await readTrackingConsent();
       if(verified?.version!==1||verified.generation!==generation||verified.enabled!==false)throw Error('STOP_NATIVE_NOT_CONFIRMED');
       return {confirmed:true};
-    }catch(error){return {confirmed:false,error};}
+    }catch(error){
+      // A full store may still allow the old authorization record to be removed.
+      try{
+        await revokeTrackingConsent();
+        if(await readTrackingConsent()!==null)throw Error('STOP_NATIVE_REVOKE_NOT_CONFIRMED');
+        return {confirmed:true,error};
+      }catch{return {confirmed:false,error};}
+    }
   })();
   const configStop=(async()=>{
     const old=await getConfig();
@@ -450,19 +459,22 @@ export async function stopVehicleLocationTracking(){
   pendingStops++;
   let completed=false;
   try{
-    await writeTrackingState(async()=>{
-      try{
-        await persistStop();
-      }finally{
+    try{
+      await writeTrackingState(async()=>{
         try{
+          await persistStop();
+        }finally{
           const running=Platform.OS!=='web'&&await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME);
           if(shouldStopTrackingTask({platform:Platform.OS,running}))await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
-        }finally{
-          await AsyncStorage.removeItem(LOCATION_CURRENT_KEY);
         }
-      }
-      stopUnconfirmed=false;
-    });
+      });
+    }finally{
+      // Epoch invalidation prevents new current writes. Wait only for an already
+      // dispatched write before removing the cache, after consent is revoked.
+      await currentWrite;
+      await AsyncStorage.removeItem(LOCATION_CURRENT_KEY);
+    }
+    stopUnconfirmed=false;
     completed=true;
   }finally{
     if(!completed)stopUnconfirmed=true;

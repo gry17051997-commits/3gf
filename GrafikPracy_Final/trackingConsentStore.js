@@ -18,3 +18,6 @@ export async function writeTrackingConsent(record){
   if(record?.version!==1||typeof record.generation!=='string'||!record.generation||typeof record.enabled!=='boolean')throw new Error('GPS_CONSENT_INVALID');
   await moduleOrThrow().write(record.generation,record.enabled);
 }
+export async function revokeTrackingConsent(){
+  await moduleOrThrow().revoke();
+}

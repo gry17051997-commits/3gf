@@ -16,6 +16,7 @@ async function boot(bytes,apiPostGps,hooks={}){
   const scope={
     readTrackingConsent:async()=>{await hooks.beforeConsentRead?.();return durable.record;},
     writeTrackingConsent:async record=>{await hooks.beforeConsentWrite?.(record);durable.record={...record};},
+    revokeTrackingConsent:async()=>{await hooks.beforeConsentRevoke?.();if(!hooks.leaveConsentOnRevoke)durable.record=null;},
     createTrackingGeneration:()=>`g-${++bootId}`,
     ...await import('../locationLifecyclePolicy.js'),
     ...await import("../locationRecoveryPolicy.js"),
@@ -204,7 +205,7 @@ test('ENOSPC fallback survives headless restart with queue intact',async()=>{
 test('no durable STOP claim if deletion also fails',async()=>{
   const bytes=seed();
   const fail=k=>{if(k===config)throw Error('ENOSPC');};
-  const client=await boot(bytes,null,{beforeWrite:fail,beforeRemove:fail,beforeConsentWrite:()=>{throw Error('ENOSPC');}});
+  const client=await boot(bytes,null,{beforeWrite:fail,beforeRemove:fail,beforeConsentWrite:()=>{throw Error('ENOSPC');},beforeConsentRevoke:()=>{throw Error('ENOSPC');}});
   await assert.rejects(client.stop(),/STOP_NOT_PERSISTED/);
   assert.equal(JSON.parse(bytes.get(config)).enabled,true);
   assert.equal(client.stopped(),true);
@@ -256,7 +257,7 @@ for(const record of [null,{version:1,generation:'g2',enabled:true},{version:1,ge
 
 test('failed native STOP write plus verified JS disable never resumes after fresh boot',async()=>{
   const bytes=seed(), calls=[], durable={record:{version:1,generation:'g1',enabled:true}};
-  const client=await boot(bytes,async p=>calls.push(p.pointId),{durable,beforeConsentWrite:()=>{throw Error('IO');}});
+  const client=await boot(bytes,async p=>calls.push(p.pointId),{durable,beforeConsentWrite:()=>{throw Error('IO');},beforeConsentRevoke:()=>{throw Error('IO');}});
   await client.add(point(1),'A');
   await assert.rejects(client.stop(),/STOP_NATIVE_WRITE_FAILED/);
   assert.equal(JSON.parse(bytes.get(config)).enabled,false);
@@ -278,7 +279,7 @@ test('legacy enabled flag without generation cannot authorize tracking',async()=
 
 test('double independent persistence failure is reported as unconfirmed, not stopped',async()=>{
   const bytes=seed(), fail=k=>{if(k===config)throw Error('ENOSPC');};
-  const client=await boot(bytes,null,{beforeWrite:fail,beforeRemove:fail,beforeConsentWrite:()=>{throw Error('ENOSPC');}});
+  const client=await boot(bytes,null,{beforeWrite:fail,beforeRemove:fail,beforeConsentWrite:()=>{throw Error('ENOSPC');},beforeConsentRevoke:()=>{throw Error('ENOSPC');}});
   await assert.rejects(client.stop(),/STOP_NOT_PERSISTED/);
   assert.equal((await client.config()).trackingStatus,'stop-unconfirmed');
 });
@@ -309,4 +310,79 @@ test('JS disables independently while native STOP persistence is delayed',async(
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(JSON.parse(bytes.get(config)).enabled,false);
   }finally{gate.release();await stopping;}
+});
+
+test('STOP persists consent and stops the task while a current-position write is pending',async()=>{
+  const bytes=seed(), gate=barrier(), durable={record:{version:1,generation:'g1',enabled:true}};
+  const client=await boot(bytes,async()=>({ok:true}),{
+    durable,beforeWrite:key=>key===current?gate.hold():undefined
+  });
+  const saving=client.save(fix(1));
+  await gate.entered;
+  const stopping=client.stop();
+  try{
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(durable.record.enabled,false);
+    assert.equal(JSON.parse(bytes.get(config)).enabled,false);
+    assert.equal(client.stopped(),true);
+
+    const sent=[];
+    const reopened=await boot(new Map(bytes),async p=>sent.push(p.pointId),{durable});
+    await reopened.save(fix(2));
+    assert.deepEqual(sent,[]);
+  }finally{
+    gate.release();
+    await Promise.all([saving,stopping]);
+  }
+  assert.equal(bytes.has(current),false);
+});
+
+for(const leaveConsentOnRevoke of [false,true]){
+  test('native STOP fallback verifies deletion, residual old record: '+leaveConsentOnRevoke,async()=>{
+    const bytes=seed(), calls=[], durable={record:{version:1,generation:'g1',enabled:true}};
+    const fail=k=>{if(k===config)throw Error('ENOSPC');};
+    const client=await boot(bytes,async p=>calls.push(p.pointId),{
+      durable,beforeWrite:fail,beforeRemove:fail,
+      beforeConsentWrite:()=>{throw Error('ENOSPC');},leaveConsentOnRevoke
+    });
+    await client.add(point(1),'A');
+    await assert.rejects(client.stop(),leaveConsentOnRevoke?/STOP_NOT_PERSISTED/:/STOP_CONFIG_WRITE_FAILED/);
+    assert.equal(client.stopped(),true);
+    if(leaveConsentOnRevoke){
+      assert.equal(durable.record.enabled,true);
+      assert.equal((await client.config()).trackingStatus,'stop-unconfirmed');
+    }else{
+      assert.equal(durable.record,null);
+      const reopened=await boot(new Map(bytes),async p=>calls.push(p.pointId),{durable});
+      await reopened.save(fix(2));
+      assert.equal((await reopened.ensure()).ok,false);
+      assert.deepEqual(calls,[]);
+      assert.deepEqual((await reopened.items()).map(i=>i.payload.pointId),['P1']);
+    }
+  });
+}
+
+test('a late failed current write cannot cancel a persisted STOP',async()=>{
+  const bytes=seed(), gate=barrier(), durable={record:{version:1,generation:'g1',enabled:true}};
+  const client=await boot(bytes,async()=>({ok:true}),{
+    durable,beforeWrite:async key=>{
+      if(key===current){
+        await gate.hold();
+        throw Error('current-write-failed');
+      }
+    }
+  });
+  const saving=client.save(fix(1));
+  await gate.entered;
+  const stopping=client.stop();
+  try{
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(durable.record.enabled,false);
+    assert.equal(client.stopped(),true);
+  }finally{
+    gate.release();
+    await Promise.all([saving,stopping]);
+  }
+  assert.equal(bytes.has(current),false);
+  assert.equal(JSON.parse(bytes.get(config)).enabled,false);
 });
