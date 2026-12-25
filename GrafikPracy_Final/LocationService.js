@@ -163,52 +163,90 @@ function withLocalQueue(operation){
   return run;
 }
 
+let uploadGeneration=0;
+let uploadStopped=false;
 let gpsQueueFlushPromise=null;
-const flushPendingGpsQueue=async(token,vehicleId)=>{
-  if(gpsQueueFlushPromise)return gpsQueueFlushPromise;
-  gpsQueueFlushPromise=(async()=>{
-    const normalizedVehicleId=normalizeVehicleId(vehicleId);
-    const matches=item=>normalizeVehicleId(item.vehicleId)===normalizedVehicleId;
-    await patchDiagnostics({lastQueueFlushAttemptAt:Date.now()});
-    for(let sent=0;sent<MAX_GPS_QUEUE_FLUSH_PER_PASS;sent++){
-      const item=await withLocalQueue(async()=>{
-        const state=await readPendingGpsQueueSegments();
-        for(const segment of state.segments){
-          const first=segment.items.find(matches);
-          if(first)return first;
-        }
-      });
-      if(!item)return true;
-      const at=Date.now();
-      if(Number(item.nextAttemptAt||0)>at)return false;
-      const pointId=item.payload.pointId;
-      try{
-        await apiPostGps(item.payload,token);
-      }catch(error){
-        await withLocalQueue(async()=>{
-          const state=await readPendingGpsQueueSegments();
-          const attempts=Number(item.attempts||0)+1;
-          const delay=getGpsQueueRetryDelay(attempts,GPS_QUEUE_RETRY_BASE_MS,GPS_QUEUE_RETRY_MAX_MS);
-          const updated=updatePendingGpsQueueSegmentItem(state.segments,normalizedVehicleId,pointId,{attempts,nextAttemptAt:at+delay,lastErrorAt:at});
-          if(updated.updated)await writePendingGpsQueueSegments(updated.segments,state.segments);
-        });
-        await patchDiagnostics({lastQueueUploadError:String(error?.message||error||'unknown').slice(0,240),lastQueueUploadErrorAt:at,pendingGpsQueueRetries:(Number((await getLocationDiagnostics()).pendingGpsQueueRetries)||0)+1});
-        return false;
+let requestedFlush=null;
+
+async function canUpload({token,vehicleId,generation}){
+  if(uploadStopped || generation!==uploadGeneration)return false;
+  const cfg=await getConfig();
+  return cfg.enabled===true && !!cfg.vehicleId &&
+    normalizeVehicleId(cfg.vehicleId)===normalizeVehicleId(vehicleId) &&
+    await getLocationDeviceToken()===token && generation===uploadGeneration;
+}
+
+async function flushPass(context){
+  const {token,vehicleId}=context;
+  const normalizedVehicleId=normalizeVehicleId(vehicleId);
+  const matches=item=>normalizeVehicleId(item.vehicleId)===normalizedVehicleId;
+  await patchDiagnostics({lastQueueFlushAttemptAt:Date.now()});
+  for(let sent=0;sent<MAX_GPS_QUEUE_FLUSH_PER_PASS;sent++){
+    const item=await withLocalQueue(async()=>{
+      const state=await readPendingGpsQueueSegments();
+      for(const segment of state.segments){
+        const first=segment.items.find(matches);
+        if(first)return first;
       }
-      // A callback may have appended more points since selection.
+    });
+    if(!item)return 'empty';
+    if(!await canUpload(context) || context.generation!==uploadGeneration)return 'blocked';
+    const at=Date.now();
+    if(Number(item.nextAttemptAt||0)>at)return 'blocked';
+    const pointId=item.payload.pointId;
+    try{
+      await apiPostGps(item.payload,token);
+    }catch(error){
       await withLocalQueue(async()=>{
         const state=await readPendingGpsQueueSegments();
-        const removed=removePendingGpsQueueSegmentItem(state.segments,normalizedVehicleId,item.payload.pointId);
-        if(!removed.removed)throw new Error('GPS_QUEUE_ACK_ITEM_NOT_FOUND');
-        await writePendingGpsQueueSegments(removed.segments,state.segments);
+        const attempts=Number(item.attempts||0)+1;
+        const delay=getGpsQueueRetryDelay(attempts,GPS_QUEUE_RETRY_BASE_MS,GPS_QUEUE_RETRY_MAX_MS);
+        const updated=updatePendingGpsQueueSegmentItem(state.segments,normalizedVehicleId,pointId,{attempts,nextAttemptAt:at+delay,lastErrorAt:at});
+        if(updated.updated)await writePendingGpsQueueSegments(updated.segments,state.segments);
       });
-      await patchDiagnostics({lastQueueUploadAt:Date.now(),lastSuccessfulQueueFlushAt:Date.now(),lastQueueUploadError:null});
+      await patchDiagnostics({lastQueueUploadError:String(error?.message||error||'unknown').slice(0,240),lastQueueUploadErrorAt:at,pendingGpsQueueRetries:(Number((await getLocationDiagnostics()).pendingGpsQueueRetries)||0)+1});
+      return 'blocked';
     }
-    const state=await withLocalQueue(readPendingGpsQueueSegments);
-    return !state.segments.some(segment=>segment.items.some(matches));
+    // A callback may have appended more points since selection.
+    await withLocalQueue(async()=>{
+      const state=await readPendingGpsQueueSegments();
+      const removed=removePendingGpsQueueSegmentItem(state.segments,normalizedVehicleId,item.payload.pointId);
+      if(!removed.removed)throw new Error('GPS_QUEUE_ACK_ITEM_NOT_FOUND');
+      await writePendingGpsQueueSegments(removed.segments,state.segments);
+    });
+    await patchDiagnostics({lastQueueUploadAt:Date.now(),lastSuccessfulQueueFlushAt:Date.now(),lastQueueUploadError:null});
+  }
+  return 'full';
+}
+
+// Coalesce arrivals while HTTP is pending. Clear ownership in the same turn
+// as the final request check so a late enqueue cannot join a finished pass.
+function flushPendingGpsQueue(context){
+  requestedFlush=context;
+  if(gpsQueueFlushPromise)return gpsQueueFlushPromise;
+  gpsQueueFlushPromise=(async()=>{
+    try{
+      while(requestedFlush){
+        const current=requestedFlush;
+        requestedFlush=null;
+        const result=await flushPass(current);
+        if(result==='blocked'){
+          // An error or backoff ends this sender even if more fixes arrived.
+          if(!requestedFlush || (requestedFlush.generation===current.generation &&
+            requestedFlush.token===current.token && requestedFlush.vehicleId===current.vehicleId))return;
+        }
+        if(result==='full'){
+          requestedFlush=requestedFlush || current;
+          await new Promise(resolve=>setTimeout(resolve,0));
+        }
+      }
+    }finally{
+      requestedFlush=null;
+      gpsQueueFlushPromise=null;
+    }
   })();
-  try{return await gpsQueueFlushPromise;}finally{gpsQueueFlushPromise=null;}
-};
+  return gpsQueueFlushPromise;
+}
 export const setLocationDeviceToken=async token=>{const value=String(token||'').trim();if(value)await AsyncStorage.setItem(LOCATION_DEVICE_TOKEN_KEY,value);else await AsyncStorage.removeItem(LOCATION_DEVICE_TOKEN_KEY);return value;};
 
 
@@ -266,13 +304,18 @@ async function persistLocation(location){
 }
 
 async function saveLocation(location){
+  const generation=uploadGeneration;
+  if(uploadStopped)return;
   const saved=await withLocalQueue(()=>persistLocation(location));
-  if(!saved)return;
+  if(!saved || generation!==uploadGeneration)return;
   const {deviceToken,cfg}=saved;
-  try{await flushPendingGpsQueue(deviceToken,cfg.vehicleId);}catch(error){
+  const context={token:deviceToken,vehicleId:cfg.vehicleId,generation};
+  try{await flushPendingGpsQueue(context);}catch(error){
     await patchDiagnostics({lastQueueFlushError:String(error?.message||error).slice(0,240),lastQueueFlushErrorAt:Date.now()});
   }
-  return withLocalQueue(()=>recordSentLocation(saved));
+  return withLocalQueue(async()=>{
+    if(await canUpload(context))await recordSentLocation(saved);
+  });
 }
 
 async function recordSentLocation({payload,cfg,now}){
@@ -325,6 +368,7 @@ export async function saveVehicleLocationAssignment(registration){
 }
 
 export async function startVehicleLocationTracking({vehicleId,registration}={}){
+  const generation=uploadGeneration;
   const preflight=evaluateTrackingStart({platform:Platform.OS,appActive:AppState.currentState==='active',apiConfigured:Boolean(API_BASE_URL)});
   if(!preflight.ok && preflight.reason!=='device-not-assigned')return preflight;
   const token=await getLocationDeviceToken();
@@ -355,6 +399,8 @@ export async function startVehicleLocationTracking({vehicleId,registration}={}){
   if(!alreadyRunning || old.optionsVersion!==LOCATION_OPTIONS_VERSION){
     await Location.startLocationUpdatesAsync(LOCATION_TASK_NAME,LOCATION_OPTIONS);
   }
+  if(generation!==uploadGeneration)return {ok:false,reason:"disabled"};
+  uploadStopped=false;
   try{await saveLocation(await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Highest,mayShowUserSettingsDialog:true}));}catch(e){console.log('LOCATION_INITIAL_FIX_ERROR',e);}
   const startedAt=Date.now();
   await patchDiagnostics({lastTrackingStartedAt:startedAt,lastManualStartAt:startedAt,lastStartError:null});
@@ -362,11 +408,13 @@ export async function startVehicleLocationTracking({vehicleId,registration}={}){
 }
 
 export async function stopVehicleLocationTracking(){
+  uploadStopped=true;
+  uploadGeneration++;
   const running=Platform.OS!=='web'&&await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME);
   if(shouldStopTrackingTask({platform:Platform.OS,running}))await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
   const old=await getConfig();
   await AsyncStorage.setItem(LOCATION_CONFIG_KEY,JSON.stringify({...old,enabled:false}));
-  await AsyncStorage.removeItem(LOCATION_CURRENT_KEY);
+  await withLocalQueue(()=>AsyncStorage.removeItem(LOCATION_CURRENT_KEY));
 }
 
 async function ensureVehicleLocationTrackingInternal() {

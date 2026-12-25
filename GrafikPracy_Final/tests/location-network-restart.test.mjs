@@ -4,6 +4,7 @@ import {copyFileSync, mkdtempSync, readFileSync, writeFileSync, rmSync} from 'no
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import * as policy from '../locationQueuePolicy.js';
+import {shouldStopTrackingTask} from '../locationLifecyclePolicy.js';
 import * as geo from '../locationGeo.js';
 import {createLocationOptions} from '../locationOptions.js';
 
@@ -26,13 +27,14 @@ async function boot(file, apiPostGps, now) {
       async removeItem(k){ bytes.delete(k); persist(); }
     },
     Date:class extends Date { static now(){ return now; } },
-    Platform:{OS:'android'}, Location:{Accuracy:{High:1}},
+    Platform:{OS:'android'}, Location:{Accuracy:{High:1},hasStartedLocationUpdatesAsync:async()=>false},shouldStopTrackingTask,setTimeout,
     TaskManager:{isTaskDefined:()=>false, defineTask:(_,fn)=>{task=fn;}},
     API_BASE_URL:'https://synthetic.invalid', apiPostGps, ...geo, ...policy,
     ...await import('../locationQueueStorage.js?network='+ ++bootId), createLocationOptions
   };
-  const read = new Function(...Object.keys(scope), source+'\nreturn readPendingGpsQueueSegments;')(...Object.values(scope));
+  const {read,stop} = new Function(...Object.keys(scope), source+'\nreturn {read:readPendingGpsQueueSegments,stop:stopVehicleLocationTracking};')(...Object.values(scope));
   return {
+    stop,store:scope.AsyncStorage,
     send:(...numbers)=>task({data:{locations:numbers.map(sample)}}),
     items:async()=> (await read()).segments.flatMap(s=>s.items),
     pending:async()=> (await read()).segments.flatMap(s=>s.items.map(i=>i.payload.pointId))
@@ -157,4 +159,57 @@ for(const batch of [true,false]){
       assert.deepEqual(requests,failed?[ids[0]]:ids);
     });
   }
+}
+
+for(const mode of ['drain','failure','stop','vehicle','token']){
+  test('late intake at the 20th POST: '+mode,{timeout:10000},async t=>{
+    const dir=mkdtempSync(join(tmpdir(),'gps-pass-'));
+    t.after(()=>rmSync(dir,{recursive:true,force:true}));
+    const file=join(dir,'storage.json');
+    const config='3gf-location-config-v2',token='3gf-location-device-token-v1';
+    const points=Array.from({length:42},(_,i)=>sample(i+1));
+    const keys=points.map(p=>policy.buildGpsPointId({...p.coords,observedAt:p.timestamp}));
+    const backlog=points.slice(0,19).map((p,i)=>({
+      vehicleId:'A',payload:{...p.coords,observedAt:p.timestamp,pointId:keys[i]}
+    }));
+    writeFileSync(file,JSON.stringify([
+      [config,JSON.stringify({enabled:true,vehicleId:'A'})],[token,'synthetic'],
+      [prefix+'v1',JSON.stringify(backlog)]
+    ]));
+    const gate=barrier(),calls=[];
+    let active=0,peak=0;
+    const client=await boot(file,async p=>{
+      peak=Math.max(peak,++active);
+      calls.push(p.pointId);
+      try{
+        if(calls.length===20){
+          await gate.hold();
+          if(mode==='failure')throw Error('offline');
+        }
+        return {ok:true,pointId:p.pointId};
+      }finally{active--;}
+    },points[41].timestamp);
+    const work=[client.send(20)];
+    await gate.entered;
+    try{
+      work.push(client.send(...Array.from({length:22},(_,i)=>21+i)));
+      await new Promise(resolve=>setImmediate(resolve));
+      assert.deepEqual(await client.pending(),keys.slice(19));
+      if(mode==='stop')await client.stop();
+      if(mode==='vehicle')await client.store.setItem(config,JSON.stringify({enabled:true,vehicleId:'B'}));
+      if(mode==='token')await client.store.setItem(token,'replacement');
+    }finally{
+      gate.release();
+      await Promise.all(work);
+    }
+    assert.equal(peak,1);
+    assert.deepEqual(calls,mode==='drain'?keys:keys.slice(0,20));
+    assert.deepEqual(await client.pending(),mode==='drain'?[]:keys.slice(mode==='failure'?19:20));
+    if(mode==='failure'){
+      await client.send(42);
+      assert.equal(calls.length,20);
+      assert.equal((await client.items())[0].attempts,1);
+    }
+    if(mode==='stop')assert.equal(await client.store.getItem('3gf-location-current-v2'),null);
+  });
 }
