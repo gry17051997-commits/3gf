@@ -158,8 +158,8 @@ jobs:
             exit 1
           fi
           # Marker only after independent exact-source CI, central API/WWW compatibility,
-          # RELEASE_GATE.md physical phone GPS/offline/restart/ACK proof, and rollback readiness.
-          # The issuing role must be independently authorized; never self-approve or substitute emulator evidence.
+          # and rollback readiness. The issuing role must be independently authorized; never self-approve.
+          # Physical-phone verification is tracked separately after the official APK is published.
           # Public repository GET endpoints require no token or added workflow permissions.
           PR_JSON="$(curl --fail --silent --show-error --max-time 10 --proto '=https' "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$RELEASE_PR")"
           MERGED_AT="$(jq -er --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" --argjson pr "$RELEASE_PR" '

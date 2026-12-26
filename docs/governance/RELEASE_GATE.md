@@ -10,9 +10,14 @@
 - [ ] versionName i versionCode wyższe od zainstalowanej wersji.
 - [ ] Aktualizacja in-place na emulatorze przechodzi.
 - [ ] CodeQL zielony.
-- [ ] Test rzeczywistego telefonu: tracking w tle, utrata sieci, restart i ponowne wysłanie kolejki.
 - [ ] Deploy WWW nie nadpisuje witryny Grafiku Pracy.
 - [ ] Rollback gotowy.
+
+## Weryfikacja fizyczna po publikacji
+
+Zgodnie z decyzją Pawła z 26.12.2026 najpierw publikujemy oficjalny APK. Test na fizycznym telefonie i potwierdzenie użytkownika nie są warunkami publikacji. Do czasu rzeczywistej weryfikacji status testu to **oczekujący po wydaniu**.
+
+- [ ] Na oficjalnym APK sprawdzono tracking w tle, utratę sieci, restart urządzenia oraz ponowne wysłanie kolejki.
 
 ## Stan 2026-12-16
 
