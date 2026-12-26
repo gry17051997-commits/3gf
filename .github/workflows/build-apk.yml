@@ -9,6 +9,10 @@ on:
       - "GrafikPracy_Final/app.json"
       - ".github/workflows/build-apk.yml"
 
+concurrency:
+  group: 3gf-official-apk-release
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -106,19 +110,94 @@ jobs:
         id: release_tag
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
+          set -euo pipefail
           RELEASE_TAG="v${{ steps.app_version.outputs.value }}"
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            if [ "${{ steps.app_version.outputs.changed }}" = "true" ]; then
-              echo "::error::Release $RELEASE_TAG already exists. Refusing to overwrite a published APK."
+          RELEASE_COUNT="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate |
+            jq -sr --arg tag "$RELEASE_TAG" 'if length>0 and all(.[]; type=="array") then
+              [.[][] | select(.tag_name==$tag)] | length else error("Invalid release list") end')"
+          TAG_COUNT="$(gh api "repos/$GITHUB_REPOSITORY/tags?per_page=100" --paginate |
+            jq -sr --arg tag "$RELEASE_TAG" 'if length>0 and all(.[]; type=="array") then
+              [.[][] | select(.name==$tag)] | length else error("Invalid tag list") end')"
+          if ! [[ "$RELEASE_COUNT" =~ ^[01]$ && "$TAG_COUNT" =~ ^[01]$ ]]; then
+            echo "::error::Ambiguous release/tag state. Publication blocked."
+            exit 1
+          fi
+          if [ "$RELEASE_COUNT" = 1 ]; then
+            gh release view "$RELEASE_TAG" >/dev/null
+            if [ "$TAG_COUNT" != 1 ] || [ "${{ steps.app_version.outputs.changed }}" = "true" ]; then
+              echo "::error::Release $RELEASE_TAG already exists or is inconsistent. Refusing to overwrite a published APK."
               exit 1
             fi
+            echo "exists=true" >> "$GITHUB_OUTPUT"
             echo "Existing release $RELEASE_TAG detected during workflow-only revalidation. Publication will be skipped."
+          elif [ "$TAG_COUNT" = 1 ]; then
+            echo "::error::Tag $RELEASE_TAG already exists without a release. Refusing to overwrite a published APK or reuse a tag."
+            exit 1
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
             echo "Release tag $RELEASE_TAG is unused."
           fi
+
+      - name: Require independent release confirmation for official 3GF APK
+        id: release_gate
+        if: steps.release_tag.outputs.exists == 'false'
+        timeout-minutes: 12
+        env:
+          VERSION: ${{ steps.app_version.outputs.value }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$VERSION" in
+            1.4.18) RELEASE_PR=161 ;;
+            *) echo "::error::Release version is not mapped to an approved PR; publication blocked."; exit 1 ;;
+          esac
+          if ! [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]] || [ "$GITHUB_REPOSITORY" != "gry17051997-commits/3gf" ]; then
+            echo "::error::Invalid release commit or repository."
+            exit 1
+          fi
+          # Marker only after independent exact-source CI, central API/WWW compatibility,
+          # and rollback readiness. The issuing role must be independently authorized; never self-approve.
+          # Physical-phone verification is tracked separately after the official APK is published.
+          # Public repository GET endpoints require no token or added workflow permissions.
+          PR_JSON="$(curl --fail --silent --show-error --max-time 10 --proto '=https' "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$RELEASE_PR")"
+          MERGED_AT="$(jq -er --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" --argjson pr "$RELEASE_PR" '
+            select(.number == $pr and .merged == true and .merge_commit_sha == $sha and .base.ref == "main" and
+              .base.repo.full_name == $repo and (.merged_at | type == "string")) |
+            .merged_at | select(test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))
+          ' <<< "$PR_JSON")"
+          expected="RELEASE-GATE $VERSION $GITHUB_SHA PASS"
+          read_public_comments() {
+            local page payload count
+            for page in $(seq 1 50); do
+              payload="$(curl --fail --silent --show-error --max-time 10 --proto '=https' "https://api.github.com/repos/$GITHUB_REPOSITORY/issues/$RELEASE_PR/comments?per_page=100&page=$page")" || return 1
+              count="$(jq -er 'if type=="array" then length else error("Invalid comment page") end' <<< "$payload")" || return 1
+              printf '%s\n' "$payload"
+              if [ "$count" -lt 100 ]; then return 0; fi
+              if [ "$count" -ne 100 ]; then return 1; fi
+            done
+            return 1
+          }
+          for attempt in $(seq 1 36); do
+            if MARKER_ID="$(read_public_comments |
+                jq -s -er --arg expected "$expected" --arg merged "$MERGED_AT" --arg issue "https://api.github.com/repos/$GITHUB_REPOSITORY/issues/$RELEASE_PR" '
+                  if length>0 and all(.[]; type=="array") then
+                    first(.[][] | select(.issue_url==$issue and .user.login == "gry17051997-commits" and .user.id == 320743144 and
+                      .body == $expected and (.created_at | type == "string") and
+                      (.created_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")) and
+                      .created_at > $merged and .updated_at == .created_at and (.id | type=="number")) | .id)
+                  else error("Invalid comment pages") end
+                ')" && [[ "$MARKER_ID" =~ ^[1-9][0-9]*$ ]]; then
+              echo "Exact independent release gate confirmed for $GITHUB_SHA"
+              echo "marker_id=$MARKER_ID" >> "$GITHUB_OUTPUT"
+              echo "approved=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::Missing independent release confirmation for $GITHUB_SHA. Publication blocked."
+          exit 1
 
       - name: Run application tests
         run: npm test
@@ -178,9 +257,15 @@ jobs:
             echo "::error::Latest GitHub release is missing."
             exit 1
           fi
+          if [ "${{ steps.app_version.outputs.value }}" != "1.4.18" ] ||
+             [ "${{ steps.app_version.outputs.code }}" != "59" ] || [ "$LATEST_TAG" != "v1.4.17" ]; then
+            echo "::error::Unexpected release version or latest baseline."
+            exit 1
+          fi
           echo "Using installed baseline $LATEST_TAG"
           gh release download "$LATEST_TAG" --pattern app-release.apk --dir "$RUNNER_TEMP"
           test -s "$RUNNER_TEMP/app-release.apk"
+          echo "414f62494c98c62fcd87ac4ea298f95bb0201bddc246a18eb8090185480be84a  $RUNNER_TEMP/app-release.apk" | sha256sum --check
           cp "$RUNNER_TEMP/app-release.apk" "$RUNNER_TEMP/latest-3gf.apk"
           OLD_APK="$RUNNER_TEMP/latest-3gf.apk"
           NEW_APK="android/app/build/outputs/apk/release/app-release.apk"
@@ -197,12 +282,61 @@ jobs:
           NEW_REPORT="$RUNNER_TEMP/new-apksigner-report.txt"
           "$APKSIGNER" verify --verbose --print-certs "$OLD_APK" > "$OLD_REPORT" 2>&1
           "$APKSIGNER" verify --verbose --print-certs "$NEW_APK" > "$NEW_REPORT" 2>&1
-          CERT_OLD="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' "$OLD_REPORT")"
-          CERT_NEW="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' "$NEW_REPORT")"
-          if [ -z "$CERT_OLD" ] || [ -z "$CERT_NEW" ] || [ "$CERT_OLD" != "$CERT_NEW" ]; then
-            echo "::error::APK signing certificate differs from the latest published release."
-            cat "$OLD_REPORT"
-            cat "$NEW_REPORT"
+          echo "Android Build Tools: $(basename "$BUILD_TOOLS")"
+          "$APKSIGNER" version
+          # Build Tools 37 labels v2 signing certificates differently from older SDKs.
+          # Parse complete, numbered signer sets only; never use source stamp or lineage.
+          extract_apk_certs() {
+            local report="$1" output="$2"
+            if ! awk '
+              /^Number of signers:/ {
+                if ($0 !~ /^Number of signers: [1-9][0-9]*$/ || ++count_lines != 1) bad=1
+                expected=$NF+0
+                next
+              }
+              /^Verified using / {
+                if ($0 !~ /^Verified using v[0-9]+([.][0-9]+)? scheme .*: (true|false)$/ || scheme_seen[$3]++) bad=1
+                if ($3=="v2" && $NF=="true") v2++
+                if ($3!="v1" && $3!="v2" && $NF=="true") bad=1
+                next
+              }
+              /^Source Stamp Signer:? certificate SHA-256 digest:/ { stamps++; next }
+              /certificate SHA-256 digest:/ {
+                if ($0 ~ /^Signer #[1-9][0-9]* certificate SHA-256 digest: /) {
+                  kind="legacy"; index_text=$2; sub(/^#/, "", index_text)
+                } else if ($0 ~ /^V2 Signer: certificate SHA-256 digest: /) {
+                  kind="v2-single"; index_text=1
+                } else if ($0 ~ /^V2 Signer #[1-9][0-9]*: certificate SHA-256 digest: /) {
+                  kind="v2-numbered"; index_text=$3; sub(/^#/, "", index_text); sub(/:$/, "", index_text)
+                } else { bad=1; next }
+                if (mode != "" && mode != kind) bad=1
+                mode=kind
+                if (seen[index_text]++ || length($NF)!=64 || $NF !~ /^[[:xdigit:]]+$/ ||
+                    split($0, parts, "certificate SHA-256 digest: ")!=2 || parts[2]!=$NF ||
+                    digest_seen[tolower($NF)]++) bad=1
+                else { digests[index_text]=tolower($NF); actual++ }
+              }
+              END {
+                if (v2!=1 || count_lines!=1 || expected!=actual || expected<1 ||
+                    (mode=="v2-single" && expected!=1) ||
+                    (mode=="v2-numbered" && expected<2)) bad=1
+                for (i in digests) if (i<1 || i>expected) bad=1
+                printf "APK signer report: format=%s declared=%d parsed=%d sourceStamp=%d v2=%d\n",
+                  mode, expected, actual, stamps, v2 > "/dev/stderr"
+                if (bad) exit 1
+                for (i in digests) print digests[i]
+              }
+            ' "$report" | sort > "$output"; then
+              echo "::error::APK signing certificate set is missing, malformed or unsupported."
+              return 1
+            fi
+          }
+          OLD_CERTS="$RUNNER_TEMP/old-apk-certs.txt"
+          NEW_CERTS="$RUNNER_TEMP/new-apk-certs.txt"
+          extract_apk_certs "$OLD_REPORT" "$OLD_CERTS"
+          extract_apk_certs "$NEW_REPORT" "$NEW_CERTS"
+          if ! cmp -s "$OLD_CERTS" "$NEW_CERTS"; then
+            echo "::error::APK signing certificate set differs from the latest published release."
             exit 1
           fi
           OLD_BADGING="$("$AAPT" dump badging "$OLD_APK" | sed -n '1p')"
@@ -219,15 +353,27 @@ jobs:
             exit 1
           fi
           echo "$OLD_BADGING" | grep -q "package: name='pl.grafikpracy.threegf'"
+          test "$OLD_VERSION" = "1.4.17"
+          test "$OLD_CODE" = "58"
           echo "$NEW_BADGING" | grep -q "package: name='pl.grafikpracy.threegf'"
           echo "$NEW_BADGING" | grep -q "versionCode='$CURRENT_CODE'"
           echo "$NEW_BADGING" | grep -q "versionName='$CURRENT_VERSION'"
           echo "Latest-release upgrade verified: $OLD_VERSION/$OLD_CODE -> $CURRENT_VERSION/$CURRENT_CODE"
 
+      - name: Enable KVM for this ephemeral runner
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+
       - name: Install latest release and upgrade to current version on Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         env:
+          EXPO_PUBLIC_MAPTILER_KEY: ''
           ANDROID_I_WANT_MY_TCG: "yes"
+          E4_EVIDENCE: ${{ runner.temp }}/e4
         with:
           api-level: 35
           target: google_apis
@@ -237,14 +383,18 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
           script: |
-            set -eu
-            # The emulator runner executes script lines in separate shells.
-            # Keep the retry loop in one Python command so shell scope is preserved.
-            python3 -c 'import subprocess,time,sys; ready=any(subprocess.run(["adb","shell","cmd","package","list","packages"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0 or (time.sleep(2) and False) for _ in range(90)); sys.exit(0 if ready else "Android package manager did not become ready")'
-            adb install "$RUNNER_TEMP/latest-3gf.apk"
-            adb install -r "$GITHUB_WORKSPACE/GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk"
+            python3 "$GITHUB_WORKSPACE/GrafikPracy_Final/scripts/e4.py" "$RUNNER_TEMP/latest-3gf.apk" "$GITHUB_WORKSPACE/GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk"
             adb shell dumpsys package pl.grafikpracy.threegf | grep -F "versionCode=${{ steps.app_version.outputs.code }}"
             adb shell dumpsys package pl.grafikpracy.threegf | grep -F "versionName=${{ steps.app_version.outputs.value }}"
+
+      - name: Upload E4 Android upgrade evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: 3gf-e4-android-upgrade
+          path: ${{ runner.temp }}/e4/
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -255,14 +405,43 @@ jobs:
           retention-days: 14
 
       - name: Publish APK as GitHub Release
-        if: steps.release_tag.outputs.exists != 'true'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.app_version.outputs.value }}
-          name: 3gf v${{ steps.app_version.outputs.value }}
-          body: "Oficjalna wersja APK aplikacji 3gf. Pobierz plik APK i zatwierdź instalację na Androidzie."
-          files: GrafikPracy_Final/android/app/build/outputs/apk/release/app-release.apk
-          make_latest: true
-          overwrite_files: false
+        if: steps.release_tag.outputs.exists == 'false' && steps.release_gate.outputs.approved == 'true'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.app_version.outputs.value }}
+          MARKER_ID: ${{ steps.release_gate.outputs.marker_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          RELEASE_TAG="v$VERSION"
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          MAIN_SHA="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          test "$MAIN_SHA" = "$GITHUB_SHA"
+          # Re-read the exact PR and the same independent marker just before publication.
+          test "$VERSION" = "1.4.18"
+          [[ "$MARKER_ID" =~ ^[1-9][0-9]*$ ]]
+          test "$GITHUB_REPOSITORY" = "gry17051997-commits/3gf"
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          PR_JSON="$(curl --fail --silent --show-error --max-time 10 --proto '=https' "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/161")"
+          MERGED_AT="$(jq -er --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            select(.number==161 and .merged==true and .merge_commit_sha==$sha and .base.ref=="main" and
+              .base.repo.full_name==$repo and (.merged_at | type=="string")) |
+            .merged_at | select(test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))
+          ' <<< "$PR_JSON")"
+          MARKER_JSON="$(curl --fail --silent --show-error --max-time 10 --proto '=https' "https://api.github.com/repos/$GITHUB_REPOSITORY/issues/comments/$MARKER_ID")"
+          jq -e --argjson id "$MARKER_ID" --arg expected "RELEASE-GATE $VERSION $GITHUB_SHA PASS" --arg merged "$MERGED_AT" \
+            --arg issue "https://api.github.com/repos/$GITHUB_REPOSITORY/issues/161" '
+              .id==$id and .issue_url==$issue and .user.login=="gry17051997-commits" and .user.id==320743144 and
+              .body==$expected and (.created_at | type=="string") and
+              (.created_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")) and
+              .created_at>$merged and .updated_at==.created_at
+            ' <<< "$MARKER_JSON" >/dev/null
+          MAIN_SHA="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          test "$MAIN_SHA" = "$GITHUB_SHA"
+          # Atomic tag creation refuses every pre-existing tag, including one created since the preflight.
+          # If publication fails afterwards, leave the tag intact and stop for explicit recovery.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$RELEASE_TAG" -f sha="$GITHUB_SHA" >/dev/null
+          TAG_SHA="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq '.object | select(.type=="commit") | .sha')"
+          test "$TAG_SHA" = "$GITHUB_SHA"
+          gh release create "$RELEASE_TAG" "$APK" --verify-tag --title "3gf $RELEASE_TAG" --latest --notes "Oficjalna wersja APK 3GF. Ochrona integralności kolejki GPS i rozróżnianie błędów API. Pobierz plik APK i zatwierdź aktualizację na Androidzie."

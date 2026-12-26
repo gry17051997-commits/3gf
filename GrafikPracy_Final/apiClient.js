@@ -68,29 +68,52 @@ export async function apiPostGps(payload,deviceToken){
   if(!API_BASE_URL)throw new Error('Nieprawidłowe EXPO_PUBLIC_API_URL. Podaj adres serwera bez końcowego /api.');
   const controller=new AbortController();
   let timeoutId;
+  let timeoutError;
+  const makeError=(message,code,status,serverCode)=>{
+    const error=new Error(message);
+    error.code=code;
+    if(Number.isInteger(status))error.status=status;
+    if(typeof serverCode==='string'&&/^[A-Z][A-Z0-9_]{0,79}$/.test(serverCode))error.serverCode=serverCode;
+    return error;
+  };
   try{
     const timeout=new Promise((_,reject)=>{
       timeoutId=setTimeout(()=>{
+        timeoutError=makeError('GPS_API_TIMEOUT','GPS_API_TIMEOUT',408);
+        reject(timeoutError);
         controller.abort();
-        reject(new Error('GPS_API_TIMEOUT'));
       },12000);
     });
-    const request=fetch(API_BASE_URL+'/gps',{
-      method:'POST',
-      headers:{'Content-Type':'application/json','X-Device-Token':deviceToken},
-      body:JSON.stringify(payload),
-      signal:controller.signal
-    });
-    const r=await Promise.race([request,timeout]);
-    let data=null;
-    try{data=await r.json();}catch{throw new Error('GPS_API_INVALID_RESPONSE');}
-    if(!r.ok)throw new Error(data?.error||'GPS_API_ERROR');
-    return data;
-  }catch(error){
-    if(error?.name==='AbortError')throw new Error('GPS_API_TIMEOUT');
-    throw error;
+    const request=(async()=>{
+      try{
+        const r=await fetch(API_BASE_URL+'/gps',{
+          method:'POST',
+          headers:{'Content-Type':'application/json','X-Device-Token':deviceToken},
+          body:JSON.stringify(payload),
+          signal:controller.signal
+        });
+        let data;
+        try{data=await r.json();}catch(error){
+          if(timeoutError)throw timeoutError;
+          if(error?.name==='AbortError')throw error;
+          throw makeError('GPS_API_INVALID_RESPONSE',r.ok?'GPS_API_INVALID_RESPONSE':'GPS_API_HTTP_'+r.status,r.status);
+        }
+        if(!r.ok){
+          const serverCode=data?.error;
+          // Only the documented assignment response is a device-assignment failure.
+          const code=r.status===401&&serverCode==='DEVICE_NOT_ASSIGNED'?'DEVICE_NOT_ASSIGNED':'GPS_API_HTTP_'+r.status;
+          throw makeError(serverCode||'GPS_API_ERROR',code,r.status,serverCode);
+        }
+        return data;
+      }catch(error){
+        if(timeoutError)throw timeoutError;
+        if(error?.name==='AbortError')throw makeError('GPS_API_TIMEOUT','GPS_API_TIMEOUT',408);
+        throw error;
+      }
+    })();
+    return await Promise.race([request,timeout]);
   }finally{
-    if(timeoutId)clearTimeout(timeoutId);
+    if(timeoutId!==undefined)clearTimeout(timeoutId);
   }
 }
 
