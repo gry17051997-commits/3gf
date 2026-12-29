@@ -1,3 +1,21 @@
+import {readTripTiming} from './historyEvidence.js';
+
+const metrics=()=>({trips:0,distanceKm:0,timingCount:0,drivingMs:0,drivingMeters:0});
+function accumulate(group,distance,evidence){
+  group.trips++;
+  group.distanceKm+=distance;
+  if(!evidence)return;
+  group.timingCount++;
+  group.drivingMs+=evidence.recognizedDrivingMs;
+  group.drivingMeters+=evidence.recognizedDrivingDistanceMeters;
+}
+function finish(group){
+  group.distanceKm=Number(group.distanceKm.toFixed(2));
+  group.averageSpeedKmh=group.drivingMs>0
+    ? Number((group.drivingMeters*3600/group.drivingMs).toFixed(1)) : null;
+  return group.timingCount ? group.drivingMs/1000 : null;
+}
+
 const DRIVER_NAMES = {P:'Paweł',M:'Mateusz',L:'Łukasz'};
 const DRIVER_KEYS = ['P','M','L'];
 
@@ -33,7 +51,7 @@ export function buildDriverStats(trips,period='week',driverFilter='') {
     return (!from||day>=from)&&day<=today;
   });
   const drivers=Object.fromEntries(DRIVER_KEYS.map(key=>[key,{
-    driverKey:key,driverName:DRIVER_NAMES[key],trips:0,distanceKm:0,drivingSeconds:0,averageSpeedKmh:0
+    driverKey:key,driverName:DRIVER_NAMES[key],...metrics()
   }]));
   const routes={};
   for(const trip of filtered){
@@ -41,29 +59,19 @@ export function buildDriverStats(trips,period='week',driverFilter='') {
     const driver=drivers[key];
     if(!driver)continue;
     const distance=Math.max(0,Number(trip.distanceKm)||0);
-    const seconds=Math.max(0,Number(trip.drivingSeconds??trip.durationSeconds)||0);
-    driver.trips++;
-    driver.distanceKm+=distance;
-    driver.drivingSeconds+=seconds;
+    const {evidence}=readTripTiming(trip);
+    accumulate(driver,distance,evidence);
     const routeName=(trip.startWarehouse||'Poza magazynem')+' → '+(trip.endWarehouse||'Poza magazynem');
     routes[key]??={};
-    routes[key][routeName]??={route:routeName,trips:0,distanceKm:0,durationSeconds:0,averageDurationSeconds:0,averageSpeedKmh:0};
-    const route=routes[key][routeName];
-    route.trips++;
-    route.distanceKm+=distance;
-    route.durationSeconds+=seconds;
+    routes[key][routeName]??={route:routeName,...metrics()};
+    accumulate(routes[key][routeName],distance,evidence);
   }
   for(const key of DRIVER_KEYS){
     const driver=drivers[key];
-    driver.distanceKm=Number(driver.distanceKm.toFixed(2));
-    driver.averageSpeedKmh=driver.drivingSeconds>0
-      ?Number((driver.distanceKm/(driver.drivingSeconds/3600)).toFixed(1)):0;
+    driver.drivingSeconds=finish(driver);
     for(const route of Object.values(routes[key]||{})){
-      route.distanceKm=Number(route.distanceKm.toFixed(2));
-      route.averageDurationSeconds=route.trips?Math.round(route.durationSeconds/route.trips):0;
-      route.averageSpeedKmh=route.durationSeconds>0
-        ?Number((route.distanceKm/(route.durationSeconds/3600)).toFixed(1)):0;
-      delete route.durationSeconds;
+      const seconds=finish(route);
+      route.averageDurationSeconds=seconds===null?null:seconds/route.timingCount;
     }
   }
   return {
