@@ -1,3 +1,4 @@
+import {activityClock,captureActivityEvidence,historySummary,formatTripPeriod,aggregateTripTiming,formatTimingMs} from './historyEvidence.js';
 import {validTripStops} from './validTripStops.js';
 import TripStops from './TripStops';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
@@ -56,10 +57,11 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
       const requestId=++requestSequenceRef.current;
       if (manual && active) setRefreshing(true);
       try {
+        const start=activityClock();
         const data = await apiGetGpsTrips(vehicleId,{range:historyRange});
         if (active && requestId===requestSequenceRef.current) {
           if(String(data.vehicleId||'')!==String(vehicleId)) throw new Error('HISTORY_VEHICLE_MISMATCH');
-          setTrips(data.trips || []); setWarehouseStops(data.warehouseStops || []); setError('');
+          setTrips((data.trips || []).map(t=>captureActivityEvidence(t,start))); setWarehouseStops(data.warehouseStops || []); setError('');
         }
       } catch (e) {
         if (active && requestId===requestSequenceRef.current) setError(e?.message==='HISTORY_VEHICLE_MISMATCH'?'Serwer zwrócił historię innego pojazdu. Dane zostały zablokowane.':String(e?.message || 'Nie udało się pobrać historii tras'));
@@ -79,10 +81,11 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     const requestId=++requestSequenceRef.current, requestedVehicle=String(vehicleId);
     setRefreshing(true);
     try {
+      const start=activityClock();
       const data = await apiGetGpsTrips(requestedVehicle,{range:historyRange});
       if(requestId!==requestSequenceRef.current)return;
       if(String(data.vehicleId||'')!==requestedVehicle)throw new Error('HISTORY_VEHICLE_MISMATCH');
-      setTrips(data.trips || []); setWarehouseStops(data.warehouseStops || []); setError('');
+      setTrips((data.trips || []).map(t=>captureActivityEvidence(t,start))); setWarehouseStops(data.warehouseStops || []); setError('');
     } catch (e) { if(requestId===requestSequenceRef.current)setError(e?.message==='HISTORY_VEHICLE_MISMATCH'?'Serwer zwrócił historię innego pojazdu. Dane zostały zablokowane.':String(e?.message || 'Nie udało się odświeżyć historii tras')); }
     finally { if(requestId===requestSequenceRef.current)setRefreshing(false); }
   };
@@ -118,12 +121,13 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     try {
       setLoading(true); setError(''); setMatchedSegments([]);
       setMatchingStatus('Dopasowywanie śladu do dróg…');
+      const start=activityClock();
       const result = await apiGetGpsTrip(requestedVehicle, tripId, {matched:true,range:historyRange});
       if(requestId!==detailRequestSequenceRef.current)return;
       if(String(result?.vehicleId||'')!==requestedVehicle)throw new Error('HISTORY_VEHICLE_MISMATCH');
       const detail = result?.trip || result;
       if(String(detail?.vehicleId||'')!==requestedVehicle)throw new Error('HISTORY_VEHICLE_MISMATCH');
-      setSelected(detail ? {...detail,stops:validTripStops(detail.stops)} : null);
+      setSelected(detail ? {...captureActivityEvidence(detail,start),stops:validTripStops(detail.stops)} : null);
       const segments = result?.matched === true && Array.isArray(result?.matchedSegments) ? result.matchedSegments : [];
       setMatchedSegments(segments);
       setMatchingStatus(result?.matched ? 'Ślad dopasowany do przebiegu dróg' : 'Pokazano oczyszczony ślad GPS, dopasowanie drogowe niedostępne');
@@ -146,7 +150,15 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
   },[initialTripId,vehicleId]);
   const filteredHistory=useMemo(()=>filterTripHistory({trips,warehouseStops,period:historyFilterPeriod,driver:historyFilterDriver,shift:historyFilterShift}),[trips,warehouseStops,historyFilterPeriod,historyFilterDriver,historyFilterShift]);
   const visibleTrips=filteredHistory.trips;
-  const historyStats = visibleTrips.reduce((a,t)=>({km:a.km+(Number(t.distanceKm)||0),seconds:a.seconds+(Number(t.durationSeconds)||0),count:a.count+1}),{km:0,seconds:0,count:0});
+  const historyStats = aggregateTripTiming(visibleTrips);
+  const [,tick]=useState(0);
+  useEffect(()=>{
+    if(!trips.some(t=>t._activityEvidence))return;
+    const timer=setInterval(()=>tick(n=>n+1),1000);
+    return ()=>clearInterval(timer);
+  },[trips]);
+  const now=activityClock();
+  const listTrip=trips.find(t=>t.id===selected?.id && String(t.vehicleId)===String(vehicleId)) ?? null;
   const openTripInGoogleMaps = () => {
     const points = (selected?.points || []).filter(point =>
       Number.isFinite(Number(point.latitude)) && Number.isFinite(Number(point.longitude))
@@ -214,18 +226,19 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     </TouchableOpacity> : null}
     {error ? <Text style={[sub,{color:'#f0b35a'}]}>{error}</Text> : null}
     <View style={{flexDirection:'row',flexWrap:'wrap',gap:8,marginTop:14,marginBottom:12}}>
-      <View style={{flexGrow:1,minWidth:'28%',backgroundColor:'#202a38',borderRadius:12,padding:12}}><Text style={{color:'#fff',fontSize:22,fontWeight:'900'}}>{historyStats.km.toFixed(1)}</Text><Text style={{color:'#aeb8c8',fontSize:12}}>Kilometry</Text></View>
+      <View style={{flexGrow:1,minWidth:'28%',backgroundColor:'#202a38',borderRadius:12,padding:12}}><Text style={{color:'#fff',fontSize:22,fontWeight:'900'}}>{historyStats.km?.toFixed(1) ?? '—'}</Text><Text style={{color:'#aeb8c8',fontSize:12}}>Kilometry ({historyStats.distanceCount}/{historyStats.count})</Text></View>
       <View style={{flexGrow:1,minWidth:'28%',backgroundColor:'#202a38',borderRadius:12,padding:12}}><Text style={{color:'#fff',fontSize:22,fontWeight:'900'}}>{historyStats.count}</Text><Text style={{color:'#aeb8c8',fontSize:12}}>Trasy</Text></View>
-      <View style={{flexGrow:1,minWidth:'28%',backgroundColor:'#202a38',borderRadius:12,padding:12}}><Text style={{color:'#fff',fontSize:18,fontWeight:'900'}}>{fmtDuration(historyStats.seconds)}</Text><Text style={{color:'#aeb8c8',fontSize:12}}>Czas przejazdów</Text></View>
+      <View style={{flexGrow:1,minWidth:'28%',backgroundColor:'#202a38',borderRadius:12,padding:12}}><Text style={{color:'#fff',fontSize:18,fontWeight:'900'}}>{formatTimingMs(historyStats.recognizedDrivingMs)}</Text><Text style={{color:'#aeb8c8',fontSize:12}}>Rozpoznana jazda ({historyStats.timingCount}/{historyStats.count})</Text></View>
     </View>
     {timeline.length ? timeline.map(item => item.type==='warehouse_stop' ? <View key={item.id} style={[row,{borderLeftWidth:4,borderLeftColor:'#eab308',paddingLeft:10,backgroundColor:'#1b2029'}]}>
       <Text style={{color:'#fff',fontWeight:'800'}}>{new Date(item.startedAt).toLocaleDateString('pl-PL')} · {new Date(item.startedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})} do {new Date(item.endedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})}</Text>
       <Text style={{color:'#fbbf24',fontSize:16,fontWeight:'900',marginTop:5}}>🏭 POSTÓJ: {item.warehouseName}</Text>
       <Text style={sub}>Czas postoju: {fmtDuration(item.durationSeconds)} · poza czasem trasy</Text>
     </View> : <TouchableOpacity key={item.id} style={[row,{borderLeftWidth:4,borderLeftColor:paletteTripColor(item.id),paddingLeft:10}]} disabled={loading} onPress={() => openTrip(item)}>
-      <Text style={{color:'#fff',fontWeight:'800'}}>{new Date(item.startedAt).toLocaleDateString('pl-PL')} · {new Date(item.startedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})} do {new Date(item.endedAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})}</Text>
-      <Text style={{color:'#fff',fontSize:17,fontWeight:'900',marginTop:5}}>{Number(item.distanceKm).toFixed(2)} km · {fmtDuration(item.durationSeconds)}{item.completed===false?' · TRASA W TOKU':''}</Text>
-      <Text style={sub}>Śr. {item.averageSpeedKmh} km/h · maks. {item.maxSpeedKmh} km/h ›</Text>{getTripWarehouseRoute(item, warehouseGeo).label ? <Text style={{color:'#fbbf24',fontSize:13,fontWeight:'800',marginTop:5}}>🏭 {getTripWarehouseRoute(item, warehouseGeo).label}</Text> : null}
+      <Text style={sub}>{formatTripPeriod(item)}</Text>
+      <Text style={sub}>{Number.isFinite(item.distanceKm) && item.distanceKm>=0 ? item.distanceKm.toFixed(2)+' km' : 'Dystans niedostępny'}</Text>
+      <Text style={sub}>{historySummary(item,now)}</Text>
+{getTripWarehouseRoute(item, warehouseGeo).label ? <Text style={{color:'#fbbf24',fontSize:13,fontWeight:'800',marginTop:5}}>🏭 {getTripWarehouseRoute(item, warehouseGeo).label}</Text> : null}
     </TouchableOpacity>) : <Text style={sub}>Brak zapisanych przejazdów w tym zakresie.</Text>}
     <Modal visible={!!selected} transparent animationType="slide" onRequestClose={() => setSelected(null)}>
       <View style={{flex:1,backgroundColor:'rgba(0,0,0,0.78)',justifyContent:'center',padding:12}}>
@@ -233,12 +246,10 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
           <ScrollView>
             <Text style={title}>📍 SZCZEGÓŁY PRZEJAZDU</Text>
             {selected ? <>
-              <Text style={sub}>{new Date(selected.startedAt).toLocaleString('pl-PL')} do {new Date(selected.endedAt).toLocaleString('pl-PL')}</Text>
-              <Text style={sub}>Dystans: {selected.distanceKm} km · czas całkowity: {fmtDuration(selected.durationSeconds)}</Text>{getTripWarehouseRoute(selected, warehouseGeo).label ? <Text style={{color:'#fbbf24',fontSize:14,fontWeight:'900',marginTop:5}}>🏭 {getTripWarehouseRoute(selected, warehouseGeo).label}</Text> : <Text style={sub}>Nie rozpoznano magazynu początkowego lub końcowego. Sprawdź kalibrację stref GPS.</Text>}
+      <Text style={sub}>{formatTripPeriod(selected)}</Text>
+      <Text style={sub}>{Number.isFinite(selected.distanceKm) && selected.distanceKm>=0 ? selected.distanceKm.toFixed(2)+' km' : 'Dystans niedostępny'}</Text>
+      <Text style={sub}>{historySummary(selected,now,listTrip)}</Text>{getTripWarehouseRoute(selected, warehouseGeo).label ? <Text style={{color:'#fbbf24',fontSize:14,fontWeight:'900',marginTop:5}}>🏭 {getTripWarehouseRoute(selected, warehouseGeo).label}</Text> : <Text style={sub}>Nie rozpoznano magazynu początkowego lub końcowego. Sprawdź kalibrację stref GPS.</Text>}
               <Text style={sub}>{matchingStatus || 'Mapa przejazdu'}</Text>
-              <Text style={sub}>Czas jazdy: {fmtDuration(selected.drivingSeconds)} · postoje: {selected.stops?.length || 0}</Text>
-              <Text style={sub}>Średnia podczas jazdy: {selected.averageSpeedKmh} km/h</Text>
-              <Text style={sub}>Średnia z postojami: {selected.averageIncludingStopsKmh} km/h · maksymalna: {selected.maxSpeedKmh} km/h</Text>
               <View style={{height:260,width:'100%',marginTop:12,borderRadius:12,overflow:'hidden',backgroundColor:'#101722'}}>
                 {Platform.OS === 'web' ? <iframe title="Mapa wybranego przejazdu" srcDoc={tripMapHtml(selected.points, selected.id, matchedSegments, '#2d7cff', warehouseGeo, selected.stops)} style={{width:'100%',height:'100%',border:0}} /> : <WebView ref={detailMapRef} key={selected.id} originWhitelist={['*']} mixedContentMode="compatibility" setSupportMultipleWindows={false} scrollEnabled={false} source={{html:tripMapHtml(selected.points, selected.id, matchedSegments, '#2d7cff', warehouseGeo, selected.stops),baseUrl:'https://www.openstreetmap.org/'}} javaScriptEnabled domStorageEnabled androidLayerType="hardware" onLayout={event=>{const {width,height}=event.nativeEvent.layout;if(width>0&&height>0)detailMapRef.current?.injectJavaScript('window.setTripMapSize&&window.setTripMapSize('+Math.round(width)+','+Math.round(height)+'); true;');}} onLoadEnd={()=>{detailMapRef.current?.injectJavaScript('window.setTripMapSize&&window.setTripMapSize(window.innerWidth,window.innerHeight); setTimeout(()=>window.setTripMapSize&&window.setTripMapSize(window.innerWidth,window.innerHeight),250); true;');}} onMessage={event => { try { const message = JSON.parse(event.nativeEvent.data); if (message?.type === "gpsPoint" && message.point) setSelectedPoint(message.point); } catch {} }} style={{flex:1,width:'100%',alignSelf:'stretch',backgroundColor:'#101722'}} />}
               </View>
