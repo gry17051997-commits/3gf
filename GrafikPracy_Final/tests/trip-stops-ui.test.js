@@ -90,6 +90,7 @@ for(const os of ['web','android'])for(const legacy of [false,true]){
       './warehouseLocations':{getWarehouseLocations:()=>[],getTripWarehouseRoute:()=>''},
       './apiClient':{apiGetGpsTrip:async()=>({vehicleId:'A',trip})}};
     const panel=readFileSync(new URL('../TripHistoryPanel.js',import.meta.url),'utf8');
+    modules['./historyEvidence.js']=await import('../historyEvidence.js');
     if(panel.includes("from './tripMapHtml'"))modules['./tripMapHtml']=await import('../tripMapHtml.js');
     const compiled=transformSync(panel,{babelrc:false,configFile:false,plugins:[
       require.resolve('@babel/plugin-transform-react-jsx'),require.resolve('@babel/plugin-transform-modules-commonjs')
