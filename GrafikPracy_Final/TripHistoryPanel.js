@@ -34,6 +34,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
   const [selectedPoint, setSelectedPoint] = useState(null);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [freshListVehicle,setFreshListVehicle] = useState(null);
   const [error, setError] = useState('');
   const [matchedSegments, setMatchedSegments] = useState([]);
   const [matchingStatus, setMatchingStatus] = useState('');
@@ -46,6 +47,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     let active = true;
     let inFlight = false;
     // Never leave the previous vehicle's trips visible while the next vehicle loads.
+    setFreshListVehicle(null);
     setTrips([]);
     setWarehouseStops([]);
     setSelected(null);
@@ -64,9 +66,13 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
         if (active && requestId===requestSequenceRef.current) {
           if(String(data.vehicleId||'')!==String(vehicleId)) throw new Error('HISTORY_VEHICLE_MISMATCH');
           setTrips((data.trips || []).map(t=>captureActivityEvidence(t,start))); setWarehouseStops(data.warehouseStops || []); setError('');
+          setFreshListVehicle(historyRange==='recent' ? String(vehicleId) : null);
         }
       } catch (e) {
-        if (active && requestId===requestSequenceRef.current) setError(e?.message==='HISTORY_VEHICLE_MISMATCH'?'Serwer zwrócił historię innego pojazdu. Dane zostały zablokowane.':String(e?.message || 'Nie udało się pobrać historii tras'));
+        if (active && requestId===requestSequenceRef.current) {
+          setFreshListVehicle(null);
+          setError(e?.message==='HISTORY_VEHICLE_MISMATCH'?'Serwer zwrócił historię innego pojazdu. Dane zostały zablokowane.':String(e?.message || 'Nie udało się pobrać historii tras'));
+        }
       } finally {
         inFlight = false;
         if (manual && active && requestId===requestSequenceRef.current) setRefreshing(false);
@@ -88,7 +94,13 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
       if(requestId!==requestSequenceRef.current)return;
       if(String(data.vehicleId||'')!==requestedVehicle)throw new Error('HISTORY_VEHICLE_MISMATCH');
       setTrips((data.trips || []).map(t=>captureActivityEvidence(t,start))); setWarehouseStops(data.warehouseStops || []); setError('');
-    } catch (e) { if(requestId===requestSequenceRef.current)setError(e?.message==='HISTORY_VEHICLE_MISMATCH'?'Serwer zwrócił historię innego pojazdu. Dane zostały zablokowane.':String(e?.message || 'Nie udało się odświeżyć historii tras')); }
+      setFreshListVehicle(historyRange==='recent' ? String(vehicleId) : null);
+    } catch (e) {
+      if(requestId===requestSequenceRef.current) {
+        setFreshListVehicle(null);
+        setError(e?.message==='HISTORY_VEHICLE_MISMATCH'?'Serwer zwrócił historię innego pojazdu. Dane zostały zablokowane.':String(e?.message || 'Nie udało się odświeżyć historii tras'));
+      }
+    }
     finally { if(requestId===requestSequenceRef.current)setRefreshing(false); }
   };
   const clearHistory = () => {
@@ -159,7 +171,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     const timer=setInterval(()=>tick(n=>n+1),1000);
     return ()=>clearInterval(timer);
   },[trips]);
-  const allowRecent=historyRange==='recent' && !error;
+  const allowRecent=historyRange==='recent' && freshListVehicle===String(vehicleId) && !error;
   const now=activityClock();
   const listTrip=trips.find(t=>t.id===selected?.id && String(t.vehicleId)===String(vehicleId)) ?? null;
   const openTripInGoogleMaps = () => {

@@ -71,14 +71,18 @@ for(const os of ['web','android'])for(const legacy of [false,true]){
       points:[first,second].map(s=>({...s,observedAt:s.startedAt})),
       ...legacy?{}:{stops:[first,{...first,durationSeconds:null},second]}};
     const hooks=[],effects=[];
-    let cursor=0,html='',rows;
+    let cursor=0,html='',rows,load,poll,open,refresh,older,fresh;
     const react={useState(value){
       const index=cursor++;
       if(!(index in hooks))hooks[index]=value;
       return [hooks[index],v=>{hooks[index]=v;}];
-    },useEffect(fn,deps){if(deps?.includes('route'))effects.push(fn);},
+    },useEffect(fn,deps){if(deps?.[0]==='A')load=fn; if(deps?.includes('route'))effects.push(fn);},
       useRef(value){return thisRef(value);},useMemo:fn=>fn(),
-      createElement(type,props){
+      createElement(type,props,...children){
+        if(props?.key==='route' && props.onPress)open=props.onPress;
+        if(props?.key==='older')older=props.onPress;
+        if(props?.onPress?.name==='refreshTrips')refresh=props.onPress;
+        if(children.some(c=>typeof c==='string'&&c.includes('Aktualne dane GPS')))fresh++;
         if(type==='iframe')html=props.srcDoc;
         if(type==='WebView')html=props.source.html;
         if(type==='TripStops')rows=props.stops;
@@ -96,8 +100,9 @@ for(const os of ['web','android'])for(const legacy of [false,true]){
       require.resolve('@babel/plugin-transform-react-jsx'),require.resolve('@babel/plugin-transform-modules-commonjs')
     ]});
     const out={};
-    new Function('exports','require',compiled.code)(out,id=>modules[id]);
-    const render=()=>{cursor=0;effects.length=0;out.default({vehicleId:'A',initialTripId:'route'});};
+    new Function('exports','require','setInterval','clearInterval',compiled.code)(
+      out,id=>modules[id],fn=>{poll=fn;return 1;},()=>{});
+    const render=()=>{cursor=0;fresh=0;effects.length=0;out.default({vehicleId:'A',initialTripId:'route'});};
     render();
     hooks[hooks.findIndex(Array.isArray)]=[trip];
     render();
@@ -106,5 +111,46 @@ for(const os of ['web','android'])for(const legacy of [false,true]){
     render();
     assert.deepEqual(rows,legacy?[]:[first,second]);
     assert.ok(html.includes('"markers":'+JSON.stringify(legacy?[]:[[51,17,1],[52,17,2]])));
+
+    const now=Date.now();
+    const recent={...trip,completed:false,activityStatus:'recent_open',
+      endedAt:new Date(now).toISOString(),activityAsOf:now,activityExpiresAt:now+180000};
+    let fail=false;
+    modules['./apiClient'].apiGetGpsTrips=async()=>{
+      if(fail)throw new Error('timeout');
+      return {vehicleId:'A',trips:[recent]};
+    };
+    modules['./apiClient'].apiGetGpsTrip=async()=>({vehicleId:'A',trip:legacy?trip:recent});
+    const cleanup=load();
+    await Promise.resolve();
+    render();
+    assert.equal(fresh,1);
+    for(const read of [poll,refresh]){
+      fail=true;
+      await read();
+      render();
+      assert.equal(fresh,0);
+      await open();
+      render();
+      assert.equal(fresh,0,'detail must not restore failed list evidence');
+      fail=false;
+      await read();
+      render();
+      assert.equal(fresh,legacy?1:2);
+    }
+    const realNow=Date.now;
+    try {
+      Date.now=()=>now+180000;
+      render();
+      assert.equal(fresh,0);
+    } finally { Date.now=realNow; }
+    cleanup();
+    older();
+    render();
+    const end=load();
+    await Promise.resolve();
+    render();
+    assert.equal(fresh,0);
+    end();
   });
 }
