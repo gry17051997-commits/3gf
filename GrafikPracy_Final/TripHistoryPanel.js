@@ -14,6 +14,8 @@ import {getTripWarehouseRoute} from './warehouseLocations';
 const MAPTILER_KEY = process.env.EXPO_PUBLIC_MAPTILER_KEY || '';
 
 const paletteTripColor = id => ['#2d7cff','#f97316','#a855f7','#14b8a6','#eab308','#ec4899','#22c55e','#ef4444'][[...String(id)].reduce((sum,ch)=>sum+ch.charCodeAt(0),0)%8];
+const speedLabel = value => value==null ? 'brak danych' : value+' km/h';
+const drivingLabel = seconds => formatTimingMs(seconds==null ? null : Math.round(seconds*1000));
 const fmtDuration = seconds => {
   const s = Math.max(0, Number(seconds) || 0);
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
@@ -157,6 +159,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     const timer=setInterval(()=>tick(n=>n+1),1000);
     return ()=>clearInterval(timer);
   },[trips]);
+  const allowRecent=historyRange==='recent' && !error;
   const now=activityClock();
   const listTrip=trips.find(t=>t.id===selected?.id && String(t.vehicleId)===String(vehicleId)) ?? null;
   const openTripInGoogleMaps = () => {
@@ -194,11 +197,11 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
         {(stats.drivers||[]).filter(d=>!statsDriver||d.driverKey===statsDriver).map(d=><View key={d.driverKey} style={{backgroundColor:'#202a38',borderRadius:12,padding:12,marginTop:8}}>
           <Text style={{color:'#fff',fontWeight:'900',fontSize:15}}>{d.driverName}</Text>
           <View style={{flexDirection:'row',flexWrap:'wrap',gap:14,marginTop:7}}>
-            <Text style={sub}>Trasy: {d.trips}</Text><Text style={sub}>Dystans: {d.distanceKm} km</Text><Text style={sub}>Śr. prędkość: {d.averageSpeedKmh} km/h</Text><Text style={sub}>Czas jazdy: {fmtDuration(d.drivingSeconds)}</Text>
+            <Text style={sub}>Trasy: {d.trips} · Z podziałem czasu: {d.timingCount}/{d.trips}</Text><Text style={sub}>Dystans: {d.distanceKm} km</Text><Text style={sub}>Śr. prędkość: {speedLabel(d.averageSpeedKmh)}</Text><Text style={sub}>Rozpoznana jazda: {drivingLabel(d.drivingSeconds)}</Text>
           </View>
           {(stats.routes?.[d.driverKey]||[]).map(route=><View key={route.route} style={{borderTopWidth:1,borderTopColor:'#354154',marginTop:9,paddingTop:8}}>
             <Text style={{color:'#e4ebf5',fontWeight:'800'}}>{route.route}</Text>
-            <Text style={sub}>Przejazdy: {route.trips} · Średni czas: {fmtDuration(route.averageDurationSeconds)} · Śr. prędkość: {route.averageSpeedKmh} km/h</Text>
+            <Text style={sub}>Przejazdy: {route.trips} · Z podziałem czasu: {route.timingCount}/{route.trips} · Średni czas rozpoznanej jazdy: {drivingLabel(route.averageDurationSeconds)} · Śr. prędkość: {speedLabel(route.averageSpeedKmh)}</Text>
           </View>)}
         </View>)}
       </View>:null}
@@ -237,7 +240,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     </View> : <TouchableOpacity key={item.id} style={[row,{borderLeftWidth:4,borderLeftColor:paletteTripColor(item.id),paddingLeft:10}]} disabled={loading} onPress={() => openTrip(item)}>
       <Text style={sub}>{formatTripPeriod(item)}</Text>
       <Text style={sub}>{Number.isFinite(item.distanceKm) && item.distanceKm>=0 ? item.distanceKm.toFixed(2)+' km' : 'Dystans niedostępny'}</Text>
-      <Text style={sub}>{historySummary(item,now)}</Text>
+      <Text style={sub}>{historySummary(item,now,undefined,allowRecent)}</Text>
 {getTripWarehouseRoute(item, warehouseGeo).label ? <Text style={{color:'#fbbf24',fontSize:13,fontWeight:'800',marginTop:5}}>🏭 {getTripWarehouseRoute(item, warehouseGeo).label}</Text> : null}
     </TouchableOpacity>) : <Text style={sub}>Brak zapisanych przejazdów w tym zakresie.</Text>}
     <Modal visible={!!selected} transparent animationType="slide" onRequestClose={() => setSelected(null)}>
@@ -248,7 +251,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
             {selected ? <>
       <Text style={sub}>{formatTripPeriod(selected)}</Text>
       <Text style={sub}>{Number.isFinite(selected.distanceKm) && selected.distanceKm>=0 ? selected.distanceKm.toFixed(2)+' km' : 'Dystans niedostępny'}</Text>
-      <Text style={sub}>{historySummary(selected,now,listTrip)}</Text>{getTripWarehouseRoute(selected, warehouseGeo).label ? <Text style={{color:'#fbbf24',fontSize:14,fontWeight:'900',marginTop:5}}>🏭 {getTripWarehouseRoute(selected, warehouseGeo).label}</Text> : <Text style={sub}>Nie rozpoznano magazynu początkowego lub końcowego. Sprawdź kalibrację stref GPS.</Text>}
+      <Text style={sub}>{historySummary(selected,now,listTrip,allowRecent)}</Text>{getTripWarehouseRoute(selected, warehouseGeo).label ? <Text style={{color:'#fbbf24',fontSize:14,fontWeight:'900',marginTop:5}}>🏭 {getTripWarehouseRoute(selected, warehouseGeo).label}</Text> : <Text style={sub}>Nie rozpoznano magazynu początkowego lub końcowego. Sprawdź kalibrację stref GPS.</Text>}
               <Text style={sub}>{matchingStatus || 'Mapa przejazdu'}</Text>
               <View style={{height:260,width:'100%',marginTop:12,borderRadius:12,overflow:'hidden',backgroundColor:'#101722'}}>
                 {Platform.OS === 'web' ? <iframe title="Mapa wybranego przejazdu" srcDoc={tripMapHtml(selected.points, selected.id, matchedSegments, '#2d7cff', warehouseGeo, selected.stops)} style={{width:'100%',height:'100%',border:0}} /> : <WebView ref={detailMapRef} key={selected.id} originWhitelist={['*']} mixedContentMode="compatibility" setSupportMultipleWindows={false} scrollEnabled={false} source={{html:tripMapHtml(selected.points, selected.id, matchedSegments, '#2d7cff', warehouseGeo, selected.stops),baseUrl:'https://www.openstreetmap.org/'}} javaScriptEnabled domStorageEnabled androidLayerType="hardware" onLayout={event=>{const {width,height}=event.nativeEvent.layout;if(width>0&&height>0)detailMapRef.current?.injectJavaScript('window.setTripMapSize&&window.setTripMapSize('+Math.round(width)+','+Math.round(height)+'); true;');}} onLoadEnd={()=>{detailMapRef.current?.injectJavaScript('window.setTripMapSize&&window.setTripMapSize(window.innerWidth,window.innerHeight); setTimeout(()=>window.setTripMapSize&&window.setTripMapSize(window.innerWidth,window.innerHeight),250); true;');}} onMessage={event => { try { const message = JSON.parse(event.nativeEvent.data); if (message?.type === "gpsPoint" && message.point) setSelectedPoint(message.point); } catch {} }} style={{flex:1,width:'100%',alignSelf:'stretch',backgroundColor:'#101722'}} />}

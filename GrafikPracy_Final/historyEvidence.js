@@ -110,9 +110,9 @@ export function formatRecognizedDistance(meters){
   return meters<1000?Math.round(meters)+' m':(meters/1000).toFixed(2)+' km';
 }
 
-export function historySummary(trip,now,listTrip){
+export function historySummary(trip,now,listTrip,allowRecent=true){
   const {wallMs,legacyIncludedSeconds,evidence:e,averageKmh}=readTripTiming(trip);
-  const lines=[activityStatusLabel(trip,now,true,listTrip),
+  const lines=[activityStatusLabel(trip,now,allowRecent,listTrip),
     'Okres pomiarów: '+formatTimingMs(wallMs)];
   if(legacyIncludedSeconds!==null)lines.push('Czas ujęty w trasie: '+formatTimingMs(legacyIncludedSeconds*1000));
   if(!e)return [...lines,'Brak potwierdzonego podziału czasu'].join('\n');

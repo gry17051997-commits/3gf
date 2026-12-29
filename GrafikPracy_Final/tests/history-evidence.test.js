@@ -29,6 +29,7 @@ test('cached recent status expires even with stalled wall clock and requires mat
   const start={wall,mono:0};
   const t=captureActivityEvidence({...trip,completed:false,activityStatus:'recent_open',activityAsOf:wall,activityExpiresAt:wall+10000},start);
   assert.match(historySummary(t,start,t),/Aktualne/);
+  for(const list of [undefined,t])assert.doesNotMatch(historySummary(t,start,list,false),/Aktualne/);
   for(const list of [null,{...t,vehicleId:'b'}])assert.doesNotMatch(historySummary(t,start,list),/Aktualne/);
   assert.doesNotMatch(historySummary(t,{wall,mono:10000},t),/Aktualne/);
 });
