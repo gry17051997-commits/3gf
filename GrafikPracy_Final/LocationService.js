@@ -143,24 +143,36 @@ const incrementDiagnostic=async (key,amount=1)=>{
   const d=await getLocationDiagnostics();
   await patchDiagnostics({[key]:(Number(d[key])||0)+amount});
 };
-const enqueuePendingGps=async(payload,vehicleId)=>{
+const enqueuePendingGps=async(payloads,vehicleId)=>{
   const normalizedVehicleId=normalizeVehicleId(vehicleId);
   const state=await readPendingGpsQueueSegments();
-  const pointId=buildGpsPointId(payload);
-  const item={payload:{...payload,pointId},vehicleId:normalizedVehicleId,queuedAt:Date.now(),attempts:0,nextAttemptAt:0};
-  const appended=appendPendingGpsQueueSegment(state.segments,item);
-  if(appended.segmentLimitReached){
-    await incrementDiagnostic('pendingGpsQueueSegmentLimitReached');
-    throw new Error('GPS_QUEUE_SEGMENT_LIMIT_REACHED');
+  const previous=state.segments;
+  const queued=[];
+  for(const payload of payloads){
+    const item={payload,vehicleId:normalizedVehicleId,queuedAt:Date.now(),attempts:0,nextAttemptAt:0};
+    try{
+      const appended=appendPendingGpsQueueSegment(state.segments,item);
+      if(appended.segmentLimitReached){
+        await incrementDiagnostic('pendingGpsQueueSegmentLimitReached');
+        throw new Error('GPS_QUEUE_SEGMENT_LIMIT_REACHED');
+      }
+      if(appended.accepted)state.segments=appended.segments;
+      queued.push(payload);
+    }catch(error){
+      if(payloads.length===1)throw error;
+      await patchDiagnostics({lastSaveError:String(error?.message||error).slice(0,240),lastSaveErrorAt:Date.now()});
+    }
   }
-  if(appended.accepted)await writePendingGpsQueueSegments(appended.segments,state.segments);
+  // One journal commit per native batch, before the first network wait.
+  if(state.segments!==previous)await writePendingGpsQueueSegments(state.segments,previous);
+  return queued;
 };
 let gpsQueueFlushPromise=null;
-const flushPendingGpsQueue=async(token,vehicleId)=>{
+const flushPendingGpsQueue=async(token,vehicleId,stillAssigned)=>{
   if(gpsQueueFlushPromise)return gpsQueueFlushPromise;
   gpsQueueFlushPromise=(async()=>{
     let state=await readPendingGpsQueueSegments();
-    if(!state.total){await patchDiagnostics({pendingGpsQueueLength:0});return true;}
+    if(!state.total){await patchDiagnostics({pendingGpsQueueLength:0});return false;}
     const normalizedVehicleId=normalizeVehicleId(vehicleId);
     await patchDiagnostics({lastQueueFlushAttemptAt:Date.now()});
     let sent=0;
@@ -172,7 +184,7 @@ const flushPendingGpsQueue=async(token,vehicleId)=>{
       }
       if(!selected)break;
       const item=selected.item,at=Date.now();
-      if(Number(item.nextAttemptAt||0)>at)break;
+      if(Number(item.nextAttemptAt||0)>at||!await stillAssigned())return false;
       try{
         await apiPostGps(item.payload,token);
         const removed=removePendingGpsQueueSegmentItem(state.segments,normalizedVehicleId,item.payload.pointId);
@@ -191,7 +203,7 @@ const flushPendingGpsQueue=async(token,vehicleId)=>{
         return false;
       }
     }
-    return !state.segments.some(segment=>segment.items.some(item=>normalizeVehicleId(item.vehicleId)===normalizedVehicleId));
+    return sent===MAX_GPS_QUEUE_FLUSH_PER_PASS&&state.total>0;
   })();
   try{return await gpsQueueFlushPromise;}finally{gpsQueueFlushPromise=null;}
 };
@@ -229,14 +241,9 @@ const getDeviceAssignment=async token=>{
 const LOCATION_OPTIONS=createLocationOptions(Location.Accuracy.High);
 
 let saveQueue=Promise.resolve();
-async function saveLocationInternal(location){
-  if(!location?.coords||!API_BASE_URL)return;
-  const cfg=await getConfig();
-  if(cfg.enabled!==true)return;
-  const deviceToken=await getLocationDeviceToken();
-  if(!deviceToken)return;
-  const c=location.coords,now=Date.now();
-  const payload={
+function locationPayload(location,now){
+  const c=location.coords;
+  return {
     latitude:Number(c.latitude),
     longitude:Number(c.longitude),
     accuracy:Number(c.accuracy||0),
@@ -247,15 +254,39 @@ async function saveLocationInternal(location){
     pointId:buildGpsPointId({observedAt:Number(location.timestamp||now),latitude:Number(c.latitude),longitude:Number(c.longitude)})
   };
 
-  // Trwały zapis lokalny musi zakończyć się przed jakąkolwiek próbą sieciową.
-  await enqueuePendingGps(payload,cfg.vehicleId);
-  try{await flushPendingGpsQueue(deviceToken,cfg.vehicleId);}catch(error){
-    await patchDiagnostics({lastQueueFlushError:String(error?.message||error).slice(0,240),lastQueueFlushErrorAt:Date.now()});
+}
+async function saveLocationInternal(locations){
+  if(!API_BASE_URL)return;
+  const cfg=await getConfig();
+  if(cfg.enabled!==true)return;
+  const deviceToken=await getLocationDeviceToken();
+  if(!deviceToken)return;
+  const now=Date.now();
+  const payloads=locations.filter(location=>location?.coords).map(location=>locationPayload(location,now));
+  if(!payloads.length)return;
+  const queued=await enqueuePendingGps(payloads,cfg.vehicleId);
+  if(!queued.length)return;
+  const currentVehicleId=normalizeVehicleId(cfg.vehicleId);
+  const stillAssigned=async()=>{
+    const active=await getConfig();
+    return active.enabled===true&&normalizeVehicleId(active.vehicleId)===currentVehicleId&&
+      await getLocationDeviceToken()===deviceToken;
+  };
+  // Preserve the per-pass cap. Do not retry a failed or deferred head in this batch.
+  for(let pass=0;pass<queued.length;pass++){
+    try{
+      if(!await flushPendingGpsQueue(deviceToken,cfg.vehicleId,stillAssigned))break;
+    }catch(error){
+      await patchDiagnostics({lastQueueFlushError:String(error?.message||error).slice(0,240),lastQueueFlushErrorAt:Date.now()});
+      break;
+    }
   }
   const remainingState=await readPendingGpsQueueSegments();
-  const currentVehicleId=normalizeVehicleId(cfg.vehicleId);
-  const currentPointWasSent=!remainingState.segments.some(segment=>segment.items.some(item=>normalizeVehicleId(item.vehicleId)===currentVehicleId&&item.payload?.pointId===payload.pointId));
-  if(!currentPointWasSent)return;
+  const pending=new Set(remainingState.segments.flatMap(segment=>segment.items
+    .filter(item=>normalizeVehicleId(item.vehicleId)===currentVehicleId).map(item=>item.payload.pointId)));
+  const payload=queued.reduce((latest,item)=>!pending.has(item.pointId)&&
+    (!latest||item.observedAt>=latest.observedAt)?item:latest,null);
+  if(!payload||!await stillAssigned())return;
 
   try{
     await patchDiagnostics({lastUploadAt:Date.now(),lastLiveUploadAt:Date.now(),lastSuccessfulUploadAt:Date.now(),lastUploadError:null,lastUploadErrorAt:null});
@@ -274,7 +305,7 @@ async function saveLocationInternal(location){
     await patchDiagnostics({lastUploadError:message.slice(0,240),lastUploadErrorAt:Date.now()});
   }
 }
-function saveLocation(location){const run=saveQueue.then(()=>saveLocationInternal(location));saveQueue=run.catch(()=>{});return run;}
+function saveLocation(location){const run=saveQueue.then(()=>saveLocationInternal(Array.isArray(location)?location:[location]));saveQueue=run.catch(()=>{});return run;}
 
 // Background tasks are native-only. Avoid calling TaskManager APIs in web builds.
 if(Platform.OS!=='web'&&!TaskManager.isTaskDefined(LOCATION_TASK_NAME)){
@@ -285,10 +316,10 @@ if(Platform.OS!=='web'&&!TaskManager.isTaskDefined(LOCATION_TASK_NAME)){
     }
     await patchDiagnostics({lastTaskInvocationAt:Date.now(),lastTaskBatchSize:Array.isArray(data?.locations)?data.locations.length:0});
     if(!data?.locations?.length)return;
-    for(const location of data.locations){
-      const coords=location?.coords||{};
-      await patchDiagnostics({lastTaskAt:Date.now(),lastTaskError:null,lastTaskErrorAt:null,lastLocalObservedAt:Number(location.timestamp)||Date.now()});
-      try{await saveLocation(location);}catch(saveError){await patchDiagnostics({lastSaveError:String(saveError?.message||saveError).slice(0,240),lastSaveErrorAt:Date.now()});}
+    const last=data.locations[data.locations.length-1];
+    await patchDiagnostics({lastTaskAt:Date.now(),lastTaskError:null,lastTaskErrorAt:null,lastLocalObservedAt:Number(last?.timestamp)||Date.now()});
+    try{await saveLocation(data.locations);}catch(saveError){
+      await patchDiagnostics({lastSaveError:String(saveError?.message||saveError).slice(0,240),lastSaveErrorAt:Date.now()});
     }
   });
 }
