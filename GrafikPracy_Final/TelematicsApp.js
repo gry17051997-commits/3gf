@@ -3,7 +3,7 @@ import {ActivityIndicator,Alert,AppState,Linking,NativeModules,Platform,SafeArea
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {WebView} from 'react-native-webview';
 import {apiLogin,apiLogout,apiMe,apiGetGps,apiGetMyGps,apiGetAdminPinStatus,apiSetAdminPin,apiVerifyAdminPin} from './apiClient';
-import {getLocationDeviceToken,setLocationDeviceToken,getVehicleLocationConfig,getLocationDiagnostics,getLocationPermissionQuality,startVehicleLocationTracking,stopVehicleLocationTracking,ensureVehicleLocationTracking} from './LocationService';
+import {getLocationDeviceToken,setLocationDeviceToken,getVehicleLocationConfig,getLocationDiagnostics,getLocationPermissionQuality,getGpsHealthEvidence,getGpsTaskRegistration,startVehicleLocationTracking,stopVehicleLocationTracking,ensureVehicleLocationTracking} from './LocationService';
 import TripHistoryPanel from './TripHistoryPanel';
 import {getWarehouseLocations} from './warehouseLocations';
 import {isNewerVersion} from './appUpdateVersion';
@@ -20,6 +20,19 @@ const TILE_URL=MAPTILER_KEY
   ? 'https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key='+MAPTILER_KEY
   : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const MAP_HTML=buildLiveMapHtml({tileUrl:TILE_URL,warehouses:getWarehouseLocations({})});
+const healthCategoryLabels={
+  'callback-observed':'paczka z czasem pomiaru','callback-empty':'pusta paczka','callback-error':'błąd zadania GPS','callback-unknown':'brak potwierdzonego czasu pomiaru',
+  'queue-committed':'zapis kolejki','queue-error':'błąd przyjęcia lub zapisu kolejki','queue-delete-error':'błąd usunięcia potwierdzonego elementu kolejki','queue-retry-error':'błąd zapisu ponowienia',
+  'transport-ack-inserted':'potwierdzenie zapisu przez serwer','transport-ack-duplicate':'potwierdzenie powtórzonego punktu przez serwer',
+  'transport-unverified':'odpowiedź nie potwierdza jednoznacznie punktu','transport-error':'błąd wysyłki','transport-backoff':'oczekiwanie na ponowienie','transport-blocked':'wysyłka wstrzymana',
+  'one-shot':'jednorazowy odczyt','session-begin':'początek nowej sesji','session-confirmed':'uruchomienie sesji'
+};
+function healthAge(evidence,active){
+  if(!Number.isFinite(evidence?.ageMs))return 'brak danych';
+  const seconds=Math.floor(evidence.ageMs/1000);
+  const age=seconds<60?seconds+' s':Math.floor(seconds/60)+' min '+seconds%60+' s';
+  return age+' temu'+(active&&evidence.status==='stale'?' · dłuższy odstęp':'');
+}
 
 const styles={
   root:{flex:1,backgroundColor:'#0b0f16'},
@@ -58,6 +71,8 @@ export default function TelematicsApp(){
   const [initialTripVehicleId,setInitialTripVehicleId]=useState('');
   const [config,setConfig]=useState({});
   const [diagnostics,setDiagnostics]=useState({});
+  const [gpsHealth,setGpsHealth]=useState(null);
+  const [taskRegistration,setTaskRegistration]=useState(null);
   const [permissionQuality,setPermissionQuality]=useState('unknown');
   const [loading,setLoading]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -243,6 +258,10 @@ export default function TelematicsApp(){
       setConfig(nextConfig||{});
       setDiagnostics(nextDiagnostics||{});
       setPermissionQuality(nextPermissionQuality);
+      if(user?.role==='locator'&&Platform.OS!=='web'){
+        setGpsHealth(getGpsHealthEvidence(nextDiagnostics?.lastManualStartAt));
+        getGpsTaskRegistration().then(setTaskRegistration).catch(()=>setTaskRegistration(null));
+      }
     }catch(e){setError(String(e?.message||'Nie udało się odczytać diagnostyki GPS.'));}
   },[user?.role]);
 
@@ -596,13 +615,22 @@ export default function TelematicsApp(){
     <View style={styles.card}>
       <Text style={styles.title}>Diagnostyka GPS</Text>
       {user.role==='locator'&&Platform.OS==='android'&&<Text style={styles.text}>Uprawnienie do lokalizacji: {permissionQuality==='fine'?'dokładna':permissionQuality==='coarse'?'przybliżona':permissionQuality==='denied'?'odmowa':'nie ustalono'} (nie jest to pomiar jakości sygnału).</Text>}
-      <Text style={styles.text}>Ostatni pomiar lokalny: {diagnostics.lastTaskAt?new Date(diagnostics.lastTaskAt).toLocaleString('pl-PL'):'brak danych'}</Text>
+      {user.role==='locator'&&Platform.OS!=='web'&&<View>
+        <Text style={styles.text}>Zadanie GPS zarejestrowane w systemie: {taskRegistration===true?'tak':taskRegistration===false?'nie':'nie ustalono'} (nie potwierdza pomiarów).</Text>
+        <Text style={styles.text}>Ostatnie wywołanie zadania w tle: {healthAge(gpsHealth?.ages?.callback,config.enabled===true)}</Text>
+        <Text style={styles.text}>Najnowszy rzeczywisty czas obserwacji w tle: {healthAge(gpsHealth?.ages?.observation,config.enabled===true)}</Text>
+        <Text style={styles.text}>Ostatni trwały zapis nowych punktów do kolejki: {healthAge(gpsHealth?.ages?.queueCommit,config.enabled===true)}</Text>
+        <Text style={styles.text}>Ostatnie jednoznaczne potwierdzenie punktu przez serwer: {healthAge(gpsHealth?.ages?.serverAck,config.enabled===true)}</Text>
+        <Text style={styles.text}>Ostatnie zdarzenie lokalne: {healthCategoryLabels[gpsHealth?.lastCategory]||'brak danych'}</Text>
+        <Text style={styles.muted}>Dane lokalne nadajnika, nie całej floty. {config.enabled===true?'Dłuższy odstęp nie dowodzi utraty GPS.':'Śledzenie wyłączone; powyżej jedynie wcześniejsze informacje.'} Jednorazowe odczyty nie odświeżają czasu obserwacji w tle.</Text>
+      </View>}
+      <Text style={styles.text}>Ostatnie dostarczenie niepustej paczki (starszy wskaźnik): {diagnostics.lastTaskAt?new Date(diagnostics.lastTaskAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Ostatnie wywołanie zadania GPS: {diagnostics.lastTaskInvocationAt?new Date(diagnostics.lastTaskInvocationAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Liczba pomiarów w ostatniej paczce: {Number(diagnostics.lastTaskBatchSize)||0}</Text>
       <Text style={styles.text}>Ostatnie ręczne pobranie GPS: {diagnostics.lastFreshFixRequestAt?new Date(diagnostics.lastFreshFixRequestAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Ostatnie udane ręczne pobranie: {diagnostics.lastFreshFixSuccessAt?new Date(diagnostics.lastFreshFixSuccessAt).toLocaleString('pl-PL'):'brak danych'}</Text>
-      <Text style={styles.text}>Ostatnia wysyłka do serwera: {diagnostics.lastLiveUploadAt?new Date(diagnostics.lastLiveUploadAt).toLocaleString('pl-PL'):'brak danych'}</Text>
-      <Text style={styles.text}>Ostatnia wysyłka kolejki: {diagnostics.lastQueueUploadAt?new Date(diagnostics.lastQueueUploadAt).toLocaleString('pl-PL'):'brak danych'}</Text>
+      <Text style={styles.text}>Ostatnia wysyłka (starszy wskaźnik): {diagnostics.lastLiveUploadAt?new Date(diagnostics.lastLiveUploadAt).toLocaleString('pl-PL'):'brak danych'}</Text>
+      <Text style={styles.text}>Ostatnie rozliczenie elementu kolejki: {diagnostics.lastQueueUploadAt?new Date(diagnostics.lastQueueUploadAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Punkty oczekujące offline: {Number(diagnostics.pendingGpsQueueLength)||0}</Text>
       <Text style={styles.text}>Ostatnia próba opróżnienia kolejki: {diagnostics.lastQueueFlushAttemptAt?new Date(diagnostics.lastQueueFlushAttemptAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Ostatnie udane opróżnienie kolejki: {diagnostics.lastSuccessfulQueueFlushAt?new Date(diagnostics.lastSuccessfulQueueFlushAt).toLocaleString('pl-PL'):'brak danych'}</Text>
