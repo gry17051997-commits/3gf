@@ -401,8 +401,7 @@ if(Platform.OS!=='web'&&!TaskManager.isTaskDefined(LOCATION_TASK_NAME)){
   TaskManager.defineTask(LOCATION_TASK_NAME,async({data,error})=>{
     // Raw native timestamp only, including missing/invalid entries. No
     // coordinate, payload fallback, token or error text crosses this boundary.
-    try{gpsHealth.record({type:'callback',atMs:Date.now(),outcome:error?'error':undefined,
-      observedTimes:!error&&Array.isArray(data?.locations)?data.locations.map(location=>location?.timestamp):undefined});}catch{}
+    try{gpsHealth.recordCallback(Date.now(),data?.locations,!!error);}catch{}
     if(error){
       await patchDiagnostics({lastTaskError:String(error.message||error).slice(0,240),lastTaskErrorAt:Date.now()});
       return;

@@ -616,12 +616,16 @@ export default function TelematicsApp(){
       <Text style={styles.title}>Diagnostyka GPS</Text>
       {user.role==='locator'&&Platform.OS==='android'&&<Text style={styles.text}>Uprawnienie do lokalizacji: {permissionQuality==='fine'?'dokładna':permissionQuality==='coarse'?'przybliżona':permissionQuality==='denied'?'odmowa':'nie ustalono'} (nie jest to pomiar jakości sygnału).</Text>}
       {user.role==='locator'&&Platform.OS!=='web'&&<View>
+        {gpsHealth?.readAtMs&&<Text style={styles.muted}>Stan lokalny z odczytu: {new Date(gpsHealth.readAtMs).toLocaleString('pl-PL')}</Text>}
         <Text style={styles.text}>Zadanie GPS zarejestrowane w systemie: {taskRegistration===true?'tak':taskRegistration===false?'nie':'nie ustalono'} (nie potwierdza pomiarów).</Text>
         <Text style={styles.text}>Ostatnie wywołanie zadania w tle: {healthAge(gpsHealth?.ages?.callback,config.enabled===true)}</Text>
         <Text style={styles.text}>Najnowszy rzeczywisty czas obserwacji w tle: {healthAge(gpsHealth?.ages?.observation,config.enabled===true)}</Text>
         <Text style={styles.text}>Ostatni trwały zapis nowych punktów do kolejki: {healthAge(gpsHealth?.ages?.queueCommit,config.enabled===true)}</Text>
         <Text style={styles.text}>Ostatnie jednoznaczne potwierdzenie punktu przez serwer: {healthAge(gpsHealth?.ages?.serverAck,config.enabled===true)}</Text>
         <Text style={styles.text}>Ostatnie zdarzenie lokalne: {healthCategoryLabels[gpsHealth?.lastCategory]||'brak danych'}</Text>
+        {gpsHealth?.availability!=='ready'&&<Text style={styles.muted}>{gpsHealth?.pending?'Zapis diagnostyki oczekuje; bieżące potwierdzenia nieznane.':gpsHealth?.unknownReason==='oversized'||gpsHealth?.unknownReason==='backlog'?'Pominięto nadmiar danych diagnostycznych; bieżące potwierdzenia nieznane.':'Bieżące potwierdzenia nieznane.'}</Text>}
+        {gpsHealth?.callbackOmission&&<Text style={styles.muted}>Pominięto paczkę w lokalnej diagnostyce; czas obserwacji w tle nieznany do kolejnego potwierdzonego odczytu. Wysyłka punktów ma osobny status.</Text>}
+        {gpsHealth?.availability!=='ready'&&gpsHealth?.historical&&<Text style={styles.muted}>Ostatni utrwalony stan historyczny: {new Date(gpsHealth.historical.lastPersistedAtMs).toLocaleString('pl-PL')} · {healthCategoryLabels[gpsHealth.historical.lastCategory]||'brak danych'} (nie potwierdza bieżącego działania GPS).</Text>}
         <Text style={styles.muted}>Dane lokalne nadajnika, nie całej floty. {config.enabled===true?'Dłuższy odstęp nie dowodzi utraty GPS.':'Śledzenie wyłączone; powyżej jedynie wcześniejsze informacje.'} Jednorazowe odczyty nie odświeżają czasu obserwacji w tle.</Text>
       </View>}
       <Text style={styles.text}>Ostatnie dostarczenie niepustej paczki (starszy wskaźnik): {diagnostics.lastTaskAt?new Date(diagnostics.lastTaskAt).toLocaleString('pl-PL'):'brak danych'}</Text>

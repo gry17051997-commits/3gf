@@ -38,8 +38,6 @@ function normalize(value){
 function safeEvent(event){
   const atMs=time(event?.atMs);
   if(atMs===null)return null;
-  if(event.type==='callback')return {type:'callback',atMs,outcome:event.outcome==='error'?'error':undefined,
-    observedTimes:Array.isArray(event.observedTimes)?event.observedTimes.map(time):undefined};
   if(event.type==='queue'&&['committed','error','delete-error','retry-error'].includes(event.outcome))
     return {type:'queue',outcome:event.outcome,atMs};
   if(event.type==='transport'){
@@ -61,49 +59,98 @@ function applyEvent(state,event){
   return result;
 }
 
-// A dedicated key and limited, serialized best-effort writes. No tracking
-// operation awaits this tail. Until durable persistence succeeds, or if the
-// backlog overflows, the UI sees unknown rather than invented freshness.
-export function createGpsHealthDiagnostics({storage,now=()=>Date.now(),maxPending=128}){
-  let state=null,loaded=false,pending=0,tail=Promise.resolve(),overflow=false,generation=0,stateGeneration=0;
-  const limit=Number.isSafeInteger(maxPending)&&maxPending>0?maxPending:128;
+// Persistent snapshots are explicitly historical after rehydration. A process
+// cannot prove an earlier write failure or clock rollback survived process death.
+// Only real events durably written by the current process/epoch supply current
+// evidence; this also keeps each channel independent of other new events.
+export function createGpsHealthDiagnostics({storage,now=()=>Date.now(),maxPending=128,maxObservedPerCallback=512}){
+  let state=null,historical=null,loaded=false,pending=0,tail=Promise.resolve(),overflow=false,generation=0,stateGeneration=0;
+  let unknownReason='no-current-evidence',callbackOmission=null;
+  const limit=Number.isSafeInteger(maxPending)&&maxPending>0?Math.min(maxPending,128):128;
+  const batchLimit=Number.isSafeInteger(maxObservedPerCallback)&&maxObservedPerCallback>0?Math.min(maxObservedPerCallback,512):512;
   async function load(){
     if(loaded)return;
     loaded=true;
-    try{const raw=await storage.getItem(GPS_HEALTH_KEY);state=raw?normalize(JSON.parse(raw)):null;}catch{state=null;}
+    try{const raw=await storage.getItem(GPS_HEALTH_KEY);historical=raw?normalize(JSON.parse(raw)):null;}catch{historical=null;}
+    // Never hydrate current process evidence from disk, even if it is recent.
+  }
+  function invalidate(reason){
+    generation++;
+    state=null;
+    unknownReason=reason;
   }
   function schedule(operation){
     pending++;
-    tail=tail.then(operation).catch(()=>{state=null;loaded=true;}).finally(()=>{pending--;});
+    tail=tail.then(operation).catch(()=>{invalidate('storage-error');loaded=true;}).finally(()=>{pending--;});
+  }
+  // Admission happens before touching any native timestamp getter or mapping
+  // a batch. Overflow is diagnostic-only; the GPS sender is unaffected.
+  function admit(){
+    if(overflow&&pending>0)return false;
+    if(pending>=limit){
+      overflow=true;invalidate('backlog');return false;
+    }
+    if(overflow)overflow=false;
+    return true;
+  }
+  function enqueue(event){
+    if(!event)return;
+    const eventGeneration=generation;
+    schedule(async()=>{
+      await load();
+      // Events queued before an invalidating fault are not new epoch evidence.
+      if(eventGeneration!==generation)return;
+      const base=!state||eventGeneration!==stateGeneration||event.atMs<state.lastEventAtMs||
+        event.type==='session'&&event.outcome==='begin'?fresh(event.atMs):state;
+      const candidate=applyEvent(base,event);
+      await storage.setItem(GPS_HEALTH_KEY,JSON.stringify(candidate));
+      historical=candidate;
+      // A newer overflow/rollback can occur while a write is pending.
+      if(eventGeneration!==generation)return;
+      state=candidate;stateGeneration=eventGeneration;unknownReason='no-current-evidence';
+      if(event.type==='callback')callbackOmission=null;
+    });
   }
   function record(raw){
     try{
-      const event=safeEvent(raw);if(!event)return;
-      if(overflow&&pending>0)return;
-      if(pending>=limit){overflow=true;generation++;return;}
-      if(overflow)overflow=false;
-      const eventGeneration=generation;
-      schedule(async()=>{
-        await load();
-        const base=!state||eventGeneration!==stateGeneration||event.atMs<state.lastEventAtMs||
-          event.type==='session'&&event.outcome==='begin'?fresh(event.atMs):state;
-        const candidate=applyEvent(base,event);
-        await storage.setItem(GPS_HEALTH_KEY,JSON.stringify(candidate));
-        state=candidate;stateGeneration=eventGeneration;
-      });
-    }catch{state=null;loaded=true;}
+      if(!admit()){if(raw?.type==='callback')callbackOmission='backlog';return;}
+      if(raw?.type==='callback'){
+        const atMs=time(raw.atMs);if(atMs===null)return;
+        const failed=raw.outcome==='error',times=failed?undefined:raw.observedTimes;
+        if(Array.isArray(times)&&times.length>batchLimit){callbackOmission='oversized';invalidate('oversized');return;}
+        enqueue({type:'callback',atMs,outcome:failed?'error':undefined,observedTimes:Array.isArray(times)?times.map(time):undefined});
+        return;
+      }
+      enqueue(safeEvent(raw));
+    }catch{invalidate('diagnostic-error');}
+  }
+  // Raw location objects never escape this synchronous, bounded projection.
+  // The caller supplies the original batch separately to the existing sender.
+  function recordCallback(atMs,locations,failed=false){
+    try{
+      if(!admit()){callbackOmission='backlog';return;}
+      if(time(atMs)===null)return;
+      if(!failed&&Array.isArray(locations)&&locations.length>batchLimit){
+        callbackOmission='oversized';invalidate('oversized');return;
+      }
+      const observedTimes=!failed&&Array.isArray(locations)?locations.map(location=>time(location?.timestamp)):undefined;
+      enqueue({type:'callback',atMs,outcome:failed?'error':undefined,observedTimes});
+    }catch{invalidate('diagnostic-error');}
   }
   function read(expectedManualStartAtMs){
     if(!loaded&&pending===0)schedule(load);
     const at=time(now()),expected=time(expectedManualStartAtMs);
-    if(state&&at!==null&&at<state.lastEventAtMs&&generation===stateGeneration)generation++;
-    const current=state&&!overflow&&generation===stateGeneration&&at!==null&&
+    if(state&&at!==null&&at<state.lastEventAtMs&&generation===stateGeneration)invalidate('clock-rollback');
+    const current=pending===0&&state&&!overflow&&generation===stateGeneration&&at!==null&&
       (expected===null||state.manualStartedAtMs===expected||state.epochAtMs>=expected)?state:null;
     const e=current?.evidence||createGpsHealthEvidence();
-    return {availability:current?'ready':'unknown',ages:readGpsHealthAges(e,at),
+    const previous=historical&&at!==null&&historical.lastEventAtMs<=at?
+      {lastPersistedAtMs:historical.lastEventAtMs,lastCategory:historical.lastCategory}:null;
+    return {availability:current?'ready':'unknown',readAtMs:at,pending:pending>0,
+      unknownReason:current?null:pending>0?'pending':unknownReason,callbackOmission,historical:previous,ages:readGpsHealthAges(e,at),
       callbackCount:e.callbackCount,fixCount:e.fixCount,unknownObservationCount:e.unknownObservationCount,
       outOfOrderObservationCount:e.outOfOrderObservationCount,lastCallbackOutcome:e.lastCallbackOutcome,
       lastCategory:current?.lastCategory||'unknown',lastOneShotAtMs:current?.lastOneShotAtMs??null};
   }
-  return {record,read,whenIdle:()=>tail};
+  return {record,recordCallback,read,whenIdle:()=>tail};
 }

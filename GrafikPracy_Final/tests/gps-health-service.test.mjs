@@ -111,3 +111,19 @@ test('actual GPS queue and ACK complete while diagnostics storage is held',async
   }finally{release();await client.health.whenIdle();}
   assert.equal((await client.view()).ages.serverAck.status,'fresh');
 });
+
+test('actual oversized native callback skips diagnostic timestamp inspection but sender receives the unchanged full batch',async()=>{
+  const client=boot();let reads=0;
+  const locations=Array.from({length:513},()=>({coords:point(T-100).coords,get timestamp(){reads++;return T-100;}}));
+  await client.send(locations);
+  const v=await client.view();
+  // Existing sender prepares every row and reads timestamp twice; existing
+  // legacy last-packet field reads the last timestamp once. No added getters.
+  assert.equal(reads,2*locations.length+1);
+  assert.equal(client.calls.length,1); // identical points deduplicated by legacy queue
+  assert.equal(v.callbackOmission,'oversized');
+  assert.equal(v.ages.callback.status,'unknown');assert.equal(v.ages.observation.status,'unknown');
+  assert.equal(v.ages.serverAck.status,'fresh');
+  client.advance(1000);await client.send([point(T+100)]);
+  const next=await client.view();assert.equal(next.callbackOmission,null);assert.equal(next.ages.observation.status,'fresh');
+});
