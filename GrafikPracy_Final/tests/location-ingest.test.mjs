@@ -7,6 +7,7 @@ import * as policy from '../locationQueuePolicy.js';
 import {shouldStopTrackingTask} from '../locationLifecyclePolicy.js';
 import * as geo from '../locationGeo.js';
 import {createLocationOptions} from '../locationOptions.js';
+import {createGpsHealthDiagnostics,confirmedGpsAckKind} from '../gpsHealthDiagnostics.mjs';
 
 const source = readFileSync(new URL('../LocationService.js', import.meta.url), 'utf8')
   .replace(/^(import .*|export \{.*)$/gm, '').replace(/^export /gm, '');
@@ -30,7 +31,8 @@ async function boot(file, apiPostGps, now, committed=()=>{}) {
     Platform:{OS:'android'}, Location:{Accuracy:{High:1},hasStartedLocationUpdatesAsync:async()=>false},shouldStopTrackingTask,setTimeout,
     TaskManager:{isTaskDefined:()=>false, defineTask:(_,fn)=>{task=fn;}},
     API_BASE_URL:'https://synthetic.invalid', apiPostGps, ...geo, ...policy,
-    ...await import('../locationQueueStorage.js?network='+ ++bootId), createLocationOptions
+    ...await import('../locationQueueStorage.js?network='+ ++bootId), createLocationOptions,
+    createGpsHealthDiagnostics:options=>createGpsHealthDiagnostics({...options,now:()=>now}),confirmedGpsAckKind
   };
   const {read,stop} = new Function(...Object.keys(scope), source+'\nreturn {read:readPendingGpsQueueSegments,stop:stopVehicleLocationTracking};')(...Object.values(scope));
   return {

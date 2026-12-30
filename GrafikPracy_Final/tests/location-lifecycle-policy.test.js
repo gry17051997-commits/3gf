@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createGpsHealthDiagnostics,confirmedGpsAckKind} from '../gpsHealthDiagnostics.mjs';
 import {
   androidLocationPermissionQuality,
   evaluateTrackingStart,
@@ -95,7 +96,7 @@ function serviceWithPermission({accuracy,enabled}){
     createLocationOptions:()=>({}),normalizeVehicleId:String,evaluateTrackingStart,evaluateTrackingPermissions,
     evaluateTrackingTaskTransition,shouldStopTrackingTask,androidLocationPermissionQuality,
     evaluateTrackingHealth:()=>({taskAgeMs:1000,uploadAgeMs:1000,taskStale:false,uploadStale:false,isStale:false,restartForStale:false}),
-    setTimeout,clearTimeout,AbortController
+    setTimeout,clearTimeout,AbortController,createGpsHealthDiagnostics,confirmedGpsAckKind
   };
   const service=new Function(...Object.keys(scope),source+'\nreturn {startVehicleLocationTracking,ensureVehicleLocationTracking,getLocationPermissionQuality};')(...Object.values(scope));
   return {service,calls,state};

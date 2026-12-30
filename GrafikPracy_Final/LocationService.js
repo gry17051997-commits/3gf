@@ -9,6 +9,7 @@ import {readQueueSegmentsFromIndex,persistQueueSegmentsTransaction} from './loca
 import {createLocationOptions} from './locationOptions';
 import {evaluateTrackingHealth} from './locationRecoveryPolicy';
 import {evaluateTrackingStart,evaluateTrackingPermissions,evaluateTrackingTaskTransition,shouldStopTrackingTask,androidLocationPermissionQuality} from './locationLifecyclePolicy';
+import {createGpsHealthDiagnostics,confirmedGpsAckKind} from './gpsHealthDiagnostics.mjs';
 export {normalizeVehicleId} from './locationGeo';
 
 export const LOCATION_TASK_NAME='3gf-vehicle-location-v2';
@@ -26,6 +27,13 @@ const LOCATION_PENDING_QUEUE_RECOVERY_PREFIX = '3gf-location-pending-queue-recov
 const MAX_GPS_QUEUE_FLUSH_PER_PASS = 20;
 const RECOVERY_COOLDOWN_MS = 2 * 60 * 1000;
 let ensureTrackingPromise = null;
+const gpsHealth=createGpsHealthDiagnostics({storage:AsyncStorage});
+export const getGpsHealthEvidence=manualStartedAtMs=>gpsHealth.read(manualStartedAtMs);
+export async function getGpsTaskRegistration(){
+  if(Platform.OS==='web')return null;
+  try{const registered=await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME);return typeof registered==='boolean'?registered:null;}
+  catch{return null;}
+}
 
 
 
@@ -170,7 +178,10 @@ const enqueuePendingGps=async(payloads,vehicleId)=>{
     }
   }
   // One journal commit per native batch, before the first network wait.
-  if(state.segments!==previous)await writePendingGpsQueueSegments(state.segments,previous);
+  if(state.segments!==previous){
+    await writePendingGpsQueueSegments(state.segments,previous);
+    gpsHealth.record({type:'queue',outcome:'committed',atMs:Date.now()});
+  }
   return queued;
 };
 // Serialize complete local read/modify/write operations, never an HTTP wait.
@@ -198,30 +209,50 @@ async function flushPass(context){
       }
     });
     if(!item)return 'empty';
-    if(!await context.stillAssigned())return 'blocked';
+    if(!await context.stillAssigned()){
+      gpsHealth.record({type:'transport',outcome:'blocked',atMs:Date.now()});
+      return 'blocked';
+    }
     const at=Date.now();
-    if(Number(item.nextAttemptAt||0)>at)return 'blocked';
+    if(Number(item.nextAttemptAt||0)>at){
+      gpsHealth.record({type:'transport',outcome:'backoff',atMs:at});
+      return 'blocked';
+    }
     const pointId=item.payload.pointId;
     try{
-      await apiPostGps(item.payload,token);
+      const response=await apiPostGps(item.payload,token);
+      // Observational only; a nonconforming response does not change sending
+      // or dequeue behavior in this diagnostics stage.
+      try{
+        const kind=confirmedGpsAckKind(response,{pointId,observedAt:item.payload.observedAt,
+          vehicleMatches:typeof response?.vehicleId==='string'&&!!response.vehicleId&&normalizeVehicleId(response.vehicleId)===normalizedVehicleId});
+        gpsHealth.record({type:'transport',outcome:kind==='unverified'?'unverified':'ack',ackKind:kind,atMs:Date.now()});
+      }catch{}
     }catch(error){
-      await withLocalQueue(async()=>{
+      gpsHealth.record({type:'transport',outcome:'error',atMs:Date.now()});
+      try{await withLocalQueue(async()=>{
         const state=await readPendingGpsQueueSegments();
         const attempts=Number(item.attempts||0)+1;
         const delay=getGpsQueueRetryDelay(attempts,GPS_QUEUE_RETRY_BASE_MS,GPS_QUEUE_RETRY_MAX_MS);
         const updated=updatePendingGpsQueueSegmentItem(state.segments,normalizedVehicleId,pointId,{attempts,nextAttemptAt:at+delay,lastErrorAt:at});
         if(updated.updated)await writePendingGpsQueueSegments(updated.segments,state.segments);
-      });
+      });}catch(retryError){
+        gpsHealth.record({type:'queue',outcome:'retry-error',atMs:Date.now()});
+        throw retryError;
+      }
       await patchDiagnostics({lastQueueUploadError:String(error?.message||error||'unknown').slice(0,240),lastQueueUploadErrorAt:at,pendingGpsQueueRetries:(Number((await getLocationDiagnostics()).pendingGpsQueueRetries)||0)+1});
       return 'blocked';
     }
     // A callback may have appended more points since selection.
-    await withLocalQueue(async()=>{
+    try{await withLocalQueue(async()=>{
       const state=await readPendingGpsQueueSegments();
       const removed=removePendingGpsQueueSegmentItem(state.segments,normalizedVehicleId,item.payload.pointId);
       if(!removed.removed)throw new Error('GPS_QUEUE_ACK_ITEM_NOT_FOUND');
       await writePendingGpsQueueSegments(removed.segments,state.segments);
-    });
+    });}catch(deleteError){
+      gpsHealth.record({type:'queue',outcome:'delete-error',atMs:Date.now()});
+      throw deleteError;
+    }
     await patchDiagnostics({lastQueueUploadAt:Date.now(),lastSuccessfulQueueFlushAt:Date.now(),lastQueueUploadError:null});
   }
   return 'full';
@@ -324,7 +355,12 @@ async function persistLocations(locations){
 
 async function saveLocation(location){
   const locations=Array.isArray(location)?location:[location];
-  const saved=await withLocalQueue(()=>persistLocations(locations));
+  let saved;
+  try{saved=await withLocalQueue(()=>persistLocations(locations));}
+  catch(error){
+    gpsHealth.record({type:'queue',outcome:'error',atMs:Date.now()});
+    throw error;
+  }
   if(!saved)return;
   try{
     await flushPendingGpsQueue(saved);
@@ -363,6 +399,9 @@ async function recordSentLocation({cfg,now,queued,currentVehicleId,stillAssigned
 // Background tasks are native-only. Avoid calling TaskManager APIs in web builds.
 if(Platform.OS!=='web'&&!TaskManager.isTaskDefined(LOCATION_TASK_NAME)){
   TaskManager.defineTask(LOCATION_TASK_NAME,async({data,error})=>{
+    // Raw native timestamp only, including missing/invalid entries. No
+    // coordinate, payload fallback, token or error text crosses this boundary.
+    try{gpsHealth.recordCallback(Date.now(),data?.locations,!!error);}catch{}
     if(error){
       await patchDiagnostics({lastTaskError:String(error.message||error).slice(0,240),lastTaskErrorAt:Date.now()});
       return;
@@ -409,6 +448,7 @@ export async function startVehicleLocationTracking({vehicleId,registration}={}){
   if(!permissionCheck.ok)return permissionCheck;
   const old=await getConfig();
   await AsyncStorage.setItem(LOCATION_CONFIG_KEY,JSON.stringify({...old,enabled:true,optionsVersion:LOCATION_OPTIONS_VERSION,vehicleId:normalizeVehicleId(assignment.vehicleId),registration:assignment.registration||registration||''}));
+  gpsHealth.record({type:'session',outcome:'begin',atMs:Date.now()});
   const alreadyRunning=await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME);
   if(alreadyRunning && old.optionsVersion!==LOCATION_OPTIONS_VERSION){
     await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
@@ -416,8 +456,13 @@ export async function startVehicleLocationTracking({vehicleId,registration}={}){
   if(!alreadyRunning || old.optionsVersion!==LOCATION_OPTIONS_VERSION){
     await Location.startLocationUpdatesAsync(LOCATION_TASK_NAME,LOCATION_OPTIONS);
   }
-  try{await saveLocation(await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Highest,mayShowUserSettingsDialog:true}));}catch(e){console.log('LOCATION_INITIAL_FIX_ERROR',e);}
+  try{
+    const fix=await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Highest,mayShowUserSettingsDialog:true});
+    gpsHealth.record({type:'one-shot',atMs:Date.now()});
+    await saveLocation(fix);
+  }catch(e){console.log('LOCATION_INITIAL_FIX_ERROR',e);}
   const startedAt=Date.now();
+  gpsHealth.record({type:'session',outcome:'confirmed',atMs:startedAt});
   await patchDiagnostics({lastTrackingStartedAt:startedAt,lastManualStartAt:startedAt,lastStartError:null});
   return {ok:true,vehicleId:assignment.vehicleId,registration:assignment.registration||''};
 }
@@ -544,6 +589,7 @@ async function ensureVehicleLocationTrackingInternal() {
     await patchDiagnostics({ lastFreshFixRequestAt: requestedAt, lastFreshFixError: null });
     try {
       const freshLocation = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      gpsHealth.record({type:'one-shot',atMs:Date.now()});
       await saveLocation(freshLocation);
       await patchDiagnostics({ lastFreshFixSuccessAt: Date.now(), lastFreshFixError: null });
     } catch (e) {
