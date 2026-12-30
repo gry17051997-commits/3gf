@@ -3,7 +3,7 @@ import {ActivityIndicator,Alert,AppState,Linking,NativeModules,Platform,SafeArea
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {WebView} from 'react-native-webview';
 import {apiLogin,apiLogout,apiMe,apiGetGps,apiGetMyGps,apiGetAdminPinStatus,apiSetAdminPin,apiVerifyAdminPin} from './apiClient';
-import {getLocationDeviceToken,setLocationDeviceToken,getVehicleLocationConfig,getLocationDiagnostics,startVehicleLocationTracking,stopVehicleLocationTracking,ensureVehicleLocationTracking} from './LocationService';
+import {getLocationDeviceToken,setLocationDeviceToken,getVehicleLocationConfig,getLocationDiagnostics,getLocationPermissionQuality,startVehicleLocationTracking,stopVehicleLocationTracking,ensureVehicleLocationTracking} from './LocationService';
 import TripHistoryPanel from './TripHistoryPanel';
 import {getWarehouseLocations} from './warehouseLocations';
 import {isNewerVersion} from './appUpdateVersion';
@@ -58,6 +58,7 @@ export default function TelematicsApp(){
   const [initialTripVehicleId,setInitialTripVehicleId]=useState('');
   const [config,setConfig]=useState({});
   const [diagnostics,setDiagnostics]=useState({});
+  const [permissionQuality,setPermissionQuality]=useState('unknown');
   const [loading,setLoading]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -238,11 +239,12 @@ export default function TelematicsApp(){
 
   const refreshDiagnostics=useCallback(async()=>{
     try{
-      const [nextConfig,nextDiagnostics]=await Promise.all([getVehicleLocationConfig(),getLocationDiagnostics()]);
+      const [nextConfig,nextDiagnostics,nextPermissionQuality]=await Promise.all([getVehicleLocationConfig(),getLocationDiagnostics(),user?.role==='locator'?getLocationPermissionQuality():Promise.resolve('not-applicable')]);
       setConfig(nextConfig||{});
       setDiagnostics(nextDiagnostics||{});
+      setPermissionQuality(nextPermissionQuality);
     }catch(e){setError(String(e?.message||'Nie udało się odczytać diagnostyki GPS.'));}
-  },[]);
+  },[user?.role]);
 
   const refreshVehicles=useCallback(async()=>{
     if(!user)return;
@@ -388,10 +390,12 @@ export default function TelematicsApp(){
     try{
       const result=await startVehicleLocationTracking({vehicleId:selectedVehicle?.id,registration:selectedVehicle?.registration});
       if(!result.ok){
+        if(result.reason==='precise-location-required')setPermissionQuality('coarse');
         const messages={
           'device-token-missing':'Brak tokenu urządzenia.',
           'device-not-assigned':'Telefon nie jest przypisany do pojazdu.',
           'foreground-permission':'Brak zgody na lokalizację.',
+          'precise-location-required':'Android udostępnia tylko przybliżoną lokalizację. W ustawieniach 3GF → Uprawnienia → Lokalizacja włącz „Używaj dokładnej lokalizacji”, potem spróbuj ponownie.',
           'background-permission':'Wymagana jest zgoda na lokalizację w tle.',
           'location-services-disabled':'Włącz lokalizację GPS w telefonie.',
           'api-not-configured':'Brak konfiguracji centralnego API.'
@@ -566,6 +570,10 @@ export default function TelematicsApp(){
         <TouchableOpacity style={[styles.button,styles.danger,{flex:1}]} disabled={busy||config.enabled!==true} onPress={stopTracking}><Text style={styles.buttonText}>ZATRZYMAJ</Text></TouchableOpacity>
       </View>
       <Text style={[styles.muted,config.enabled===true?styles.good:styles.warning]}>{config.enabled===true?'Śledzenie włączone':'Śledzenie wyłączone'}</Text>
+      {Platform.OS==='android'&&permissionQuality==='coarse'&&<View>
+        <Text accessibilityRole="alert" style={styles.warning}>Tylko przybliżona lokalizacja. Historia tras może być niepełna. W ustawieniach 3GF → Uprawnienia → Lokalizacja włącz „Używaj dokładnej lokalizacji”.</Text>
+        <TouchableOpacity accessibilityRole="button" style={[styles.button,styles.secondary]} onPress={()=>Linking.openSettings().catch(()=>setError('Otwórz ustawienia 3GF ręcznie.'))}><Text style={styles.buttonText}>USTAWIENIA APLIKACJI</Text></TouchableOpacity>
+      </View>}
     </View>}
 
     <View style={styles.card}>
@@ -587,6 +595,7 @@ export default function TelematicsApp(){
 
     <View style={styles.card}>
       <Text style={styles.title}>Diagnostyka GPS</Text>
+      {user.role==='locator'&&Platform.OS==='android'&&<Text style={styles.text}>Uprawnienie do lokalizacji: {permissionQuality==='fine'?'dokładna':permissionQuality==='coarse'?'przybliżona':permissionQuality==='denied'?'odmowa':'nie ustalono'} (nie jest to pomiar jakości sygnału).</Text>}
       <Text style={styles.text}>Ostatni pomiar lokalny: {diagnostics.lastTaskAt?new Date(diagnostics.lastTaskAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Ostatnie wywołanie zadania GPS: {diagnostics.lastTaskInvocationAt?new Date(diagnostics.lastTaskInvocationAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Liczba pomiarów w ostatniej paczce: {Number(diagnostics.lastTaskBatchSize)||0}</Text>

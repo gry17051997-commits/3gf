@@ -8,7 +8,7 @@ import {buildGpsPointId,normalizePendingGpsQueue,normalizePendingGpsQueueSegment
 import {readQueueSegmentsFromIndex,persistQueueSegmentsTransaction} from './locationQueueStorage';
 import {createLocationOptions} from './locationOptions';
 import {evaluateTrackingHealth} from './locationRecoveryPolicy';
-import {evaluateTrackingStart,evaluateTrackingPermissions,evaluateTrackingTaskTransition,shouldStopTrackingTask} from './locationLifecyclePolicy';
+import {evaluateTrackingStart,evaluateTrackingPermissions,evaluateTrackingTaskTransition,shouldStopTrackingTask,androidLocationPermissionQuality} from './locationLifecyclePolicy';
 export {normalizeVehicleId} from './locationGeo';
 
 export const LOCATION_TASK_NAME='3gf-vehicle-location-v2';
@@ -32,6 +32,12 @@ let ensureTrackingPromise = null;
 const getConfig=async()=>{try{const raw=await AsyncStorage.getItem(LOCATION_CONFIG_KEY);return raw?JSON.parse(raw):{};}catch{return{};}};
 export const getLocationDeviceToken=()=>AsyncStorage.getItem(LOCATION_DEVICE_TOKEN_KEY);
 export const getLocationDiagnostics=async()=>{try{const raw=await AsyncStorage.getItem(LOCATION_DIAGNOSTICS_KEY);return raw?JSON.parse(raw):{};}catch{return{};}};
+// Read the actual current foreground permission without prompting or changing the tracker.
+export async function getLocationPermissionQuality(){
+  if(Platform.OS!=='android')return 'not-applicable';
+  try{return androidLocationPermissionQuality(Platform.OS,await Location.getForegroundPermissionsAsync());}
+  catch{return 'unknown';}
+}
 const patchDiagnostics=async patch=>{try{const old=await getLocationDiagnostics();await AsyncStorage.setItem(LOCATION_DIAGNOSTICS_KEY,JSON.stringify({...old,...patch}));}catch(error){console.log('LOCATION_DIAGNOSTICS_WRITE_ERROR',error?.message||error);}};
 
 const GPS_QUEUE_RETRY_BASE_MS=15000;
@@ -393,7 +399,7 @@ export async function startVehicleLocationTracking({vehicleId,registration}={}){
   // Lokalnie zapisany numer auta może być nieaktualny po zmianie przypisania
   // przez administratora, dlatego nie blokujemy startu GPS porównaniem z cache.
   const fg=await Location.requestForegroundPermissionsAsync();
-  let permissionCheck=evaluateTrackingPermissions({foreground:fg.status,servicesEnabled:true,background:'granted'});
+  let permissionCheck=evaluateTrackingPermissions({foreground:fg.status,servicesEnabled:true,background:'granted',platform:Platform.OS,foregroundPermission:fg});
   if(!permissionCheck.ok)return permissionCheck;
   const servicesEnabled=await Location.hasServicesEnabledAsync();
   permissionCheck=evaluateTrackingPermissions({foreground:fg.status,servicesEnabled,background:'granted'});
@@ -551,6 +557,9 @@ async function ensureVehicleLocationTrackingInternal() {
 
   await patchDiagnostics({
     lastEnsureAt: Date.now(),
+    // Permission quality is informational during ordinary recovery.
+    lastAndroidPermissionQuality:androidLocationPermissionQuality(Platform.OS,fg),
+    lastPermissionQualityCheckedAt:Date.now(),
     lastEnsureError: null,
     lastEnsureErrorAt: null,
     lastEnsureRestarted: restarted,

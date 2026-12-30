@@ -13,8 +13,18 @@ export function evaluateTrackingStart({
   return {ok:true,reason:null};
 }
 
-export function evaluateTrackingPermissions({foreground,background,servicesEnabled}) {
+// Expo SDK 54 exposes foreground precision independently of granted status.
+export function androidLocationPermissionQuality(platform,permission) {
+  if(platform!=='android')return 'not-applicable';
+  if(permission?.status!=='granted')return permission?.status==='denied'?'denied':'unknown';
+  if(permission.android?.accuracy==='coarse')return 'coarse';
+  if(permission.android?.accuracy==='fine')return 'fine';
+  return 'unknown';
+}
+
+export function evaluateTrackingPermissions({foreground,background,servicesEnabled,platform,foregroundPermission}) {
   if (foreground !== 'granted') return {ok:false,reason:'foreground-permission'};
+  if (androidLocationPermissionQuality(platform,foregroundPermission)==='coarse') return {ok:false,reason:'precise-location-required'};
   if (!servicesEnabled) return {ok:false,reason:'location-services-disabled'};
   if (background !== 'granted') return {ok:false,reason:'background-permission'};
   return {ok:true,reason:null};
