@@ -104,3 +104,64 @@ for(const mode of ['stop','vehicle','token','drain'])test('native batch across A
   assert.deepEqual(requests,mode==='drain'?expected:expected.slice(0,1));
   assert.deepEqual(await client.pending(),mode==='drain'?[]:expected.slice(1));
 });
+
+for(const mode of ['ack','offline','storage','stop','vehicle','token'])test('two native callbacks while HTTP blocked: '+mode,{timeout:5000},async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'gps-two-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const file=join(dir,'storage.json'),snapshot=join(dir,'restart.json');
+  writeFileSync(file,JSON.stringify([
+    ['3gf-location-config-v2',JSON.stringify({enabled:true,vehicleId:'A'})],
+    ['3gf-location-device-token-v1','synthetic']
+  ]));
+  const expected=[...ids,policy.buildGpsPointId({...sample(4).coords,observedAt:sample(4).timestamp})];
+  const requests=[],now=sample(4).timestamp;
+  let enter,release,active=0,peak=0,commits=0;
+  const started=new Promise(resolve=>{enter=resolve;});
+  const paused=new Promise(resolve=>{release=resolve;});
+  const client=await boot(file,async p=>{
+    requests.push(p.pointId);
+    peak=Math.max(peak,++active);
+    enter();
+    await paused;
+    active--;
+    if(mode==='offline')throw Error('offline');
+    return {ok:true,pointId:p.pointId};
+  },now,()=>commits++);
+  const first=client.send(1,2);
+  await started;
+  if(mode==='storage'){
+    const write=client.store.setItem;
+    client.store.setItem=async(k,v)=>{
+      if(k.endsWith('transaction-v1'))throw Error('SYNTHETIC_STORAGE_FAILURE');
+      return write(k,v);
+    };
+  }
+  const second=client.send(3,4);
+  const diagnostics=async()=>JSON.parse(await client.store.getItem('3gf-location-diagnostics-v1'));
+  try{
+    for(let i=0;i<100&&commits<2&&!(await diagnostics()).lastSaveError;i++)
+      await new Promise(resolve=>setImmediate(resolve));
+    writeFileSync(snapshot,readFileSync(file));
+    const replay=[];
+    const restarted=await boot(snapshot,async p=>{replay.push(p.pointId);return {ok:true,pointId:p.pointId};},now+60000);
+    if(mode==='storage'){
+      assert.match((await diagnostics()).lastSaveError,/SYNTHETIC_STORAGE_FAILURE/);
+      assert.deepEqual(await restarted.pending(),ids.slice(0,2));
+    }else{
+      assert.deepEqual(await restarted.pending(),expected);
+      await restarted.send(4);
+      assert.deepEqual(replay,expected);
+      assert.deepEqual(await restarted.pending(),[]);
+    }
+    assert.deepEqual(requests,[ids[0]]);
+    if(mode==='stop')await client.stop();
+    if(mode==='vehicle')await client.store.setItem('3gf-location-config-v2',JSON.stringify({enabled:true,vehicleId:'B'}));
+    if(mode==='token')await client.store.setItem('3gf-location-device-token-v1','synthetic-2');
+  }finally{release();await Promise.all([first,second]);}
+  assert.equal(peak,1);
+  assert.deepEqual(requests,mode==='ack'?expected:[ids[0]]);
+  if(mode==='storage'){
+    assert.deepEqual(await client.pending(),ids.slice(0,2));
+    assert.match((await diagnostics()).lastQueueFlushError,/SYNTHETIC_STORAGE_FAILURE/);
+  }else assert.deepEqual(await client.pending(),mode==='ack'?[]:mode==='offline'?expected:expected.slice(1));
+});
