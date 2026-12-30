@@ -200,9 +200,22 @@ export const findNearestWarehouse = (point, warehouseGeo) => {
   return matches[0] || null;
 };
 
+// Missing coordinates are unknown, even when Number(null) would yield zero.
+const hasRouteCoordinates = point =>
+  [point?.latitude, point?.longitude].every(value =>
+    typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')
+  ) && validPoint(point);
+
 export const getTripWarehouseRoute = (trip, warehouseGeo) => {
   const points = Array.isArray(trip?.points) ? trip.points : [];
-  const origin = findNearestWarehouse(trip?.start || points[0], warehouseGeo);
-  const destination = findNearestWarehouse(trip?.end || points[points.length - 1], warehouseGeo);
-  return {origin, destination, label: origin && destination ? origin.name + ' → ' + destination.name : origin ? origin.name + ' → poza magazynem' : destination ? 'spoza magazynu → ' + destination.name : null};
+  const start = trip?.start ?? points[0];
+  const end = trip?.end ?? (points.length > 1 ? points[points.length - 1] : undefined);
+  const knownStart = hasRouteCoordinates(start);
+  const knownEnd = hasRouteCoordinates(end);
+  const origin = knownStart ? findNearestWarehouse(start, warehouseGeo) : null;
+  const destination = knownEnd ? findNearestWarehouse(end, warehouseGeo) : null;
+  const label = knownStart && knownEnd
+    ? (origin?.name ?? 'spoza magazynu') + ' → ' + (destination?.name ?? 'poza magazynem')
+    : null;
+  return {origin, destination, label};
 };
