@@ -64,7 +64,7 @@ export async function apiLogout(){try{await api('/auth/logout',{method:'POST'});
 export async function apiMe(){return (await api('/me')).user;}
 export async function apiGetGps(){return (await api('/gps/vehicles')).vehicles;}
 export async function apiGetMyGps(){return (await api('/gps/mine')).vehicle;}
-export async function apiPostGps(payload,deviceToken){
+export async function apiPostGps(payload,deviceToken,transport=fetch){
   if(!API_BASE_URL)throw new Error('Nieprawidłowe EXPO_PUBLIC_API_URL. Podaj adres serwera bez końcowego /api.');
   const controller=new AbortController();
   let timeoutId;
@@ -86,7 +86,7 @@ export async function apiPostGps(payload,deviceToken){
     });
     const request=(async()=>{
       try{
-        const r=await fetch(API_BASE_URL+'/gps',{
+        const r=await transport(API_BASE_URL+'/gps',{
           method:'POST',
           headers:{'Content-Type':'application/json','X-Device-Token':deviceToken},
           body:JSON.stringify(payload),

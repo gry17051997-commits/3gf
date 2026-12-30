@@ -16,11 +16,11 @@ const ids = [1,2,3].map(n => policy.buildGpsPointId({...sample(n).coords, observ
 let bootId = 0;
 
 // Restart JS with only the storage file surviving on the client.
-async function boot(file, apiPostGps, now, committed=()=>{}) {
+async function boot(file, apiPostGps, now, committed=()=>{},native=null) {
   const bytes = new Map(JSON.parse(readFileSync(file, 'utf8')));
   const persist = () => writeFileSync(file, JSON.stringify([...bytes]));
   let task;
-  const scope = {
+  const scope = {consent:{transport:()=>null,invalidate:()=> 't',finishStop:()=>{},active:()=> 'g1',stop:()=>true,...native},
     AsyncStorage:{
       async getItem(k){ return bytes.get(k) ?? null; },
       async getAllKeys(){ return [...bytes.keys()]; },
@@ -50,7 +50,7 @@ for(const failed of [false,true])test('one native batch survives first commit an
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const file=join(dir,'storage.json'),snapshot=join(dir,'restart.json');
   writeFileSync(file,JSON.stringify([
-    ['3gf-location-config-v2',JSON.stringify({enabled:true,vehicleId:'A'})],
+    ['3gf-location-config-v2',JSON.stringify({trackingGeneration:'g1',enabled:true,vehicleId:'A'})],
     ['3gf-location-device-token-v1','synthetic']
   ]));
   let enter,release,first;
@@ -87,7 +87,7 @@ for(const mode of ['stop','vehicle','token','drain'])test('native batch across A
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const file=join(dir,'storage.json');
   writeFileSync(file,JSON.stringify([
-    ['3gf-location-config-v2',JSON.stringify({enabled:true,vehicleId:'A'})],
+    ['3gf-location-config-v2',JSON.stringify({trackingGeneration:'g1',enabled:true,vehicleId:'A'})],
     ['3gf-location-device-token-v1','synthetic']
   ]));
   const requests=[];
@@ -95,7 +95,7 @@ for(const mode of ['stop','vehicle','token','drain'])test('native batch across A
     requests.push(p.pointId);
     if(requests.length===1){
       if(mode==='stop')await client.stop();
-      if(mode==='vehicle')await client.store.setItem('3gf-location-config-v2',JSON.stringify({enabled:true,vehicleId:'B'}));
+      if(mode==='vehicle')await client.store.setItem('3gf-location-config-v2',JSON.stringify({trackingGeneration:'g1',enabled:true,vehicleId:'B'}));
       if(mode==='token')await client.store.setItem('3gf-location-device-token-v1','synthetic-2');
     }
     return {ok:true,pointId:p.pointId};
@@ -112,7 +112,7 @@ for(const mode of ['ack','offline','storage','stop','vehicle','token'])test('two
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const file=join(dir,'storage.json'),snapshot=join(dir,'restart.json');
   writeFileSync(file,JSON.stringify([
-    ['3gf-location-config-v2',JSON.stringify({enabled:true,vehicleId:'A'})],
+    ['3gf-location-config-v2',JSON.stringify({trackingGeneration:'g1',enabled:true,vehicleId:'A'})],
     ['3gf-location-device-token-v1','synthetic']
   ]));
   const expected=[...ids,policy.buildGpsPointId({...sample(4).coords,observedAt:sample(4).timestamp})];
@@ -157,7 +157,7 @@ for(const mode of ['ack','offline','storage','stop','vehicle','token'])test('two
     }
     assert.deepEqual(requests,[ids[0]]);
     if(mode==='stop')await client.stop();
-    if(mode==='vehicle')await client.store.setItem('3gf-location-config-v2',JSON.stringify({enabled:true,vehicleId:'B'}));
+    if(mode==='vehicle')await client.store.setItem('3gf-location-config-v2',JSON.stringify({trackingGeneration:'g1',enabled:true,vehicleId:'B'}));
     if(mode==='token')await client.store.setItem('3gf-location-device-token-v1','synthetic-2');
   }finally{release();await Promise.all([first,second]);}
   assert.equal(peak,1);
@@ -166,4 +166,84 @@ for(const mode of ['ack','offline','storage','stop','vehicle','token'])test('two
     assert.deepEqual(await client.pending(),ids.slice(0,2));
     assert.match((await diagnostics()).lastQueueFlushError,/SYNTHETIC_STORAGE_FAILURE/);
   }else assert.deepEqual(await client.pending(),mode==='ack'?[]:mode==='offline'?expected:expected.slice(1));
+});
+
+for(const mode of ['crash','stop','native-failure','config-failure','both','uncertain','mismatch']){
+  test('GPS154 fresh JS after '+mode,async t=>{
+    const dir=mkdtempSync(join(tmpdir(),'consent-'));
+    t.after(()=>rmSync(dir,{recursive:true,force:true}));
+    const file=join(dir,'storage.json'),key='3gf-location-config-v2';
+    writeFileSync(file,JSON.stringify([[key,JSON.stringify({enabled:true,vehicleId:'A',trackingGeneration:'g1'})],
+      ['3gf-location-device-token-v1','synthetic']]));
+    let record='g1',posts=0;
+    const native={active:()=>record,stop:()=>{
+      if(['both','native-failure'].includes(mode))return false;
+      record=null;return true;
+    }};
+    const restart=()=>boot(file,async()=>{posts++;return {ok:true};},sample(2).timestamp,undefined,native);
+    const client=await restart();
+    if(['both','config-failure'].includes(mode)){
+      client.store.setItem=client.store.removeItem=async k=>{if(k===key)throw Error('ENOSPC');};
+    }
+    if(mode==='both'){
+      await assert.rejects(client.stop(),/STOP_NOT_PERSISTED/);
+      await client.send(1);
+      assert.equal(posts,0);
+      // A dead process loses the only remaining veto. Explicit release blocker.
+      assert.equal(record,'g1');
+      assert.equal(JSON.parse(new Map(JSON.parse(readFileSync(file))).get(key)).enabled,true);
+      return;
+    }
+    if(mode==='mismatch')record='g2';
+    if(mode==='uncertain')record=null;
+    if(['stop','native-failure','config-failure'].includes(mode))await client.stop();
+    const fresh=await restart();
+    await fresh.send(1);
+    assert.equal(posts,mode==='crash'?1:0);
+    if(mode==='uncertain'){record='g1';await fresh.send(2);assert.equal(posts,1);}
+  });
+}
+
+test('GPS154 STOP between JS selection and native enqueue rejects stale POST and retains point',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'admission-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const file=join(dir,'storage.json');
+  writeFileSync(file,JSON.stringify([
+    ['3gf-location-config-v2',JSON.stringify({enabled:true,vehicleId:'A',trackingGeneration:'g1'})],
+    ['3gf-location-device-token-v1','synthetic']
+  ]));
+  let generation='g1',signal,resume,admitted=0;
+  const entered=new Promise(resolve=>{signal=resolve;});
+  const gate=new Promise(resolve=>{resume=resolve;});
+  const native={
+    active:()=>generation,
+    stop:()=>true,finishStop:()=>{},
+    invalidate:()=>{generation=null;return 'stop';},
+    post:async(id,url,token,body)=>{
+      assert.equal(id,'g1');
+      assert.equal(url,'https://synthetic.invalid/gps');
+      assert.equal(token,'synthetic');
+      assert.equal(JSON.parse(body).pointId,ids[0]);
+      signal();
+      await gate;
+      if(generation!==id)throw Error('GPS_NOT_ADMITTED');
+      admitted++;
+      return {status:200,text:'{"ok":true}'};
+    }
+  };
+  const adapter=readFileSync(new URL('../trackingConsentStore.js',import.meta.url),'utf8')
+    .replace(/^import .*$/gm,'').replace('export const consent=','return ');
+  const consent=new Function('requireOptionalNativeModule',adapter)(()=>native);
+  const api=readFileSync(new URL('../apiClient.js',import.meta.url),'utf8');
+  const post=new Function('API_BASE_URL','fetch','return '+api.slice(api.indexOf('async function apiPostGps'),api.indexOf('export const serverTimestamp')))('https://synthetic.invalid',()=>assert.fail('unexpected fetch'));
+  const client=await boot(file,post,sample(2).timestamp,undefined,consent);
+  const sending=client.send(1);
+  await entered;
+  const stopping=client.stop();
+  assert.equal(generation,null);
+  await stopping;
+  resume();
+  await sending;
+  assert.equal(admitted,0);
+  assert.deepEqual(await client.pending(),[ids[0]]);
 });

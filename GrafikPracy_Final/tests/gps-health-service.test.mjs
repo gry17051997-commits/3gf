@@ -18,7 +18,7 @@ const ack=(payload,extra={})=>({ok:true,vehicleId:'SYNTH',pointId:payload.pointI
 function boot({post=async p=>ack(p),fault=async()=>{},registered=true}={}){
   let now=T,task,health;
   const bytes=new Map([
-    ['3gf-location-config-v2',JSON.stringify({enabled:true,vehicleId:'SYNTH'})],
+    ['3gf-location-config-v2',JSON.stringify({trackingGeneration:'g1',enabled:true,vehicleId:'SYNTH'})],
     ['3gf-location-device-token-v1','PRIVATE_TOKEN']
   ]);
   const calls=[];
@@ -28,7 +28,7 @@ function boot({post=async p=>ack(p),fault=async()=>{},registered=true}={}){
     async removeItem(k){bytes.delete(k);},
     async getAllKeys(){return [...bytes.keys()];}
   };
-  const scope={AsyncStorage:storage,Date:class extends Date{static now(){return now;}},
+  const scope={consent:{transport:()=>null,active:()=> 'g1',stop:()=>true},AsyncStorage:storage,Date:class extends Date{static now(){return now;}},
     TaskManager:{isTaskDefined:()=>false,defineTask:(_,fn)=>{task=fn;}},
     Platform:{OS:'android'},Location:{Accuracy:{High:4},hasStartedLocationUpdatesAsync:async()=>registered},
     API_BASE_URL:'https://synthetic.invalid',apiPostGps:async(p,t)=>{calls.push(p);return post(p,t);},
@@ -60,7 +60,7 @@ test('actual empty and error callbacks remain distinct, one-shot save does not c
   await client.send([]);assert.equal((await client.view()).lastCallbackOutcome,'empty');
   client.advance(1000);await client.send([point(T)],Error('PRIVATE_ERROR'));
   assert.equal((await client.view()).lastCallbackOutcome,'error');
-  client.advance(1000);await client.service.saveLocation(point(T+1));
+  client.advance(1000);await client.service.saveLocation(point(T+1),"g1");
   const v=await client.view();
   assert.equal(v.callbackCount,2);assert.equal(v.fixCount,0);assert.equal(v.ages.observation.status,'unknown');
   assert.equal(v.ages.serverAck.status,'fresh');assert.doesNotMatch(JSON.stringify(client.snapshot()),/PRIVATE_ERROR/);
