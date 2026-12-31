@@ -43,7 +43,9 @@ def request(remaining):
     try:
         # Curl owns connect/transfer timeouts; the parent bounds process lifetime too.
         result = subprocess.run(
-            curl_command(remaining), capture_output=True, check=False,
+            # Keep a small margin for curl's write-out before the supervising
+            # process deadline, especially when less than 20 seconds remains.
+            curl_command(max(0.001, remaining - 0.1)), capture_output=True, check=False,
             timeout=min(remaining, TRANSFER_SECONDS + 1),
         )
     except subprocess.TimeoutExpired as exc:
@@ -56,7 +58,7 @@ def request(remaining):
                 return ("metadata-error", 0, b"", "", "")
             if status:
                 return ("transfer-error", status, b"", "", "")
-        return ("partial" if exc.stdout else "timeout", 0, b"", "", "")
+        return ("partial" if exc.stdout else "process-timeout", 0, b"", "", "")
     except OSError:
         return ("client-error", 0, b"", "", "")
     try:

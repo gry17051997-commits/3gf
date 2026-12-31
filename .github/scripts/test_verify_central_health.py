@@ -96,7 +96,7 @@ class HealthGateTests(unittest.TestCase):
                 self.assertEqual(len(clock.calls), 1)
 
     def test_non_retryable_transport_errors(self):
-        for kind in ("partial", "transfer-error", "metadata-error", "client-error"):
+        for kind in ("partial", "transfer-error", "metadata-error", "client-error", "process-timeout"):
             with self.subTest(kind=kind):
                 self.assertFalse(SyntheticClock().run([(kind, 0, b"", "", "")]))
 
@@ -153,6 +153,8 @@ class HealthGateTests(unittest.TestCase):
         run.return_value = subprocess.CompletedProcess([], 0, b"unavailable", b"503\n12\n\n")
         self.assertEqual(gate.request(3), http(503, b"unavailable", "12"))
         self.assertEqual(run.call_args.kwargs["timeout"], 3)
+        args = run.call_args.args[0]
+        self.assertEqual(float(args[args.index("--max-time") + 1]), 2.9)
 
     @patch.object(gate.subprocess, "run")
     def test_request_parser_rejects_partial_and_tls_and_bad_metadata(self, run):
@@ -195,7 +197,7 @@ class HealthGateTests(unittest.TestCase):
         run.side_effect = subprocess.TimeoutExpired("curl", 3, output=OK)
         self.assertEqual(gate.request(3)[0], "partial")
         run.side_effect = subprocess.TimeoutExpired("curl", 3)
-        self.assertEqual(gate.request(3)[0], "timeout")
+        self.assertEqual(gate.request(3)[0], "process-timeout")
 
 
 if __name__ == "__main__":
