@@ -20,6 +20,7 @@ COUNTS = collections.Counter()
 LOCK = threading.Lock()
 BODY = b'{"fixture":"synthetic-only"}'
 COOKIE = "qa_fixture=1"
+AUTH = "Bearer fixture-only"
 
 def command(*args):
     subprocess.run(args, check=True, timeout=120)
@@ -41,12 +42,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def record(self, body):
         with LOCK:
             COUNTS[(self.server.server_port, self.command, urlparse(self.path).path,
-                    COOKIE in self.headers.get("Cookie",""), body == BODY)] += 1
+                    COOKIE in self.headers.get("Cookie",""), body == BODY,
+                    self.headers.get("Authorization") == AUTH,
+                    "Authorization" in self.headers, "Referer" in self.headers if self.command == "POST" else False)] += 1
     def do_GET(self):
         path = urlparse(self.path).path
-        if path in ("/seed","/cookie-positive") or path.startswith("/destination/"):
+        if path in ("/seed","/cookie-positive","/canary") or path.startswith("/destination/"):
             self.record(b"")
-            if path == "/seed":
+            if path == "/canary":
+                self.reply(200, {"port": self.server.server_port}, [("Access-Control-Allow-Origin", "https://127.0.0.1:18443")])
+            elif path == "/seed":
                 self.reply(200, {"ok": True}, [("Set-Cookie", COOKIE + "; Path=/; Secure; SameSite=Lax")])
             else: self.reply(200, {"cookie": COOKIE in self.headers.get("Cookie","")})
         elif self.server.server_port == PORTS[0]:
@@ -73,10 +78,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 def verify_counters():
     expected = collections.Counter({
-        (18443,"GET","/seed",False,False):1,
-        (18443,"GET","/cookie-positive",True,False):1,
-        **{(18443,"POST",p,False,True):1 for p in ("/ok","/slow","/done")},
-        **{(18443,"POST",f"/redirect/{scope}/{status}",False,True):1
+        (18443,"GET","/canary",False,False,False,False,False):1,
+        (18444,"GET","/canary",False,False,False,False,False):1,
+        (18443,"GET","/seed",False,False,False,False,False):1,
+        (18443,"GET","/cookie-positive",True,False,False,False,False):1,
+        **{(18443,"POST",p,False,True,True,True,False):1 for p in ("/ok","/slow","/done")},
+        **{(18443,"POST",f"/redirect/{scope}/{status}",False,True,True,True,False):1
            for status in (301,302,303,307,308) for scope in ("same","cross")}
     })
     with LOCK: actual = COUNTS.copy()

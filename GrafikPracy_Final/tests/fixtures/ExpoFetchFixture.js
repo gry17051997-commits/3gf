@@ -5,10 +5,16 @@ import { fetch as expoFetch } from 'expo/fetch';
 const origin = 'https://127.0.0.1:18443';
 const payload = JSON.stringify({ fixture: 'synthetic-only' });
 const options = { method: 'POST', redirect: 'error', credentials: 'omit',
-  headers: { 'Content-Type': 'application/json' }, body: payload };
+  referrer: '', referrerPolicy: 'no-referrer',
+  headers: { 'Content-Type': 'application/json', Authorization: 'Bearer fixture-only' }, body: payload };
 const verify = (condition, name) => { if (!condition) throw new Error(name); };
 
 async function run() {
+  for (const port of [18443,18444]) {
+    const canary = await expoFetch('https://127.0.0.1:' + port + '/canary', {
+      credentials: 'omit', redirect: 'error', referrer: '', referrerPolicy: 'no-referrer' });
+    verify(canary.status === 200 && (await canary.json()).port === port, 'destination reachability ' + port);
+  }
   const seed = await expoFetch(origin + '/seed', { credentials: 'include', redirect: 'error' });
   verify(seed.status === 200, 'cookie seed');
   const positive = await expoFetch(origin + '/cookie-positive', { credentials: 'include', redirect: 'error' });
