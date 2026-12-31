@@ -5,6 +5,8 @@ import {WebView} from 'react-native-webview';
 import {apiLogin,apiLogout,apiMe,apiGetGps,apiGetMyGps,apiGetAdminPinStatus,apiSetAdminPin,apiVerifyAdminPin} from './apiClient';
 import {getLocationDeviceToken,setLocationDeviceToken,getVehicleLocationConfig,getLocationDiagnostics,getLocationPermissionQuality,getGpsHealthEvidence,getGpsTaskRegistration,startVehicleLocationTracking,stopVehicleLocationTracking,ensureVehicleLocationTracking} from './LocationService';
 import TripHistoryPanel from './TripHistoryPanel';
+import {createRouteAuthEpoch} from './routeAuthEpoch.mjs';
+import {PROJECTED_ROUTE_READ_ENABLED} from './routeReadTransport.mjs';
 import {getWarehouseLocations} from './warehouseLocations';
 import {isNewerVersion} from './appUpdateVersion';
 import {buildLiveMapHtml} from './liveMapHtml';
@@ -60,6 +62,10 @@ const styles={
 
 export default function TelematicsApp(){
   const [user,setUser]=useState(null);
+  // Admission evidence for a future projected history path only. Ordinary
+  // authentication/UI/GPS behavior remains unchanged with the feature off.
+  const routeAuth=useRef(null);if(!routeAuth.current)routeAuth.current=createRouteAuthEpoch();
+  useEffect(()=>()=>{routeAuth.current.invalidate();},[]);
   const [booting,setBooting]=useState(true);
   const [email,setEmail]=useState('');
   const [password,setPassword]=useState('');
@@ -224,14 +230,17 @@ export default function TelematicsApp(){
     if(!/^[0-9]{4}$/.test(pinRecoveryValue)){setPinRecoveryMessage('Nowy PIN musi zawierać dokładnie 4 cyfry.');return;}
     if(pinRecoveryValue!==pinRecoveryConfirm){setPinRecoveryMessage('Wpisane kody PIN nie są identyczne.');return;}
     setPinRecoveryBusy(true);setPinRecoveryMessage('');
+    const routeLease=routeAuth.current.begin(); // password reauthentication rotates the session
     try{
       const verified=await apiLogin(user.email,pinRecoveryPassword);
       if(!verified?.uid||verified.uid!==user.uid)throw new Error('ADMIN_ACCOUNT_MISMATCH');
       await apiSetAdminPin(pinRecoveryValue);
+      routeAuth.current.confirm(routeLease,verified);
       setPinConfigured(true);setPinUnlocked(true);
       setPinValue('');setPinRecoveryPassword('');setPinRecoveryValue('');setPinRecoveryConfirm('');
       setPinRecoveryMessage('PIN został zresetowany. Aplikacja jest odblokowana.');
     }catch(e){
+      routeAuth.current.invalidate(routeLease);
       const code=String(e?.code||e?.message||'');
       setPinRecoveryMessage(code.includes('INVALID_CREDENTIALS')?'Nieprawidłowe hasło administratora.':code==='ADMIN_ACCOUNT_MISMATCH'?'Potwierdź to samo konto administratora, na którym jesteś zalogowany.':String(e?.message||'Nie udało się zresetować PIN-u.'));
     }finally{setPinRecoveryBusy(false);}
@@ -267,6 +276,7 @@ export default function TelematicsApp(){
 
   const refreshVehicles=useCallback(async()=>{
     if(!user)return;
+    const routeLease=routeAuth.current.snapshot().epoch;
     setLoading(true);
     try{
       // Każdy zalogowany użytkownik poza gościem widzi całą aktywną flotę.
@@ -275,7 +285,7 @@ export default function TelematicsApp(){
       setVehicles(rows);
       setSelectedVehicleId(current=>current&&rows.some(v=>String(v.id)===String(current))?current:String(rows[0]?.id||''));
       setError('');
-    }catch(e){setError(String(e?.message||'Nie udało się pobrać lokalizacji z API.'));}
+    }catch(e){if(e?.status===401||e?.status===403)routeAuth.current.invalidate(routeLease);setError(String(e?.message||'Nie udało się pobrać lokalizacji z API.'));}
     finally{setLoading(false);}
   },[user]);
 
@@ -293,6 +303,7 @@ export default function TelematicsApp(){
 
   useEffect(()=>{
     let alive=true;
+    const routeLease=routeAuth.current.begin(); // cached profile is never admission evidence
     setBooting(true);
     (async()=>{
       let cachedUser=null;
@@ -304,8 +315,9 @@ export default function TelematicsApp(){
       try{
         const current=await apiMe();
         await AsyncStorage.setItem(USER_CACHE_KEY,JSON.stringify(current));
-        if(alive){setUser(current);setSessionRetry(false);setError('');}
+        if(alive){routeAuth.current.confirm(routeLease,current);setUser(current);setSessionRetry(false);setError('');}
       }catch(e){
+        if(alive)routeAuth.current.invalidate(routeLease);
         if(e?.status===401||e?.status===403){
           try{await apiLogout();}catch{}
           try{await AsyncStorage.removeItem(USER_CACHE_KEY);}catch{}
@@ -317,7 +329,7 @@ export default function TelematicsApp(){
         }
       }finally{if(alive)setBooting(false);}
     })();
-    return()=>{alive=false;};
+    return()=>{alive=false;routeAuth.current.invalidate(routeLease);};
   },[retrySessionKey]);
 
   useEffect(()=>{
@@ -332,7 +344,7 @@ export default function TelematicsApp(){
     },60000);
     const subscription=AppState.addEventListener('change',async state=>{
       if(state==='background'){
-        if(!pinDisabled)setPinUnlocked(false);
+        if(!pinDisabled){routeAuth.current.invalidate();setPinUnlocked(false);}
         setPinValue('');
         setPinConfirm('');
         setPinChangeValue('');
@@ -388,8 +400,9 @@ export default function TelematicsApp(){
   const login=async()=>{
     if(!email.trim()||!password)return;
     setBusy(true);setError('');
-    try{const next=await apiLogin(email.trim(),password);await AsyncStorage.setItem(USER_CACHE_KEY,JSON.stringify(next));setUser(next);setSessionRetry(false);setPassword('');}
-    catch(e){setError(e?.message==='INVALID_CREDENTIALS'?'Nieprawidłowy e-mail lub hasło.':String(e?.message||'Logowanie nie powiodło się.'));}
+    const routeLease=routeAuth.current.begin();
+    try{const next=await apiLogin(email.trim(),password);await AsyncStorage.setItem(USER_CACHE_KEY,JSON.stringify(next));routeAuth.current.confirm(routeLease,next);setUser(next);setSessionRetry(false);setPassword('');}
+    catch(e){routeAuth.current.invalidate(routeLease);setError(e?.message==='INVALID_CREDENTIALS'?'Nieprawidłowy e-mail lub hasło.':String(e?.message||'Logowanie nie powiodło się.'));}
     finally{setBusy(false);}
   };
 
@@ -434,6 +447,7 @@ export default function TelematicsApp(){
   };
 
   const logout=async()=>{
+    routeAuth.current.invalidate(); // synchronous epoch fence, even if STOP must finish first
     setBusy(true);
     setError('');
     try{
@@ -482,7 +496,7 @@ export default function TelematicsApp(){
       <AuthButton busy={busy} disabled={busy} onPress={login}>
         {busy?'LOGOWANIE…':'ZALOGUJ SIĘ'}
       </AuthButton>
-      {sessionRetry&&<AuthButton variant="secondary" onPress={()=>setRetrySessionKey(x=>x+1)}>PONÓW POŁĄCZENIE</AuthButton>}
+      {sessionRetry&&<AuthButton variant="secondary" onPress={()=>{routeAuth.current.invalidate();setRetrySessionKey(x=>x+1);}}>PONÓW POŁĄCZENIE</AuthButton>}
     </AuthCard>
     <AuthCaption>3gf korzysta z tego samego konta co Grafik Pracy. Nie tworzy osobnej bazy użytkowników.</AuthCaption>
   </AuthScreen>;
@@ -534,7 +548,7 @@ export default function TelematicsApp(){
     </View>
     {!!error&&<Text style={styles.error}>{error}</Text>}
 
-    {sessionRetry&&<View style={styles.card}><Text style={styles.warning}>TRYB OGRANICZONY · BRAK POŁĄCZENIA</Text><Text style={styles.muted}>Zapisany profil pozostaje dostępny. Po odzyskaniu internetu pobierz aktualną lokalizację i historię.</Text><TouchableOpacity style={[styles.button,styles.secondary]} onPress={()=>setRetrySessionKey(x=>x+1)}><Text style={styles.buttonText}>PONÓW POŁĄCZENIE</Text></TouchableOpacity></View>}
+    {sessionRetry&&<View style={styles.card}><Text style={styles.warning}>TRYB OGRANICZONY · BRAK POŁĄCZENIA</Text><Text style={styles.muted}>Zapisany profil pozostaje dostępny. Po odzyskaniu internetu pobierz aktualną lokalizację i historię.</Text><TouchableOpacity style={[styles.button,styles.secondary]} onPress={()=>{routeAuth.current.invalidate();setRetrySessionKey(x=>x+1);}}><Text style={styles.buttonText}>PONÓW POŁĄCZENIE</Text></TouchableOpacity></View>}
 
     {tab==='updates' ? <View style={styles.card}>
       <Text style={styles.title}>CENTRUM AKTUALIZACJI 3gf</Text>
@@ -648,7 +662,7 @@ export default function TelematicsApp(){
       <Text style={styles.muted}>GPS działa jako usługa pierwszoplanowa. W Xiaomi ustaw dla 3GF: Autostart włączony, oszczędzanie baterii „Bez ograniczeń” i dozwoloną aktywność w tle. Ręczne wymuszenie zatrzymania nadal zatrzymuje aplikację.</Text>
     </View>
 
-    {selectedVehicle?.id?<TripHistoryPanel key={'trip-history-'+String(selectedVehicle.id)} vehicleId={String(selectedVehicle.id)} vehicleRegistration={String(selectedVehicle.registration||selectedVehicle.name||'')} initialTripId={initialTripVehicleId===String(selectedVehicle.id)?initialTripId:''} isAdmin={user.role==='admin'}/>:null}
+    {selectedVehicle?.id?<TripHistoryPanel key={'trip-history-'+String(selectedVehicle.id)} vehicleId={String(selectedVehicle.id)} vehicleRegistration={String(selectedVehicle.registration||selectedVehicle.name||'')} initialTripId={initialTripVehicleId===String(selectedVehicle.id)?initialTripId:''} isAdmin={user.role==='admin'} routeReadEnabled={PROJECTED_ROUTE_READ_ENABLED} getRouteAuthSnapshot={routeAuth.current.snapshot}/>:null}
     {!!error&&<Text style={styles.error}>{error}</Text>}
     </>}
   </ScrollView>
