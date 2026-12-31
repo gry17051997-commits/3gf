@@ -2,7 +2,7 @@ name: Isolated route-client stack tests
 
 on:
   pull_request:
-    branches: ['fix/majlo-projected-route-history-preflight', 'fix/majlo-projected-route-transport-preflight', 'fix/majlo-route-command-recovery-preflight']
+    branches: ['fix/majlo-projected-route-history-preflight', 'fix/majlo-projected-route-transport-preflight', 'fix/majlo-route-command-recovery-preflight', 'fix/majlo-route-command-mutation-preflight']
     paths:
       - 'GrafikPracy_Final/projectedRouteHistory.mjs'
       - 'GrafikPracy_Final/tests/projected-route-history.test.mjs'
@@ -10,6 +10,9 @@ on:
       - 'GrafikPracy_Final/tests/route-command-recovery.test.mjs'
       - 'GrafikPracy_Final/routeCommandMutation.mjs'
       - 'GrafikPracy_Final/tests/route-command-mutation.test.mjs'
+      - 'GrafikPracy_Final/projectedRouteHistoryView.mjs'
+      - 'GrafikPracy_Final/FixtureProjectedRouteHistoryPanel.js'
+      - 'GrafikPracy_Final/tests/projected-route-history-view.test.mjs'
       - 'GrafikPracy_Final/package.json'
       - '.github/workflows/route-client-stack-test.yml'
 
@@ -22,7 +25,7 @@ concurrency:
 
 jobs:
   test:
-    if: github.event.pull_request.head.repo.full_name == github.repository && ((github.event.pull_request.base.ref == 'fix/majlo-projected-route-history-preflight' && github.event.pull_request.head.ref == 'fix/majlo-projected-route-transport-preflight') || (github.event.pull_request.base.ref == 'fix/majlo-projected-route-transport-preflight' && github.event.pull_request.head.ref == 'fix/majlo-route-command-recovery-preflight') || (github.event.pull_request.base.ref == 'fix/majlo-route-command-recovery-preflight' && github.event.pull_request.head.ref == 'fix/majlo-route-command-mutation-preflight'))
+    if: github.event.pull_request.head.repo.full_name == github.repository && ((github.event.pull_request.base.ref == 'fix/majlo-projected-route-history-preflight' && github.event.pull_request.head.ref == 'fix/majlo-projected-route-transport-preflight') || (github.event.pull_request.base.ref == 'fix/majlo-projected-route-transport-preflight' && github.event.pull_request.head.ref == 'fix/majlo-route-command-recovery-preflight') || (github.event.pull_request.base.ref == 'fix/majlo-route-command-recovery-preflight' && github.event.pull_request.head.ref == 'fix/majlo-route-command-mutation-preflight') || (github.event.pull_request.base.ref == 'fix/majlo-route-command-mutation-preflight' && github.event.pull_request.head.ref == 'fix/majlo-projected-route-history-ui-preflight'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
