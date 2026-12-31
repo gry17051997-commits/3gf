@@ -53,7 +53,7 @@ const fmtDuration = seconds => {
   return h ? h + ' godz. ' + m + ' min' : m + ' min';
 };
 
-export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initialTripId='',isAdmin=false,warehouseGeo={}}) {
+export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initialTripId='',isAdmin=false,warehouseGeo={},driverSelection=null,isDriverSelectionCurrent=null}) {
   const detailMapRef=useRef(null);
   const requestSequenceRef=useRef(0);
   const detailRequestSequenceRef=useRef(0);
@@ -65,13 +65,14 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
   const currentKeyRef=useRef(contextKey);currentKeyRef.current=contextKey;
   const exportEvidenceRef=useRef(null),exportViewRef=useRef(null),exportRevisionRef=useRef(0),exportFilterRevisionRef=useRef(0);
   const exportBusyRef=useRef(false),exportAliveRef=useRef(true),exportMutationRef=useRef(0);
+  const driverContextCurrent=()=>!isDriverSelectionCurrent||isDriverSelectionCurrent()===true;
   const [,setExportPending]=useState(false);
   const [exportBusy,setExportBusy]=useState(false),[exportNotice,setExportNotice]=useState(null);
   useEffect(()=>{exportAliveRef.current=true;return()=>{exportAliveRef.current=false;exportEvidenceRef.current=null;exportRevisionRef.current++;};},[]);
   const invalidateExport=()=>{exportEvidenceRef.current=null;return ++exportRevisionRef.current;};
   const beginExportCheck=()=>{const revision=invalidateExport();setExportPending(true);return revision;};
   const confirmExportCheck=(revision,requestId,data,nextRows,started)=>{
-    if(exportAliveRef.current&&contextKey===currentKeyRef.current&&revision===exportRevisionRef.current&&
+    if(exportAliveRef.current&&driverContextCurrent()&&contextKey===currentKeyRef.current&&revision===exportRevisionRef.current&&
        requestId===requestSequenceRef.current&&!exportMutationRef.current&&Array.isArray(data?.trips)&&
        nextRows.every(row=>String(row?.vehicleId??'')===String(vehicleId)))
       exportEvidenceRef.current={contextKey,revision,requestId,rows:nextRows,started};
@@ -99,9 +100,19 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
   const [matchedSegments, setMatchedSegments] = useState([]);
   const [matchingStatus, setMatchingStatus] = useState('');
   const [statsPeriod,setStatsPeriod]=useState('week');
-  const [statsDriver,setStatsDriver]=useState('');
+  const [statsDriver,setStatsDriver]=useState(driverSelection?.statsDriver||'');
   const [historyFilterPeriod,setHistoryFilterPeriod]=useState('all');
-  const [historyFilterDriver,setHistoryFilterDriver]=useState('');
+  const [historyFilterDriver,setHistoryFilterDriver]=useState(driverSelection?.historyDriver||'');
+  const chooseStatsDriver=key=>{
+    if(!exportAliveRef.current||!driverContextCurrent())return;
+    if(driverSelection)driverSelection.statsDriver=key;
+    setStatsDriver(key);
+  };
+  const chooseHistoryDriver=key=>{
+    if(!exportAliveRef.current||!driverContextCurrent())return;
+    if(driverSelection)driverSelection.historyDriver=key;
+    changeExportFilter(setHistoryFilterDriver,key);
+  };
   const [historyFilterShift,setHistoryFilterShift]=useState('');
   useEffect(() => {
     let active = true;
@@ -110,7 +121,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     // Never leave the previous vehicle's trips visible while the next vehicle loads.
     setFreshListVehicle(null);
     setListState({key:contextKey,phase:'loading',hasData:false,message:''});
-    setStatsDriver('');changeExportFilter(setHistoryFilterDriver,'');
+    // Keep an explicit driver choice even when the new authorized view has no matching rows.
     setTrips([]);
     setWarehouseStops([]);
     setSelected(null);
@@ -154,8 +165,9 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     return () => { active = false; invalidateExport();requestSequenceRef.current++; detailRequestSequenceRef.current++; clearInterval(timer); };
   }, [vehicleId,historyRange]);
   const allPeriodStats=useMemo(()=>buildDriverStats(scopedTrips,statsPeriod,'',true),[scopedTrips,statsPeriod]);
+  const selectedStatsDriver=statsDriver;
   const statsOptions=(allPeriodStats.drivers||[]).map(d=>[d.driverKey,d.driverName]);
-  const selectedStatsDriver=statsOptions.some(([key])=>key===statsDriver)?statsDriver:'';
+  if(selectedStatsDriver&&!statsOptions.some(([key])=>key===selectedStatsDriver))statsOptions.push([selectedStatsDriver,'Wybrany kierowca (brak w filtrze)']);
   const stats=selectedStatsDriver?buildDriverStats(scopedTrips,statsPeriod,selectedStatsDriver,true):allPeriodStats;
   const refreshTrips = async () => {
     if (refreshing || !vehicleId || contextKey!==currentKeyRef.current) return;
@@ -245,14 +257,12 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
   },[initialTripId,vehicleId]);
   const periodHistory=useMemo(()=>filterTripHistory({trips:scopedTrips,warehouseStops:scopedStops,period:historyFilterPeriod,shift:historyFilterShift}),[scopedTrips,scopedStops,historyFilterPeriod,historyFilterShift]);
   const historyOptions=historyDriverOptions([...periodHistory.trips,...periodHistory.warehouseStops]);
-  const selectedHistoryDriver=historyOptions.some(([key])=>key===historyFilterDriver)?historyFilterDriver:'';
+  const selectedHistoryDriver=historyFilterDriver;
+  // No fallback to all drivers: an empty intersection is a valid result.
+  // Do not retain or reveal a previous name after a vehicle/context switch.
+  if(selectedHistoryDriver&&!historyOptions.some(([key])=>key===selectedHistoryDriver))historyOptions.push([selectedHistoryDriver,'Wybrany kierowca (brak w filtrze)']);
   const filteredHistory={trips:periodHistory.trips.filter(row=>!selectedHistoryDriver||historyDriverKey(row)===selectedHistoryDriver),
     warehouseStops:periodHistory.warehouseStops.filter(row=>!selectedHistoryDriver||historyDriverKey(row)===selectedHistoryDriver)};
-  useEffect(()=>{
-    if(!listCurrent)return;
-    if(statsDriver!==selectedStatsDriver)setStatsDriver(selectedStatsDriver);
-    if(historyFilterDriver!==selectedHistoryDriver)changeExportFilter(setHistoryFilterDriver,selectedHistoryDriver);
-  },[listCurrent,statsDriver,selectedStatsDriver,historyFilterDriver,selectedHistoryDriver]);
   const visibleTrips=filteredHistory.trips;
   const historyStats = aggregateTripTiming(visibleTrips);
   // Only latest validated response in the current rendered context; no export
@@ -261,7 +271,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
   const exportFilterKey=JSON.stringify([historyRange,historyFilterPeriod,historyFilterDriver,historyFilterShift]);
   const evidence=exportEvidenceRef.current;
   const evidenceCurrent=()=>{
-    if(!evidence||evidence!==exportEvidenceRef.current||evidence.contextKey!==currentKeyRef.current||
+    if(!driverContextCurrent()||!evidence||evidence!==exportEvidenceRef.current||evidence.contextKey!==currentKeyRef.current||
        evidence.revision!==exportRevisionRef.current||evidence.requestId!==requestSequenceRef.current||
        evidence.rows!==trips||exportMutationRef.current)return false;
     if(!exportEvidenceFresh(evidence.started)){invalidateExport();return false;}
@@ -332,7 +342,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
         {[['day','Dzień'],['week','Tydzień'],['month','Miesiąc'],['year','Rok'],['all','Całość']].map(([key,label])=><TouchableOpacity key={key} onPress={()=>setStatsPeriod(key)} style={{paddingVertical:8,paddingHorizontal:11,borderRadius:9,backgroundColor:statsPeriod===key?'#3478f6':'#263243'}}><Text style={{color:'#fff',fontWeight:'800',fontSize:12}}>{label}</Text></TouchableOpacity>)}
       </View>
       <View style={{flexDirection:'row',flexWrap:'wrap',gap:6,marginTop:8}}>
-        {[['','Wszyscy'],...statsOptions].map(([key,label])=><TouchableOpacity key={key||'all'} accessibilityRole="button" accessibilityState={{selected:selectedStatsDriver===key}} onPress={()=>setStatsDriver(key)} style={{paddingVertical:8,paddingHorizontal:11,borderRadius:9,backgroundColor:selectedStatsDriver===key?'#42536a':'#202a38'}}><Text style={{color:'#fff',fontWeight:'800',fontSize:12}}>{label}</Text></TouchableOpacity>)}
+        {[['','Wszyscy'],...statsOptions].map(([key,label])=><TouchableOpacity key={key||'all'} accessibilityRole="button" accessibilityState={{selected:selectedStatsDriver===key}} onPress={()=>chooseStatsDriver(key)} style={{paddingVertical:8,paddingHorizontal:11,borderRadius:9,backgroundColor:selectedStatsDriver===key?'#42536a':'#202a38'}}><Text style={{color:'#fff',fontWeight:'800',fontSize:12}}>{label}</Text></TouchableOpacity>)}
       </View>
       {listHasData&&!listCurrent?<Text style={sub}>Poprzednie statystyki — dane nieaktualne.</Text>:null}
       {listHasData&&stats?<View>
@@ -359,7 +369,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
       {[['day','Dzień'],['week','Tydzień'],['month','Miesiąc'],['year','Rok'],['all','Całość']].map(([key,label])=><TouchableOpacity key={key} onPress={()=>changeExportFilter(setHistoryFilterPeriod,key)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:9,backgroundColor:historyFilterPeriod===key?'#3478f6':'#263243'}}><Text style={{color:'#fff',fontWeight:'800',fontSize:12}}>{label}</Text></TouchableOpacity>)}
     </View>
     <View style={{flexDirection:'row',flexWrap:'wrap',gap:6,marginTop:7}}>
-      {[['','Wszyscy'],...historyOptions].map(([key,label])=><TouchableOpacity key={key||'all'} accessibilityRole="button" accessibilityState={{selected:selectedHistoryDriver===key}} onPress={()=>changeExportFilter(setHistoryFilterDriver,key)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:9,backgroundColor:selectedHistoryDriver===key?'#42536a':'#202a38'}}><Text style={{color:'#fff',fontWeight:'800',fontSize:12}}>{label}</Text></TouchableOpacity>)}
+      {[['','Wszyscy'],...historyOptions].map(([key,label])=><TouchableOpacity key={key||'all'} accessibilityRole="button" accessibilityState={{selected:selectedHistoryDriver===key}} onPress={()=>chooseHistoryDriver(key)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:9,backgroundColor:selectedHistoryDriver===key?'#42536a':'#202a38'}}><Text style={{color:'#fff',fontWeight:'800',fontSize:12}}>{label}</Text></TouchableOpacity>)}
     </View>
     <View style={{flexDirection:'row',flexWrap:'wrap',gap:6,marginTop:7,marginBottom:8}}>
       {[['','Obie zmiany'],['1','Zmiana I'],['2','Zmiana II']].map(([key,label])=><TouchableOpacity key={key||'all'} onPress={()=>changeExportFilter(setHistoryFilterShift,key)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:9,backgroundColor:historyFilterShift===key?'#42536a':'#202a38'}}><Text style={{color:'#fff',fontWeight:'800',fontSize:12}}>{label}</Text></TouchableOpacity>)}
