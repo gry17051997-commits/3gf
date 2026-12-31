@@ -29,30 +29,43 @@ export function parseScopedRouteCapability(response,request,current){
 function meMatches(response,r){
  const b=response?.body,u=b?.user;
  // Actual publicUser exact shape. Never return email/personKey/displayName.
- // /me does not yet guarantee no-store; force no-cache/no-store request,
- // reject cached/304 or explicitly public/fresh-cache response.
+ // Require the reviewed authenticated response policy, not only request
+ // cache directives; old backend without private,no-store cannot bind.
  const cached=response?.age!==null&&response?.age!==undefined&&response.age!=='0';
- const publicCache=typeof response?.cacheControl==='string'&&/(?:^|,)\s*(?:public|max-age\s*=\s*[1-9][0-9]*|s-maxage\s*=\s*[1-9][0-9]*)\s*(?:,|$)/i.test(response.cacheControl);
- return response?.status===200&&!cached&&!publicCache&&exact(b,['user'])&&exact(u,['uid','email','displayName','personKey','role','disabled'])&&
+ const directives=typeof response?.cacheControl==='string'?response.cacheControl.split(',').map(d=>d.trim().toLowerCase()):[];
+ const publicCache=directives.some(d=>d==='public'||/^(?:max-age|s-maxage)(?:\s*=|$)/.test(d)&&!/^(?:max-age|s-maxage)\s*=\s*(?:0+|"0+")$/.test(d));
+ return response?.status===200&&directives.includes('no-store')&&directives.includes('private')&&!cached&&!publicCache&&exact(b,['user'])&&exact(u,['uid','email','displayName','personKey','role','disabled'])&&
   u.uid===r.actorId&&u.role===r.role&&u.disabled===false&&['email','displayName','personKey'].every(k=>typeof u[k]==='string');
 }
 export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,apiBase,getToken,getAuthSnapshot,getCurrent,fetchImpl,readOwnJournalPresence,clock,timeoutMs=15000,bindingTtlMs=30000}={}){
  if(typeof enabled!=='boolean'||!validBase(apiBase)||[getToken,getAuthSnapshot,getCurrent,fetchImpl,readOwnJournalPresence,clock].some(f=>typeof f!=='function')||
   !Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>15000||!Number.isSafeInteger(bindingTtlMs)||bindingTtlMs<1||bindingTtlMs>30000)throw Error('ROUTE_BRIDGE_NOT_READY');
- const bindings=new WeakMap(),projections=new WeakMap(),readVersions=new WeakMap(),latestProjection=new WeakMap();let suppressionObserved=false;
+ const bindings=new WeakMap(),projections=new WeakMap(),readVersions=new WeakMap(),latestProjection=new WeakMap();let suppressionObserved=false,bindingGeneration=0;
  const current=r=>{try{const a=getAuthSnapshot();return a?.verified===true&&a.epoch===r.authEpoch&&a.actorId===r.actorId&&a.role===r.role&&sameScope(r,getCurrent());}catch{return false;}};
- const tokenGuard=async r=>{try{if(!current(r))return false;const token=await getToken();return current(r)&&token===r.token;}catch{return false;}};
+ const retire=generation=>{if(generation===bindingGeneration)bindingGeneration++;};
+ const tokenGuard=async(r,generation)=>{
+  if(generation!==bindingGeneration)return false;
+  try{if(!current(r)){retire(generation);return false;}const token=await getToken();
+   if(generation!==bindingGeneration)return false;
+   if(!current(r)||token!==r.token){retire(generation);return false;}return true;
+  }catch{retire(generation);return false;}
+ };
  const readClock=()=>{const c=clock();return clockValid(c)?Object.freeze({wall:c.wall,mono:c.mono}):null;};
- const bindingCurrent=(b,r)=>{try{return !!b&&sameScope(b.scope,r)&&current(r)&&elapsed(b.received,readClock())<b.budget;}catch{return false;}};
+ const bindingCurrent=(b,r)=>{
+  if(!b||b.generation!==bindingGeneration)return false;
+  try{const now=readClock();if(!sameScope(b.scope,r)||!current(r)||!clockValid(now)||now.wall<b.lastClock.wall||now.mono<b.lastClock.mono||elapsed(b.received,now)>=b.budget){retire(b.generation);return false;}
+   b.lastClock=now;return true;
+  }catch{retire(b.generation);return false;}
+ };
  const getBinding=(ticket,r)=>{const b=ticket&&bindings.get(ticket);return bindingCurrent(b,r)?b:null;};
  // Every GET has its own hard bound, abort, and no dispatch after expired
  // token lookup. Current context and binding clock are checked at the last
  // synchronous point before fetch, and after JSON plus fresh token.
- const send=async(r,path,binding=null)=>{
+ const send=async(r,path,binding=null,generation=binding?.generation??bindingGeneration)=>{
   let expired=false,timer;
   const controller=new AbortController();
-  const admitted=()=>!expired&&current(r)&&(!binding||bindingCurrent(binding,r));
-  const guard=async()=>!expired&&await tokenGuard(r)&&admitted();
+  const admitted=()=>{if(expired||generation!==bindingGeneration)return false;if(!current(r)){retire(generation);return false;}return !binding||bindingCurrent(binding,r);};
+  const guard=async()=>!expired&&await tokenGuard(r,generation)&&admitted();
   const operation=async()=>{
    try{
     if(!await guard()||!admitted())return {stale:true};
@@ -65,28 +78,32 @@ export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,a
    }catch{return await guard()&&admitted()?{failed:true}:{stale:true};}
   };
   try{
-   const timeout=new Promise(resolve=>{timer=setTimeout(()=>{expired=true;controller.abort();resolve({stale:true});},timeoutMs);});
+   const timeout=new Promise(resolve=>{timer=setTimeout(()=>{expired=true;retire(generation);controller.abort();resolve({stale:true});},timeoutMs);});
    return await Promise.race([operation(),timeout]);
   }finally{if(timer!==undefined)clearTimeout(timer);}
  };
  const validRequest=r=>enabled===true&&validScope(r);
+ const invalidRequest=ticket=>{const b=ticket&&bindings.get(ticket);if(b)retire(b.generation);return fail(enabled?'ROUTE_CONTEXT_INVALID':'ROUTE_BRIDGE_DISABLED');};
  return Object.freeze({
   bind:async request=>{
+   // One live binding only. Invalidate previous tickets at invocation, not
+   // after the new /me resolves, including overlapping same-scope binds.
+   const generation=++bindingGeneration;
    if(!enabled)return fail('ROUTE_BRIDGE_DISABLED');if(!validRequest(request))return fail('ROUTE_CONTEXT_INVALID');
-   const r=capture(request);let start;try{start=readClock();if(!clockValid(start))return stale();}catch{return stale();}
-   const got=await send(r,'/me');if(got.stale||!current(r))return stale();if(got.failed)return fail('SESSION_UNVERIFIED');
-   if(!meMatches(got.response,r))return fail(got.response?.status===401||got.response?.status===403?'AUTH_REQUIRED':'SESSION_UNVERIFIED');
+   const r=capture(request);let start;try{start=readClock();if(!clockValid(start)){retire(generation);return stale();}}catch{retire(generation);return stale();}
+   const got=await send(r,'/me',null,generation);if(got.stale||generation!==bindingGeneration||!current(r))return stale();if(got.failed)return fail('SESSION_UNVERIFIED');
+   if(!meMatches(got.response,r)){retire(generation);return fail(got.response?.status===401||got.response?.status===403?'AUTH_REQUIRED':'SESSION_UNVERIFIED');}
    try{
-    const received=readClock();if(elapsed(start,received)>=bindingTtlMs||!current(r))return stale();
+    const received=readClock();if(elapsed(start,received)>=bindingTtlMs||generation!==bindingGeneration||!current(r)){retire(generation);return stale();}
     // Charge entire request duration to the binding budget; no slow/rolled
     // back wall clock extends it. Ticket contains no token/profile/raw IDs.
     const ticket=Object.freeze({}),budget=bindingTtlMs-elapsed(start,received);
-    bindings.set(ticket,{scope:r,received,budget});
+    bindings.set(ticket,{scope:r,received,lastClock:received,budget,generation});
     return result('session-bound',{ticket});
-   }catch{return stale();}
+   }catch{retire(generation);return stale();}
   },
   capability:async(request,ticket)=>{
-   if(!validRequest(request))return fail('ROUTE_BRIDGE_DISABLED');
+   if(!validRequest(request))return invalidRequest(ticket);
    const r=capture(request),b=getBinding(ticket,r);
    if(!b||r.role!=='admin'||r.tripId!==null)return stale();
    const got=await send(r,'/gps/'+r.vehicleId+'/route-commands/capability?range='+r.range,b);
@@ -97,7 +114,7 @@ export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,a
    return parsed;
   },
   ordinary:async(request,ticket)=>{
-   if(!validRequest(request))return fail('ROUTE_BRIDGE_DISABLED');
+   if(!validRequest(request))return invalidRequest(ticket);
    const r=capture(request),b=getBinding(ticket,r);if(!b)return stale();
    const ordinal=(readVersions.get(b)||0)+1;readVersions.set(b,ordinal);latestProjection.delete(b);
    const path='/gps/'+r.vehicleId+'/trips'+(r.tripId===null?'?range='+r.range:'/'+r.tripId+(r.matched?'?matched=1':''));
@@ -115,19 +132,19 @@ export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,a
   // future visible export/read authorization; never admin actions. This
   // journal seam is read-only and does not fabricate an admin recovery DTO.
   authorizeNeutralRead:async(request,ticket,projection)=>{
-   if(!validRequest(request))return fail('ROUTE_BRIDGE_DISABLED');
+   if(!validRequest(request))return invalidRequest(ticket);
    const r=capture(request),b=getBinding(ticket,r),p=projection&&projections.get(projection);
    if(!b||!p||p.binding!==b||latestProjection.get(b)!==projection||!sameScope(p.scope,r)||r.role==='admin'||r.tripId!==null||projection.projection.routeCommandPending||projection.projection.routeReviewRequired)return result('neutral-hold');
    let expired=false,timer;
    const operation=async()=>{
     try{
-     if(!await tokenGuard(r)||expired||!bindingCurrent(b,r)||latestProjection.get(b)!==projection)return stale();
+     if(!await tokenGuard(r,b.generation)||expired||!bindingCurrent(b,r)||latestProjection.get(b)!==projection)return stale();
      const presence=await readOwnJournalPresence({actorId:r.actorId,vehicleId:r.vehicleId});
-     if(!await tokenGuard(r)||expired||!bindingCurrent(b,r)||latestProjection.get(b)!==projection)return stale();
+     if(!await tokenGuard(r,b.generation)||expired||!bindingCurrent(b,r)||latestProjection.get(b)!==projection)return stale();
      return presence===null?result('neutral-read-authorized',{visibleExport:true}):result('neutral-hold');
-    }catch{return await tokenGuard(r)&&!expired&&bindingCurrent(b,r)&&latestProjection.get(b)===projection?result('neutral-hold'):stale();}
+    }catch{return await tokenGuard(r,b.generation)&&!expired&&bindingCurrent(b,r)&&latestProjection.get(b)===projection?result('neutral-hold'):stale();}
    };
-   try{return await Promise.race([operation(),new Promise(resolve=>{timer=setTimeout(()=>{expired=true;resolve(stale());},timeoutMs);})]);}
+   try{return await Promise.race([operation(),new Promise(resolve=>{timer=setTimeout(()=>{expired=true;retire(b.generation);resolve(stale());},timeoutMs);})]);}
    finally{if(timer!==undefined)clearTimeout(timer);}
   }
  });

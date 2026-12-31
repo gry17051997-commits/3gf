@@ -11,7 +11,7 @@ const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve
 const tick=()=>new Promise(r=>setImmediate(r));
 function harness(initial=req){
  let current=initial,token=initial.token,auth={verified:true,epoch:initial.authEpoch,actorId:initial.actorId,role:initial.role},wall=1700000000000,mono=0,journal=null;
- let meReply=response(me(initial),200,null),capReply=response(cap),listReply=response(list);
+ let meReply=response(me(initial),200,'private, no-store'),capReply=response(cap),listReply=response(list);
  const calls=[],journals=[];
  const deps={enabled:true,apiBase:'https://fixture.invalid/api',getToken:async()=>token,getAuthSnapshot:()=>auth,getCurrent:()=>current,clock:()=>({wall,mono}),timeoutMs:1000,
   readOwnJournalPresence:async scope=>{journals.push(scope);return typeof journal==='function'?journal(scope):journal},
@@ -29,11 +29,12 @@ test('default disabled, exact expected-token me binds opaque ephemeral ticket on
 });
 test('me strict exact current uid/role/disabled and no cached profile proof',async()=>{
  for(const bad of [{user:{...me(req).user,uid:other}},{user:{...me(req).user,role:'employee'}},{user:{...me(req).user,disabled:true}},{user:{...me(req).user,token:'private'}},{user:{uid:actorId,role:'admin',disabled:false}}]){
-  const h=harness();h.me(response(bad,200,null));assert.equal((await h.create().bind(req)).code,'SESSION_UNVERIFIED');
+  const h=harness();h.me(response(bad,200,'private, no-store'));assert.equal((await h.create().bind(req)).code,'SESSION_UNVERIFIED');
  }
- for(const r of [response(me(req),200,'public, max-age=60'),response(me(req),200,null,'1'),response(me(req),304,null)]){
+ for(const r of [response(me(req),200,'public, max-age=60'),response(me(req),200,null),response(me(req),200,'private'),response(me(req),200,'no-store'),response(me(req),200,'private, no-store','1'),response(me(req),200,'private, no-store, max-age="60"'),response(me(req),200,'private, no-store, s-maxage=01'),response(me(req),304,'private, no-store')]){
   const h=harness();h.me(r);assert.equal((await h.create().bind(req)).code,'SESSION_UNVERIFIED');
  }
+ const order=harness();order.me(response(me(req),200,'NO-STORE, PRIVATE, no-cache, max-age=0'));assert.equal((await order.create().bind(req)).kind,'session-bound');
  const h=harness();h.me(response({error:'AUTH_INVALID'},401,null));assert.equal((await h.create().bind(req)).code,'AUTH_REQUIRED');
 });
 test('actual eight-field capability active/drain and pending gate parity; strict malformed/mismatch refusal',async()=>{
@@ -89,7 +90,7 @@ test('late capability/body or neutral journal await with new token/context never
  h2.journal(()=>{h2.current({...employee,sequence:2});return null});assert.equal((await b2.authorizeNeutralRead(employee,t2,p)).kind,'stale');
 });
 test('initial me elapsed time reduces binding budget, no extension from slow wall clock',async()=>{
- const h=harness();h.me(()=>{h.advance(20000);return response(me(req),200,null)});const b=h.create(),t=await bound(h,b);h.advance(10000);assert.equal((await b.ordinary(req,t)).kind,'stale');assert.equal(h.calls.length,1);
+ const h=harness();h.me(()=>{h.advance(20000);return response(me(req),200,'private, no-store')});const b=h.create(),t=await bound(h,b);h.advance(10000);assert.equal((await b.ordinary(req,t)).kind,'stale');assert.equal(h.calls.length,1);
 });
 
 test('neutral authorization only latest same-binding ordinary projection; overlapping late read cannot restore old permission',async()=>{
@@ -103,6 +104,54 @@ test('neutral authorization only latest same-binding ordinary projection; overla
 test('suppression contract observed by one verified actor cannot regress to legacy on another current actor in same bridge',async()=>{
  const h=harness(),b=h.create(),t=await bound(h,b);assert.equal((await b.capability(req,t)).kind,'capability-verified');
  const employee={...req,actorId:other,role:'employee',token:'NEW',authEpoch:2,sequence:2};
- h.current(employee);h.token(employee.token);h.auth({verified:true,epoch:2,actorId:other,role:'employee'});h.me(response(me(employee),200,null));
+ h.current(employee);h.token(employee.token);h.auth({verified:true,epoch:2,actorId:other,role:'employee'});h.me(response(me(employee),200,'private, no-store'));
  const t2=await bound(h,b,employee);h.list(response({...list,routeProjectionContract:'legacy-v1'}));assert.equal((await b.ordinary(employee,t2)).code,'PROJECTION_CONTRACT_REGRESSED');
+});
+
+test('same-scope rebind synchronously invalidates earlier ticket and neutral export even before new me completes',async()=>{
+ const employee={...req,role:'employee'},h=harness(employee),b=h.create(),old=await bound(h,b,employee),p=await b.ordinary(employee,old);
+ assert.equal((await b.authorizeNeutralRead(employee,old,p)).kind,'neutral-read-authorized');
+ const wait=deferred();h.me(()=>wait.promise);const rebinding=b.bind(employee);
+ assert.equal((await b.authorizeNeutralRead(employee,old,p)).kind,'neutral-hold');
+ assert.equal((await b.ordinary(employee,old)).kind,'stale');
+ wait.resolve(response(me(employee),200,'private, no-store'));const fresh=await rebinding;assert.equal(fresh.kind,'session-bound');
+ h.list(response({...list,routeCommandPending:true}));const newer=await b.ordinary(employee,fresh.ticket);assert.equal(newer.kind,'verified');
+ assert.equal((await b.authorizeNeutralRead(employee,fresh.ticket,newer)).kind,'neutral-hold');assert.equal((await b.authorizeNeutralRead(employee,old,p)).kind,'neutral-hold');
+});
+test('overlapping same-scope bind late me cannot yield ticket; overlapping ordinary old read cannot survive rebind',async()=>{
+ const employee={...req,role:'employee'},h=harness(employee),b=h.create(),first=deferred();
+ h.me(()=>first.promise);const late=b.bind(employee);await tick();h.me(response(me(employee),200,'private, no-store'));
+ const current=await b.bind(employee);assert.equal(current.kind,'session-bound');
+ first.resolve(response(me(employee),200,'private, no-store'));assert.equal((await late).kind,'stale');
+ const readWait=deferred();h.list(()=>readWait.promise);const oldRead=b.ordinary(employee,current.ticket);await tick();
+ const next=await b.bind(employee);assert.equal(next.kind,'session-bound');
+ h.list(response({...list,routeReviewRequired:true}));const p=await b.ordinary(employee,next.ticket);assert.equal(p.kind,'verified');
+ readWait.resolve(response(list));assert.equal((await oldRead).kind,'stale');assert.equal((await b.authorizeNeutralRead(employee,next.ticket,p)).kind,'neutral-hold');
+});
+
+test('expired or rollback/invalid clock binding is permanently retired; returning inside TTL cannot revive',async()=>{
+ const initial=1700000000000;
+ for(const kind of ['expired','rollback','invalid']){
+  const h=harness(),b=h.create(),ticket=await bound(h,b);
+  if(kind==='expired')h.advance(30000);
+  if(kind==='rollback'){h.advance(10000);assert.equal((await b.ordinary(req,ticket)).kind,'verified');h.setClock(initial+5000,11000);}
+  if(kind==='invalid')h.setClock(NaN,1);
+  assert.equal((await b.ordinary(req,ticket)).kind,'stale');const n=h.calls.length;
+  h.setClock(initial+12000,12000);assert.equal((await b.ordinary(req,ticket)).kind,'stale');assert.equal(h.calls.length,n);
+ }
+});
+test('token/scope mismatch permanently retires active ticket even if token/context is restored',async()=>{
+ for(const mode of ['token','scope']){
+  const h=harness(),b=h.create(),ticket=await bound(h,b);
+  if(mode==='token')h.token('rotated');else h.current({...req,sequence:2});
+  assert.equal((await b.ordinary(req,ticket)).kind,'stale');const n=h.calls.length;
+  h.token(req.token);h.current(req);assert.equal((await b.ordinary(req,ticket)).kind,'stale');assert.equal(h.calls.length,n);
+ }
+});
+test('late response after observed expiry and clock restoration cannot restore retired binding',async()=>{
+ const h=harness(),b=h.create(),ticket=await bound(h,b),wait=deferred();
+ h.list(()=>wait.promise);const late=b.ordinary(req,ticket);await tick();h.advance(30000);
+ assert.equal((await b.capability(req,ticket)).kind,'stale');
+ h.setClock(1700000010000,10000);wait.resolve(response(list));assert.equal((await late).kind,'stale');
+ const n=h.calls.length;assert.equal((await b.ordinary(req,ticket)).kind,'stale');assert.equal(h.calls.length,n);
 });
