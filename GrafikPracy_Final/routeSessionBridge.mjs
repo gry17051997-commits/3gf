@@ -71,6 +71,10 @@ export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,a
     if(!await guard()||!admitted())return {stale:true};
     const res=await fetchImpl(apiBase+path,{method:'GET',headers:{Authorization:'Bearer '+r.token,Accept:'application/json','Cache-Control':'no-cache, no-store',Pragma:'no-cache'},signal:controller.signal});
     if(!admitted())return {stale:true};
+    // A current bound auth denial revokes the whole generation immediately,
+    // even if its body is empty/malformed. An old response has already
+    // failed admission above and cannot revoke a newer binding.
+    if(binding&&(res.status===401||res.status===403)){retire(generation);return {denied:true};}
     const body=freeze(await res.json());
     const response=Object.freeze({status:res.status,body,cacheControl:res.headers?.get?.('cache-control')??null,age:res.headers?.get?.('age')??null});
     if(!await guard()||!admitted())return {stale:true};
@@ -107,6 +111,7 @@ export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,a
    const r=capture(request),b=getBinding(ticket,r);
    if(!b||r.role!=='admin'||r.tripId!==null)return stale();
    const got=await send(r,'/gps/'+r.vehicleId+'/route-commands/capability?range='+r.range,b);
+   if(got.denied)return b.generation+1===bindingGeneration&&current(r)?fail('AUTH_REQUIRED'):stale();
    if(got.stale||!bindingCurrent(b,r))return stale();if(got.failed)return fail('CAPABILITY_UNAVAILABLE');
    let latest;try{latest=getCurrent();}catch{return stale();}
    const parsed=parseScopedRouteCapability(got.response,r,latest);
@@ -119,6 +124,7 @@ export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,a
    const ordinal=(readVersions.get(b)||0)+1;readVersions.set(b,ordinal);latestProjection.delete(b);
    const path='/gps/'+r.vehicleId+'/trips'+(r.tripId===null?'?range='+r.range:'/'+r.tripId+(r.matched?'?matched=1':''));
    const got=await send(r,path,b);
+   if(got.denied)return b.generation+1===bindingGeneration&&current(r)?fail('AUTH_REQUIRED'):stale();
    if(got.stale||!bindingCurrent(b,r)||readVersions.get(b)!==ordinal)return stale();if(got.failed)return fail('ROUTE_READ_UNAVAILABLE');
    let latest;try{latest=getCurrent();}catch{return stale();}
    const parsed=readVersionedRouteProjection(got.response,r,latest);

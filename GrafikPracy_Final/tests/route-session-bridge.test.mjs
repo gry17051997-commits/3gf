@@ -155,3 +155,29 @@ test('late response after observed expiry and clock restoration cannot restore r
  h.setClock(1700000010000,10000);wait.resolve(response(list));assert.equal((await late).kind,'stale');
  const n=h.calls.length;assert.equal((await b.ordinary(req,ticket)).kind,'stale');assert.equal(h.calls.length,n);
 });
+
+test('current scoped denial permanently retires ticket on either GET, without relying on JSON body',async()=>{
+ for(const method of ['ordinary','capability'])for(const status of [401,403])for(const validJson of [true,false]){
+  const h=harness(),b=h.create(),ticket=await bound(h,b),set=method==='ordinary'?h.list:h.cap;
+  set(validJson?response({error:'AUTH_INVALID'},status):{status,json:async()=>{throw Error('not JSON')}});assert.equal((await b[method](req,ticket)).code,'AUTH_REQUIRED');
+  set(method==='ordinary'?response(list):response(cap));const n=h.calls.length;
+  assert.equal((await b.ordinary(req,ticket)).kind,'stale');assert.equal((await b.capability(req,ticket)).kind,'stale');assert.equal(h.calls.length,n);
+  const fresh=await bound(h,b);assert.equal((await b.ordinary(req,fresh)).kind,'verified');
+ }
+});
+test('late scoped denial from retired generation cannot invalidate newer verified binding',async()=>{
+ for(const method of ['ordinary','capability'])for(const status of [401,403]){
+  const h=harness(),b=h.create(),old=await bound(h,b),wait=deferred(),set=method==='ordinary'?h.list:h.cap;
+  set(()=>wait.promise);const late=b[method](req,old);await tick();
+  const fresh=await bound(h,b);set(method==='ordinary'?response(list):response(cap));
+  wait.resolve(response({error:'AUTH_INVALID'},status));assert.equal((await late).kind,'stale');
+  assert.equal((await b.ordinary(req,fresh)).kind,'verified');assert.equal((await b.capability(req,fresh)).kind,'capability-verified');
+ }
+});
+test('current denial retires all pending same-generation reads and neutral export',async()=>{
+ const employee={...req,role:'employee'},h=harness(employee),b=h.create(),ticket=await bound(h,b,employee),p=await b.ordinary(employee,ticket);
+ const wait=deferred();h.list(()=>wait.promise);const late=b.ordinary(employee,ticket);await tick();
+ h.list(response({error:'AUTH_INVALID'},403));assert.equal((await b.ordinary(employee,ticket)).code,'AUTH_REQUIRED');
+ wait.resolve(response(list));assert.equal((await late).kind,'stale');assert.equal((await b.authorizeNeutralRead(employee,ticket,p)).kind,'neutral-hold');
+ h.list(response(list));const n=h.calls.length;assert.equal((await b.ordinary(employee,ticket)).kind,'stale');assert.equal(h.calls.length,n);
+});
