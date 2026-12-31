@@ -92,7 +92,8 @@ test('late fake response after token rotation cannot report success; malformed r
 test('explicit confirmation, current same scope, final journal identity and latest capability are all mandatory',async()=>{
  const h=fixture(null);h.receipt({pending:false,command:null});const selected=await selection(h);
  assert.equal(h.controller.confirm(req,{action:'reserve',confirmation:'YES',commandId,tripId,selection:selected}),null);
- const t=confirm(h,'reserve',selected);assert.ok(t);
+ assert.equal(confirm(h,'reserve',selected),null);
+ const t=confirm(h,'reserve',await selection(h));assert.ok(t);
  let capCalls=0;const replacement=JSON.stringify({...journal,commandId:'40000000-0000-0000-0000-000000000004',tripId:'trip-2'});
  h.onCap(()=>{if(++capCalls===3)h.replace(replacement)});
  assert.equal((await h.controller.mutate(req,t)).kind,'reconcile-required');assert.equal(h.stored(),replacement);assert.equal(posts(h).length,0);
@@ -107,4 +108,24 @@ test('malformed selection, missing fake transport and disabled feature never min
  const off=createDurableRouteController({...h.config,storage,fixturePost:null});
  assert.equal((await off.select(req,{kind:'hide',commandId,tripId})).kind,'reconcile-required');
  const disabled=fixture(null,false);assert.equal((await disabled.controller.select(req,{kind:'hide',commandId,tripId})).kind,'reconcile-required');assert.equal(disabled.io.length,0);
+});
+
+test('recognized confirmation consumed on any wrong-scope attempt; restoring original scope cannot replay',async()=>{
+ for(const alternate of [{...req,sequence:2},{...req,role:'employee'},{...req,range:'older'},{...req,tripId:'trip-2'},null]){
+  const h=fixture(null);h.receipt({pending:false,command:null});const ticket=confirm(h,'reserve',await selection(h));assert.ok(ticket);
+  assert.equal((await h.controller.mutate(alternate,ticket)).kind,'reconcile-required');
+  assert.equal((await h.controller.mutate(req,ticket)).kind,'reconcile-required');assert.equal(posts(h).length,0);assert.equal(h.stored(),null);
+ }
+});
+test('recognized selection consumed by wrong scope, action, trip, or confirmation and cannot be revived',async()=>{
+ for(const mode of ['scope','action','trip','confirmation']){
+  const h=fixture(null);h.receipt({pending:false,command:null});const selected=await selection(h);
+  const input={action:'reserve',confirmation:confirmations.reserve,commandId,tripId,selection:selected};
+  const r=mode==='scope'?{...req,sequence:2}:req;
+  if(mode==='action'){input.action='execute';input.confirmation=confirmations.execute;}
+  if(mode==='trip')input.tripId='trip-2';
+  if(mode==='confirmation')input.confirmation='NO';
+  assert.equal(h.controller.confirm(r,input),null);
+  assert.equal(confirm(h,'reserve',selected),null);assert.equal(posts(h).length,0);assert.equal(h.stored(),null);
+ }
 });

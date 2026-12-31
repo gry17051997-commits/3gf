@@ -82,20 +82,25 @@ export function createDurableRouteController({fixtureOnly=false,enabled=PROJECTE
    });
   },
   confirm:(request,input={})=>{
+   // Any attempted use consumes a recognized selection, even malformed
+   // confirmation or mismatched scope. Restoring old context cannot revive it.
+   const selected=selectionTickets.get(input?.selection);
+   if(selected)selectionTickets.delete(input.selection);
    const r=scope(request),c=now();
    if(!enabled||!fixturePost||!r||!c||!current(r)||!exact(input,['action','confirmation','commandId','tripId',...(input?.action==='reserve'?['selection']:[])])||
      !Object.hasOwn(confirmations,input.action)||input.confirmation!==confirmations[input.action]||!uuid(input.commandId)||!trip(input.tripId))return null;
-   const t=input.action==='reserve'?selectionTickets.get(input.selection):null;
+   const t=input.action==='reserve'?selected:null;
    if(input.action==='reserve'&&(!fresh(t,r,c)||t.tripId!==input.tripId||t.kind==='hide'&&t.commandId!==input.commandId))return null;
-   if(t)selectionTickets.delete(input.selection);
    const ticket=Object.freeze({action:input.action});
    confirmationTickets.set(ticket,{scope:r,action:input.action,commandId:input.commandId,tripId:input.tripId,selection:t,received:c,last:c,budget:30000,dead:false});
    return ticket;
   },
   mutate:(request,ticket)=>{
-   const r=scope(request),intent=confirmationTickets.get(ticket);
+   const intent=confirmationTickets.get(ticket);
+   // Consume synchronously before validating any supplied request scope.
+   if(intent)confirmationTickets.delete(ticket);
+   const r=scope(request);
    if(!enabled||!fixturePost||!r||!intent||!same(intent.scope,r))return Promise.resolve(hold());
-   confirmationTickets.delete(ticket);
    const stillFresh=()=>{const c=now();return fresh(intent,r,c)&&(!intent.selection||fresh(intent.selection,r,c));};
    return run(async()=>{
     try{
