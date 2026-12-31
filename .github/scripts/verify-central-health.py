@@ -32,6 +32,13 @@ def curl_command(remaining):
     ]
 
 
+def read_metadata(raw):
+    status, retry_after, age = raw.decode("ascii").splitlines()
+    if len(status) != 3 or not status.isascii() or not status.isdecimal():
+        raise ValueError("invalid status")
+    return int(status), retry_after, age
+
+
 def request(remaining):
     try:
         # Curl owns connect/transfer timeouts; the parent bounds process lifetime too.
@@ -40,22 +47,30 @@ def request(remaining):
             timeout=min(remaining, TRANSFER_SECONDS + 1),
         )
     except subprocess.TimeoutExpired as exc:
-        # A partial response must not be interpreted as readiness.
+        # No successful readiness from an interrupted transfer. If it already
+        # encountered an HTTP status or produced incomplete metadata, fail closed.
+        if exc.stderr:
+            try:
+                status, _, _ = read_metadata(exc.stderr)
+            except (UnicodeError, ValueError):
+                return ("metadata-error", 0, b"", "", "")
+            if status:
+                return ("transfer-error", status, b"", "", "")
         return ("partial" if exc.stdout else "timeout", 0, b"", "", "")
     except OSError:
         return ("client-error", 0, b"", "", "")
-    if result.returncode:
-        if result.returncode in TRANSIENT_CURL and not result.stdout:
-            return ("timeout" if result.returncode == 28 else "network-error", 0, b"", "", "")
-        return ("transfer-error", 0, b"", "", "")
     try:
-        status, retry_after, age = result.stderr.decode("ascii").splitlines()
-        if len(status) != 3 or not status.isascii() or not status.isdecimal():
-            raise ValueError("invalid status")
-        return ("http", int(status), result.stdout, retry_after, age)
+        status, retry_after, age = read_metadata(result.stderr)
     except (UnicodeError, ValueError):
         return ("metadata-error", 0, b"", "", "")
-
+    if result.returncode:
+        # Only a transient transport failure BEFORE any HTTP response can retry.
+        # A known HTTP response with incomplete transfer is never retried, even
+        # if its status would otherwise be transient: Retry-After may be missing.
+        if status == 0 and result.returncode in TRANSIENT_CURL and not result.stdout:
+            return ("timeout" if result.returncode == 28 else "network-error", 0, b"", "", "")
+        return ("transfer-error", status, b"", "", "")
+    return ("http", status, result.stdout, retry_after, age)
 
 def object_pairs(pairs):
     result = {}

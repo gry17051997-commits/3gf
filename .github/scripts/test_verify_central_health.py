@@ -166,6 +166,31 @@ class HealthGateTests(unittest.TestCase):
         self.assertEqual(gate.request(100)[0], "metadata-error")
 
     @patch.object(gate.subprocess, "run")
+    def test_known_http_status_with_failed_transfer_never_retries(self, run):
+        for status in (200, 301, 401, 403, 429, 503):
+            with self.subTest(status=status):
+                run.reset_mock()
+                # curl timed out after response headers. A status is known,
+                # but the complete response is not available.
+                run.return_value = subprocess.CompletedProcess(
+                    [], 28, b"", f"{status}\n12\n\n".encode())
+                result = gate.request(100)
+                self.assertEqual(result, ("transfer-error", status, b"", "", ""))
+                clock = SyntheticClock()
+                self.assertFalse(clock.run([result]))
+                self.assertEqual(len(clock.calls), 1)
+                self.assertFalse(clock.sleeps)
+
+    @patch.object(gate.subprocess, "run")
+    def test_killed_curl_known_or_partial_metadata_never_retries(self, run):
+        for raw in (b"401\n\n\n", b"429\n120\n\n", b"403\n"):
+            with self.subTest(raw=raw):
+                run.side_effect = subprocess.TimeoutExpired("curl", 3, stderr=raw)
+                result = gate.request(3)
+                self.assertIn(result[0], ("transfer-error", "metadata-error"))
+                self.assertFalse(SyntheticClock().run([result]))
+
+    @patch.object(gate.subprocess, "run")
     def test_subprocess_timeout_partial_body_never_success(self, run):
         run.side_effect = subprocess.TimeoutExpired("curl", 3, output=OK)
         self.assertEqual(gate.request(3)[0], "partial")
