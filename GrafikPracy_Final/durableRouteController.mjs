@@ -1,6 +1,6 @@
 import {claimExclusiveRouteJournalOwner} from './routeCommandRecovery.mjs';
 import {createRouteSessionBridge} from './routeSessionBridge.mjs';
-import {validReadContext} from './projectedRouteHistory.mjs';
+import {validReadContext,sameReadContext} from './projectedRouteHistory.mjs';
 import {PROJECTED_ROUTE_READ_ENABLED} from './routeReadTransport.mjs';
 // Unmounted, injected GET-only controller. One storage identity/owner within
 // this JS process. No cross-process CAS, runtime adapter, mutation or replay.
@@ -14,11 +14,11 @@ const stale=()=>result('stale');
 const record=(r,c,stage)=>Object.freeze({actorId:r.actorId,vehicleId:r.vehicleId,commandId:c.id,tripId:c.tripId,stage});
 function parse(raw,r){
  if(raw===null)return null;
- try{const j=JSON.parse(raw);return exact(j,['actorId','vehicleId','commandId','tripId','stage'])&&j.actorId===r.actorId&&j.vehicleId===r.vehicleId&&uuid(j.commandId)&&trip(j.tripId)&&['uncertain','terminal-refresh'].includes(j.stage)?Object.freeze(j):undefined;}catch{return undefined;}
+ try{const j=JSON.parse(raw);return exact(j,['actorId','vehicleId','commandId','tripId','stage'])&&j.actorId===r.actorId&&j.vehicleId===r.vehicleId&&uuid(j.commandId)&&trip(j.tripId)&&['uncertain','action-uncertain','terminal-refresh'].includes(j.stage)?Object.freeze(j):undefined;}catch{return undefined;}
 }
-export function createDurableRouteController({fixtureOnly=false,enabled=PROJECTED_ROUTE_READ_ENABLED,storage,...dependencies}={}){
+export function createDurableRouteController({fixtureOnly=false,enabled=PROJECTED_ROUTE_READ_ENABLED,storage,fixturePost=null,...dependencies}={}){
  if(fixtureOnly!==true||!storage||['getItem','setItem','removeItem'].some(k=>typeof storage[k]!=='function'))throw Error('ROUTE_CONTROLLER_FIXTURE_ONLY_ONE_OWNER');
- const bridge=createRouteSessionBridge({...dependencies,enabled,readOwnJournalPresence:async r=>{
+ const bridge=createRouteSessionBridge({...dependencies,enabled,fixtureOnly:true,fixturePost,readOwnJournalPresence:async r=>{
   const raw=await storage.getItem(key(r));return raw===null?null:parse(raw,r)||'unknown';
  }});
  claimExclusiveRouteJournalOwner(storage);
@@ -26,8 +26,118 @@ export function createDurableRouteController({fixtureOnly=false,enabled=PROJECTE
  // and before new binding. No concurrent stale journal write/removal.
  let tail=Promise.resolve();
  const run=fn=>{const job=tail.then(fn,fn);tail=job.catch(()=>{});return job;};
+ const selectionTickets=new WeakMap(),confirmationTickets=new WeakMap();
+ const scopeKeys=['actorId','vehicleId','range','token','sequence','tripId','matched','authEpoch','role'];
+ const scope=r=>validReadContext(r)&&r.role==='admin'&&Number.isSafeInteger(r.authEpoch)&&r.authEpoch>0&&r.tripId===null?Object.freeze(Object.fromEntries(scopeKeys.map(k=>[k,r[k]]))):null;
+ const same=(a,b)=>a&&b&&a.authEpoch===b.authEpoch&&a.role===b.role&&sameReadContext(a,b);
+ const current=r=>{try{const a=dependencies.getAuthSnapshot();return same(r,scope(dependencies.getCurrent()))&&a?.verified===true&&a.epoch===r.authEpoch&&a.actorId===r.actorId&&a.role===r.role;}catch{return false;}};
+ const now=()=>{try{const c=dependencies.clock();return Number.isSafeInteger(c?.wall)&&Number.isFinite(c?.mono)?Object.freeze({wall:c.wall,mono:c.mono}):null;}catch{return null;}};
+ const age=(a,b)=>a&&b&&b.wall>=a.wall&&b.mono>=a.mono?Math.max(b.wall-a.wall,b.mono-a.mono):Infinity;
+ const time=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(Date.parse(v)).toISOString()===v?Date.parse(v):NaN;
+ const confirmations={reserve:'RESERVE_ONE_ROUTE_COMMAND',execute:'EXECUTE_ONE_ROUTE_COMMAND',cancel:'CANCEL_ONE_ROUTE_COMMAND'};
+ const fresh=(t,r,c)=>{if(!t||t.dead)return false;
+  if(!same(t.scope,r)||!current(r)||!c||age(t.last,c)===Infinity||age(t.received,c)>=t.budget||t.expires!==undefined&&c.wall>=t.expires){t.dead=true;return false;}
+  t.last=c;return true;
+ };
+ const selection=(r,kind,tripId,commandId,secret,received,expires,budget)=>{
+  const ticket=Object.freeze({kind,tripId,expiresAt:new Date(expires).toISOString()});
+  selectionTickets.set(ticket,{scope:r,kind,tripId,commandId,secret,received,last:received,expires,budget,dead:false});return ticket;
+ };
  const checkedCap=async(r,t)=>{const c=await bridge.capability(r,t);return c.kind==='capability-verified'&&bridge.isCurrent(r,t)?c:null;};
  return Object.freeze({
+  // Synthetic only: an explicit user-selection request returns opaque local
+  // tickets; never exposes server proof/handle. No mutation here.
+  select:(request,input={})=>{
+   const r=scope(request);
+   if(!enabled||!fixturePost||!r||!exact(input,input?.kind==='hide'?['kind','commandId','tripId']:['kind'])||
+    !['hide','restore'].includes(input.kind)||input.kind==='hide'&&(!uuid(input.commandId)||!trip(input.tripId)))return Promise.resolve(hold());
+   const choice=Object.freeze({...input});
+   return run(async()=>{
+    try{
+     if(!current(r))return stale();const start=now();if(!start)return hold();
+     const binding=await bridge.bind(r);if(binding.kind!=='session-bound')return hold();const t=binding.ticket;
+     if(await storage.getItem(key(r))!==null)return hold();
+     const cap=await checkedCap(r,t);if(!cap?.canMutate||cap.pending)return hold();
+     const reply=await bridge.fixtureSelection(r,t,choice),received=now();
+     if(reply.kind!=='selection-response'||!received||!bridge.isCurrent(r,t))return hold();
+     const b=reply.body,elapsed=age(start,received);
+     if(choice.kind==='hide'){
+      if(!exact(b,['ok','eligibility','mutationEnabled','vehicleId','tripId','range','startedAt','endedAt','pointCount','activityStatus','snapshotAt','proofRevision','expiresAt'])||
+        b.ok!==true||b.eligibility!=='CONFIRMABLE'||b.mutationEnabled!==true||b.vehicleId!==r.vehicleId||b.tripId!==choice.tripId||b.range!==r.range||
+        b.activityStatus!=='completed'||!Number.isSafeInteger(b.pointCount)||b.pointCount<1||typeof b.proofRevision!=='string'||!/^[0-9a-f]{64}$/.test(b.proofRevision))return hold();
+      const began=time(b.startedAt),ended=time(b.endedAt),asOf=time(b.snapshotAt),expires=time(b.expiresAt),budget=Math.min(expires-asOf,expires-received.wall)-elapsed;
+      if(!Number.isFinite(began)||!Number.isFinite(ended)||ended<began||!Number.isFinite(asOf)||ended>asOf||received.wall<asOf||expires!==(Math.floor(asOf/150000)+2)*150000||!(budget>0))return hold();
+      return result('selection-observed',{ticket:selection(r,'hide',choice.tripId,choice.commandId,b.proofRevision,received,expires,budget)});
+     }
+     if(!exact(b,['items'])||!Array.isArray(b.items)||b.items.length>16)return hold();
+     const tickets=[],seenTrips=new Set(),seenHandles=new Set();
+     for(const i of b.items){
+      if(!exact(i,['tripId','handle','expiresAt'])||!trip(i.tripId)||typeof i.handle!=='string'||seenTrips.has(i.tripId)||seenHandles.has(i.handle))return hold();
+      const match=i.handle.match(/^v1\.([0-9]{13})\.[0-9a-f]{64}$/),expires=time(i.expiresAt),budget=Math.min(120000,expires-received.wall)-elapsed;
+      if(!match||Number(match[1])!==expires||expires>received.wall+120000||!(budget>0))return hold();
+      seenTrips.add(i.tripId);seenHandles.add(i.handle);tickets.push(selection(r,'restore',i.tripId,null,i.handle,received,expires,budget));
+     }
+     return result('management-observed',{tickets:Object.freeze(tickets)});
+    }catch{return hold();}
+   });
+  },
+  confirm:(request,input={})=>{
+   const r=scope(request),c=now();
+   if(!enabled||!fixturePost||!r||!c||!current(r)||!exact(input,['action','confirmation','commandId','tripId',...(input?.action==='reserve'?['selection']:[])])||
+     !Object.hasOwn(confirmations,input.action)||input.confirmation!==confirmations[input.action]||!uuid(input.commandId)||!trip(input.tripId))return null;
+   const t=input.action==='reserve'?selectionTickets.get(input.selection):null;
+   if(input.action==='reserve'&&(!fresh(t,r,c)||t.tripId!==input.tripId||t.kind==='hide'&&t.commandId!==input.commandId))return null;
+   if(t)selectionTickets.delete(input.selection);
+   const ticket=Object.freeze({action:input.action});
+   confirmationTickets.set(ticket,{scope:r,action:input.action,commandId:input.commandId,tripId:input.tripId,selection:t,received:c,last:c,budget:30000,dead:false});
+   return ticket;
+  },
+  mutate:(request,ticket)=>{
+   const r=scope(request),intent=confirmationTickets.get(ticket);
+   if(!enabled||!fixturePost||!r||!intent||!same(intent.scope,r))return Promise.resolve(hold());
+   confirmationTickets.delete(ticket);
+   const stillFresh=()=>{const c=now();return fresh(intent,r,c)&&(!intent.selection||fresh(intent.selection,r,c));};
+   return run(async()=>{
+    try{
+     if(!stillFresh())return hold();
+     const binding=await bridge.bind(r);if(binding.kind!=='session-bound')return hold();const t=binding.ticket;
+     const raw=await storage.getItem(key(r)),j=parse(raw,r);if(j===undefined)return hold();
+     const cap=await checkedCap(r,t);
+     if(!cap||!stillFresh()||(intent.action==='cancel'?!cap.canRecover:!cap.canMutate)||cap.pending!==(intent.action!=='reserve'))return hold();
+     let body,kind,next;
+     if(intent.action==='reserve'){
+      if(j!==null)return hold();
+      const receipt=await bridge.commandStatus(r,t);if(receipt.kind!=='command-status-observed'||receipt.receipt.pending||receipt.receipt.command!==null)return hold();
+      const selected=intent.selection;if(!selected||!stillFresh())return hold();
+      kind=selected.kind;
+      body={kind,tripId:intent.tripId,range:r.range,confirmation:confirmations.reserve,...(kind==='hide'?{proofRevision:selected.secret}:{handle:selected.secret})};
+      next=record(r,{id:intent.commandId,tripId:intent.tripId},'uncertain');
+     }else{
+      if(!j||j.stage!=='uncertain'||j.commandId!==intent.commandId||j.tripId!==intent.tripId)return hold();
+      const receipt=await bridge.commandStatus(r,t,j.commandId),c=receipt.receipt;
+      if(receipt.kind!=='command-status-observed'||c.state!=='pending'||c.tripId!==j.tripId||c.range!==r.range)return hold();
+      kind=c.kind;body={confirmation:confirmations[intent.action]};next=record(r,c,'action-uncertain');
+     }
+     const prewrite=await checkedCap(r,t);
+     if(!prewrite||prewrite.gateRevision!==cap.gateRevision||!stillFresh()||(intent.action==='cancel'?!prewrite.canRecover:!prewrite.canMutate))return hold();
+     if(await storage.getItem(key(r))!==raw||!stillFresh())return hold();
+     const encoded=JSON.stringify(next);
+     const write=await bridge.admitLocal(r,t,()=>{if(!stillFresh())throw Error('STALE_INTENT');return storage.setItem(key(r),encoded);});
+     if(write.kind!=='local-write-observed'||!stillFresh())return hold();
+     // Durable intent first. Then new scoped capability after storage and
+     // exact local reread; final token/clock/current scope proof at dispatch.
+     const admitted=await checkedCap(r,t);
+     if(!admitted||admitted.gateRevision!==cap.gateRevision||!stillFresh())return hold();
+     if(await storage.getItem(key(r))!==encoded||!stillFresh())return hold();
+     const response=await bridge.fixtureCommand(r,t,{commandId:intent.commandId,action:intent.action,body,capability:admitted,admit:stillFresh});
+     if(response.kind==='stale')return stale();
+     const receipt=response.receipt;
+     if(response.kind!=='command-response'||!stillFresh()||receipt.kind!==kind||receipt.tripId!==intent.tripId||receipt.range!==r.range)return hold();
+     if(receipt.state==='pending')return intent.action==='reserve'?result('pending-observed'):hold();
+     return result('terminal-observed-refresh-required');
+    }catch{return hold();}
+   });
+  },
   recover:request=>{
    if(!enabled)return Promise.resolve(result('disabled'));
    if(!validReadContext(request)||request.tripId!==null||request.role!=='admin')return Promise.resolve(hold());

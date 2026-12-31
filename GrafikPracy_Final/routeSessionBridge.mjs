@@ -39,10 +39,10 @@ function meMatches(response,r){
  return response?.status===200&&directives.includes('no-store')&&directives.includes('private')&&!cached&&!publicCache&&exact(b,['user'])&&exact(u,['uid','email','displayName','personKey','role','disabled'])&&
   u.uid===r.actorId&&u.role===r.role&&u.disabled===false&&['email','displayName','personKey'].every(k=>typeof u[k]==='string');
 }
-export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,apiBase,getToken,getAuthSnapshot,getCurrent,fetchImpl,readOwnJournalPresence,clock,timeoutMs=15000,bindingTtlMs=30000}={}){
- if(typeof enabled!=='boolean'||!validBase(apiBase)||[getToken,getAuthSnapshot,getCurrent,fetchImpl,readOwnJournalPresence,clock].some(f=>typeof f!=='function')||
+export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,apiBase,getToken,getAuthSnapshot,getCurrent,fetchImpl,readOwnJournalPresence,clock,timeoutMs=15000,bindingTtlMs=30000,fixtureOnly=false,fixturePost=null}={}){
+ if(fixturePost!==null&&(fixtureOnly!==true||typeof fixturePost!=='function')||typeof enabled!=='boolean'||!validBase(apiBase)||[getToken,getAuthSnapshot,getCurrent,fetchImpl,readOwnJournalPresence,clock].some(f=>typeof f!=='function')||
   !Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>15000||!Number.isSafeInteger(bindingTtlMs)||bindingTtlMs<1||bindingTtlMs>30000)throw Error('ROUTE_BRIDGE_NOT_READY');
- const bindings=new WeakMap(),projections=new WeakMap(),readVersions=new WeakMap(),latestProjection=new WeakMap();let suppressionObserved=false,bindingGeneration=0;
+ const bindings=new WeakMap(),projections=new WeakMap(),readVersions=new WeakMap(),latestProjection=new WeakMap(),latestCapability=new WeakMap(),capVersions=new WeakMap();let suppressionObserved=false,bindingGeneration=0;
  const current=r=>{try{const a=getAuthSnapshot();return a?.verified===true&&a.epoch===r.authEpoch&&a.actorId===r.actorId&&a.role===r.role&&sameScope(r,getCurrent());}catch{return false;}};
  const retire=generation=>{if(generation===bindingGeneration)bindingGeneration++;};
  const tokenGuard=async(r,generation)=>{
@@ -63,7 +63,7 @@ export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,a
  // Every GET has its own hard bound, abort, and no dispatch after expired
  // token lookup. Current context and binding clock are checked at the last
  // synchronous point before fetch, and after JSON plus fresh token.
- const send=async(r,path,binding=null,generation=binding?.generation??bindingGeneration)=>{
+ const send=async(r,path,binding=null,generation=binding?.generation??bindingGeneration,fixture=null)=>{
   let expired=false,timer;
   const controller=new AbortController();
   const admitted=()=>{if(expired||generation!==bindingGeneration)return false;if(!current(r)){retire(generation);return false;}return !binding||bindingCurrent(binding,r);};
@@ -71,7 +71,11 @@ export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,a
   const operation=async()=>{
    try{
     if(!await guard()||!admitted())return {stale:true};
-    const res=await fetchImpl(apiBase+path,{method:'GET',headers:{Authorization:'Bearer '+r.token,Accept:'application/json','Cache-Control':'no-cache, no-store',Pragma:'no-cache'},signal:controller.signal});
+    const headers={Authorization:'Bearer '+r.token,Accept:'application/json','Cache-Control':'no-cache, no-store',Pragma:'no-cache'};
+    // Dedicated injected synthetic POST, never global/default fetch.
+    if(fixture&&(!fixturePost||fixture.admit()!==true))return {failed:true};
+    const res=fixture?await fixturePost({path,method:'POST',headers:{...headers,'Content-Type':'application/json'},body:fixture.body,signal:controller.signal}):
+     await fetchImpl(apiBase+path,{method:'GET',headers,signal:controller.signal});
     if(!admitted())return {stale:true};
     // A current bound auth denial revokes the whole generation immediately,
     // even if its body is empty/malformed. An old response has already
@@ -112,13 +116,52 @@ export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,a
    if(!validRequest(request))return invalidRequest(ticket);
    const r=capture(request),b=getBinding(ticket,r);
    if(!b||r.role!=='admin'||r.tripId!==null)return stale();
+   latestCapability.delete(b);const ordinal=(capVersions.get(b)||0)+1;capVersions.set(b,ordinal);
    const got=await send(r,'/gps/'+r.vehicleId+'/route-commands/capability?range='+r.range,b);
    if(got.denied)return b.generation+1===bindingGeneration&&current(r)?fail('AUTH_REQUIRED'):stale();
-   if(got.stale||!bindingCurrent(b,r))return stale();if(got.failed)return fail('CAPABILITY_UNAVAILABLE');
+   if(got.stale||!bindingCurrent(b,r)||capVersions.get(b)!==ordinal)return stale();if(got.failed)return fail('CAPABILITY_UNAVAILABLE');
    let latest;try{latest=getCurrent();}catch{return stale();}
    const parsed=parseScopedRouteCapability(got.response,r,latest);
-   if(parsed.kind==='capability-verified')suppressionObserved=true;
+   if(parsed.kind==='capability-verified'){suppressionObserved=true;latestCapability.set(b,parsed);}
    return parsed;
+  },
+  // Selection and synthetic POST are available only with distinct fixture
+  // injection. No runtime binding or actual network mutation is supplied.
+  fixtureSelection:async(request,ticket,{kind,commandId,tripId}={})=>{
+   if(!fixturePost||!validRequest(request))return fail('FIXTURE_DISABLED');
+   const r=capture(request),b=getBinding(ticket,r);
+   if(!b||r.role!=='admin'||r.tripId!==null||!['hide','restore'].includes(kind))return stale();
+   const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+   const trip=v=>typeof v==='string'&&/^trip-[1-9][0-9]{0,18}$/.test(v)&&BigInt(v.slice(5))<=9223372036854775807n;
+   if(kind==='hide'&&(!uuid(commandId)||!trip(tripId))||kind==='restore'&&(commandId!==undefined||tripId!==undefined))return fail('SELECTION_INVALID');
+   const cap=latestCapability.get(b);if(cap?.canMutate!==true||cap.pending!==false)return fail('SELECTION_UNAVAILABLE');
+   const path='/gps/'+r.vehicleId+'/route-commands/'+(kind==='hide'?commandId+'/preview?tripId='+tripId+'&range='+r.range:'management?range='+r.range);
+   const got=await send(r,path,b);
+   if(got.denied)return b.generation+1===bindingGeneration&&current(r)?fail('AUTH_REQUIRED'):stale();
+   if(got.stale||!bindingCurrent(b,r)||latestCapability.get(b)!==cap)return stale();
+   if(got.failed||got.response.status!==200||!freshNoStore(got.response))return fail('SELECTION_UNVERIFIED');
+   return result('selection-response',{body:got.response.body});
+  },
+  fixtureCommand:async(request,ticket,{commandId,action,body,capability,admit}={})=>{
+   if(!fixturePost||!validRequest(request)||typeof admit!=='function')return fail('FIXTURE_DISABLED');
+   const r=capture(request),b=getBinding(ticket,r);
+   if(!b||r.role!=='admin'||r.tripId!==null||typeof commandId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(commandId)||!['reserve','execute','cancel'].includes(action))return stale();
+   const confirmations={reserve:'RESERVE_ONE_ROUTE_COMMAND',execute:'EXECUTE_ONE_ROUTE_COMMAND',cancel:'CANCEL_ONE_ROUTE_COMMAND'};
+   const trip=v=>typeof v==='string'&&/^trip-[1-9][0-9]{0,18}$/.test(v)&&BigInt(v.slice(5))<=9223372036854775807n;
+   if(body?.confirmation!==confirmations[action]||(action==='reserve'?
+     !(body.range===r.range&&trip(body.tripId)&&(body.kind==='hide'&&exact(body,['confirmation','kind','tripId','range','proofRevision'])&&typeof body.proofRevision==='string'&&/^[0-9a-f]{64}$/.test(body.proofRevision)||body.kind==='restore'&&exact(body,['confirmation','kind','tripId','range','handle'])&&typeof body.handle==='string'&&/^v1\.[0-9]{13}\.[0-9a-f]{64}$/.test(body.handle))):
+     !exact(body,['confirmation'])))return fail('COMMAND_INVALID');
+   const eligible=()=>latestCapability.get(b)===capability&&(action==='cancel'?capability?.canRecover===true:capability?.canMutate===true)&&capability?.pending===(action!=='reserve');
+   if(!eligible())return fail('COMMAND_UNAVAILABLE');
+   const payload=freeze(body);
+   const got=await send(r,'/gps/'+r.vehicleId+'/route-commands/'+commandId+'/'+action,b,b.generation,{
+    body:payload,admit:()=>{if(!eligible()||admit()!==true)return false;latestCapability.delete(b);return true;}
+   });
+   if(got.denied)return b.generation+1===bindingGeneration&&current(r)?fail('AUTH_REQUIRED'):stale();
+   if(got.stale||!bindingCurrent(b,r))return stale();
+   if(got.failed||got.response.status!==200||!freshNoStore(got.response))return fail('COMMAND_UNVERIFIED');
+   const receipt=readVerifiedCommandStatus(got.response,r,commandId);
+   return receipt?result('command-response',{receipt}):fail('COMMAND_UNVERIFIED');
   },
   // Restricted own-status/pending read; not a generic path transport.
   commandStatus:async(request,ticket,commandId=null)=>{
