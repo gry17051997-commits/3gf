@@ -1,0 +1,9 @@
+# Projected route history preflight — DRAFT HOLD
+
+Reference: GP #246 projected read/clear HTTP and #248 stack exact 04f72b06c23396d261a3387ac467a76f679e0da6. 3GF 1.4.23 official runtime unchanged; this module is unmounted and does not issue requests. No mutation, command reserve/execute/cancel, restore, bulk clear, or automatic retry is implemented.
+
+The pure adapter validates projected list/detail DTO and exact context (actor, vehicle, range, ephemeral token, request sequence, trip and matching flag). Errors, unavailable, cap, hidden and stale are distinct from an authoritative empty list. Neutral pending/review fields are preserved. No action becomes enabled even when a projection is valid. Existing list, export and legacy clear remain unchanged. The provisional capability helper requires the literal opaque-v1 advertisement in an independently verified current scoped handshake; no deployed advertisement exists, so it must not be used by runtime yet. Future public integration must validate the server capability response and bind it to a new current request.
+
+Clear receipt validator is a pure fixture: explicit DELETE response, matching vehicle, count, and X-GPS-History-Clear:v1. Success requires fresh authoritative read, never optimistic empty or automatic retry. A future dispatch must be explicitly confirmed, use the same live actor/token/sequence, and invalidate export immediately. Timeout remains unknown. No user-data access or export.
+
+Next: agreed deployed capability contract; current token immediately before dispatch/after response; explicit command transport and durable minimal actor/vehicle/command/trip/stage journal (no token, proof or opaque handle); same-command status recovery, neutral orphan CAS, export invalidation, authoritative refresh; real HTTP/AsyncStorage fixtures and mounted UI. No automatic replay. Full independent QA, central public readiness and actual signed release gates mandatory before enabling.
