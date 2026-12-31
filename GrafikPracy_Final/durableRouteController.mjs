@@ -1,9 +1,9 @@
+import {claimExclusiveRouteJournalOwner} from './routeCommandRecovery.mjs';
 import {createRouteSessionBridge} from './routeSessionBridge.mjs';
 import {validReadContext} from './projectedRouteHistory.mjs';
 import {PROJECTED_ROUTE_READ_ENABLED} from './routeReadTransport.mjs';
 // Unmounted, injected GET-only controller. One storage identity/owner within
 // this JS process. No cross-process CAS, runtime adapter, mutation or replay.
-const owners=new WeakSet();
 const exact=(v,k)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const trip=v=>typeof v==='string'&&/^trip-[1-9][0-9]{0,18}$/.test(v)&&BigInt(v.slice(5))<=9223372036854775807n;
@@ -17,11 +17,11 @@ function parse(raw,r){
  try{const j=JSON.parse(raw);return exact(j,['actorId','vehicleId','commandId','tripId','stage'])&&j.actorId===r.actorId&&j.vehicleId===r.vehicleId&&uuid(j.commandId)&&trip(j.tripId)&&['uncertain','terminal-refresh'].includes(j.stage)?Object.freeze(j):undefined;}catch{return undefined;}
 }
 export function createDurableRouteController({fixtureOnly=false,enabled=PROJECTED_ROUTE_READ_ENABLED,storage,...dependencies}={}){
- if(fixtureOnly!==true||!storage||['getItem','setItem','removeItem'].some(k=>typeof storage[k]!=='function')||owners.has(storage))throw Error('ROUTE_CONTROLLER_FIXTURE_ONLY_ONE_OWNER');
+ if(fixtureOnly!==true||!storage||['getItem','setItem','removeItem'].some(k=>typeof storage[k]!=='function'))throw Error('ROUTE_CONTROLLER_FIXTURE_ONLY_ONE_OWNER');
  const bridge=createRouteSessionBridge({...dependencies,enabled,readOwnJournalPresence:async r=>{
   const raw=await storage.getItem(key(r));return raw===null?null:parse(raw,r)||'unknown';
  }});
- owners.add(storage);
+ claimExclusiveRouteJournalOwner(storage);
  // Serialize all controller operations, including across actor/vehicle scopes
  // and before new binding. No concurrent stale journal write/removal.
  let tail=Promise.resolve();
@@ -47,9 +47,10 @@ export function createDurableRouteController({fixtureOnly=false,enabled=PROJECTE
       return again&&again.gateRevision===before.gateRevision&&receipt.pending===before.pending?result(receipt.pending?'foreign-neutral-pending':'no-pending-observed'):hold();
      }
      if(!before.pending||receipt.command.range!==r.range)return hold();
-     const sameRaw=await storage.getItem(key(r));if(sameRaw!==null)return hold();
-     const again=await checkedCap(r,t);if(!again||!again.pending||again.gateRevision!==before.gateRevision||!bridge.isCurrent(r,t))return hold();
-     await storage.setItem(key(r),JSON.stringify(record(r,receipt.command,'uncertain')));
+     const again=await checkedCap(r,t);if(!again||!again.pending||again.gateRevision!==before.gateRevision)return hold();
+     if(await storage.getItem(key(r))!==null)return hold();
+     const write=await bridge.admitLocal(r,t,()=>storage.setItem(key(r),JSON.stringify(record(r,receipt.command,'uncertain'))));
+     if(write.kind!=='local-write-observed')return hold();
      const final=await checkedCap(r,t);return final?.gateRevision===again.gateRevision?result('own-pending',{command:receipt.command}):hold();
     }
     const c=receipt;
@@ -64,10 +65,11 @@ export function createDurableRouteController({fixtureOnly=false,enabled=PROJECTE
     // pending receipt can never revive this local intent.
     let expectedRaw=raw;
     if(j.stage!=='terminal-refresh'){
+     const gate=await checkedCap(r,t);if(!gate||gate.pending||gate.gateRevision!==before.gateRevision)return hold();
      if(await storage.getItem(key(r))!==raw)return hold();
-     const gate=await checkedCap(r,t);if(!gate||gate.pending||gate.gateRevision!==before.gateRevision||!bridge.isCurrent(r,t))return hold();
      expectedRaw=JSON.stringify(record(r,c,'terminal-refresh'));
-     await storage.setItem(key(r),expectedRaw);
+     const write=await bridge.admitLocal(r,t,()=>storage.setItem(key(r),expectedRaw));
+     if(write.kind!=='local-write-observed')return hold();
      const storedGate=await checkedCap(r,t);if(!storedGate||storedGate.pending||storedGate.gateRevision!==before.gateRevision)return hold();
     }
     // Fresh terminal status precedes fresh separately-issued primary list.
@@ -76,13 +78,13 @@ export function createDurableRouteController({fixtureOnly=false,enabled=PROJECTE
     if(list.kind!=='verified'||list.routeProjectionContract!=='suppression-v1'||list.requestedRange!==r.range||list.projection.routeCommandPending||list.projection.routeReviewRequired)return hold();
     const present=list.projection.trips.some(x=>x.id===j.tripId);
     if(c.state==='committed'&&present!==(c.kind==='restore'))return hold();
-    const againRaw=await storage.getItem(key(r));if(againRaw!==expectedRaw)return hold();
     const after=await checkedCap(r,t);
-    if(!after||after.pending||after.gateRevision!==before.gateRevision||!bridge.isCurrent(r,t))return hold();
+    if(!after||after.pending||after.gateRevision!==before.gateRevision)return hold();
+    const againRaw=await storage.getItem(key(r));if(againRaw!==expectedRaw)return hold();
     // Serialized same-owner/same-record retirement; no durable authority
     // inferred from a failed remove or from a session changed during await.
-    await storage.removeItem(key(r));
-    if(!bridge.isCurrent(r,t))return stale();
+    const removed=await bridge.admitLocal(r,t,()=>storage.removeItem(key(r)));
+    if(removed.kind!=='local-write-observed')return removed.kind==='stale'?stale():hold();
     return result('terminal-reconciled');
    }catch{return hold();}
   });}

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createRouteCommandRecovery} from '../routeCommandRecovery.mjs';
 import {createDurableRouteController} from '../durableRouteController.mjs';
 const actorId='10000000-0000-0000-0000-000000000001',vehicleId='20000000-0000-0000-0000-000000000002',commandId='30000000-0000-0000-0000-000000000003',tripId='trip-1';
 const req={actorId,vehicleId,token:'FIXTURE_TOKEN',sequence:1,range:'recent',tripId:null,matched:false,authEpoch:1,role:'admin'};
@@ -27,7 +28,7 @@ test('default disabled; one storage owner; never dispatches anything',async()=>{
 test('own committed hide retires only after status then new suppression list then same-record and capability check',async()=>{
  const h=fixture(JSON.stringify({...journal,stage:'terminal-refresh'}));assert.equal((await h.controller.recover(req)).kind,'terminal-reconciled');assert.equal(h.stored(),null);
  const events=h.io.map(([m,p])=>m==='GET'?p.split('/api')[1]:m);
- assert.deepEqual(events,['/me','read','/gps/'+vehicleId+'/route-commands/capability?range=recent','/gps/'+vehicleId+'/route-commands/'+commandId,'/gps/'+vehicleId+'/trips?range=recent','read','/gps/'+vehicleId+'/route-commands/capability?range=recent','remove']);
+ assert.deepEqual(events,['/me','read','/gps/'+vehicleId+'/route-commands/capability?range=recent','/gps/'+vehicleId+'/route-commands/'+commandId,'/gps/'+vehicleId+'/trips?range=recent','/gps/'+vehicleId+'/route-commands/capability?range=recent','read','remove']);
 });
 test('own pending adoption writes exactly minimal fields; no automatic replay and foreign pending is neutral',async()=>{
  const h=fixture(null);h.cap({...cap,pending:true,gateRevision:'3'});h.receipt({pending:true,command:pending});
@@ -75,4 +76,29 @@ test('valid restore visible effect reconciles while same visible trip blocks com
  const h=fixture();h.list({...list,trips:[route]});assert.equal((await h.controller.recover(req)).kind,'reconcile-required');
  h.receipt({command:{...command,kind:'restore',expectedRevision:'1',outcome:{ok:true,vehicleId,tripId,revision:'2',restored:true}}});
  assert.equal((await h.controller.recover(req)).kind,'terminal-reconciled');assert.equal(h.stored(),null);
+});
+
+test('exclusive owner rejects legacy recovery seam in either construction order',()=>{
+ const h=fixture();
+ const legacy=storage=>createRouteCommandRecovery({storage,getCurrent:()=>req,getToken:async()=>req.token,requestJson:async()=>({})});
+ assert.throws(()=>legacy(h.storage));
+ const storage={getItem:async()=>null,setItem:async()=>{},removeItem:async()=>{}};
+ legacy(storage);assert.throws(()=>createDurableRouteController({...h.config,storage}));
+});
+for(const mode of ['adopt','stage','retire'])test(mode+' preserves replacement during final capability await',async()=>{
+  const h=fixture(mode==='adopt'?null:JSON.stringify({...journal,stage:mode==='retire'?'terminal-refresh':'uncertain'}));
+  if(mode==='adopt'){h.cap({...cap,pending:true,gateRevision:'3'});h.receipt({pending:true,command:pending});}
+  const replacement=JSON.stringify({...journal,commandId:'40000000-0000-0000-0000-000000000004',tripId:'trip-2'});
+  let n=0;h.onCap(()=>{if(++n===2)h.replace(replacement)});
+  assert.equal((await h.controller.recover(req)).kind,'reconcile-required',mode);
+  assert.equal(h.stored(),replacement,mode);assert.ok(!h.io.some(e=>['write','remove'].includes(e[0])),mode);
+});
+test('fresh token proof after final record read denies all three writes on independent token change',async()=>{
+ for(const mode of ['adopt','stage','retire']){
+  const h=fixture(mode==='adopt'?null:JSON.stringify({...journal,stage:mode==='retire'?'terminal-refresh':'uncertain'}));
+  if(mode==='adopt'){h.cap({...cap,pending:true,gateRevision:'3'});h.receipt({pending:true,command:pending});}
+  const original=h.stored();let n=0;h.onStorage(()=>{if(++n===2)h.token('rotated-after-read')});
+  const result=await h.controller.recover(req);assert.ok(['reconcile-required','stale'].includes(result.kind),mode);
+  assert.equal(h.stored(),original,mode);assert.ok(!h.io.some(e=>['write','remove'].includes(e[0])),mode);
+ }
 });

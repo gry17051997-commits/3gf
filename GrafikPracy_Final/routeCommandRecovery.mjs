@@ -61,7 +61,19 @@ function validManagement(b,now){
 }
 // All instances using the same storage object serialize per actor/vehicle.
 // Future runtime must ensure a single storage owner; this is not cross-process CAS.
-const queues=new WeakMap();
+const queues=new WeakMap(),journalOwners=new WeakMap();
+// Every journal seam using one storage identity must agree on ownership.
+// Legacy recovery instances share their serialized queue; the controller
+// instead exclusively owns this identity until process restart. No direct
+// storage writes/aliases/cross-process CAS are supported.
+export function claimExclusiveRouteJournalOwner(storage){
+ if(!storage||journalOwners.has(storage))throw Error('ROUTE_JOURNAL_OWNER_CONFLICT');
+ journalOwners.set(storage,'exclusive-controller');
+}
+function claimLegacyRouteJournalOwner(storage){
+ if(journalOwners.get(storage)==='exclusive-controller')throw Error('ROUTE_JOURNAL_OWNER_CONFLICT');
+ journalOwners.set(storage,'legacy-recovery');
+}
 function serial(storage,key,work){
  let map=queues.get(storage);if(!map){map=new Map();queues.set(storage,map);}
  const previous=map.get(key)||Promise.resolve();
@@ -72,6 +84,7 @@ function serial(storage,key,work){
 export function createRouteCommandRecovery({storage,getCurrent,getToken,requestJson,clock=Date.now}={}){
  if(!storage||typeof storage.getItem!=='function'||typeof storage.setItem!=='function'||
   [getCurrent,getToken,requestJson,clock].some(f=>typeof f!=='function'))throw Error('ROUTE_RECOVERY_NOT_READY');
+ claimLegacyRouteJournalOwner(storage);
  const current=r=>{try{return sameReadContext(r,getCurrent());}catch{return false;}};
  const guard=async r=>{try{if(!current(r))return false;const token=await getToken();return current(r)&&token===r.token;}catch{return false;}};
  const validate=r=>validScope(r)?capture(r):null;

@@ -133,6 +133,20 @@ export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,a
    return receipt?result('command-status-observed',{receipt}):fail('COMMAND_STATUS_UNVERIFIED');
   },
   isCurrent:(request,ticket)=>validRequest(request)&&!!getBinding(ticket,request),
+  // Only for the exclusive local journal owner. Re-check expected token
+  // after its final exact record reread; no await between final synchronous
+  // current authority and calling the storage operation.
+  admitLocal:async(request,ticket,write)=>{
+   if(!validRequest(request)||typeof write!=='function')return stale();
+   const r=capture(request),b=getBinding(ticket,r);if(!b)return stale();
+   try{
+    const token=await getToken();
+    if(token!==r.token||!bindingCurrent(b,r)){retire(b.generation);return stale();}
+    const operation=write();
+    await operation;
+    return bindingCurrent(b,r)?result('local-write-observed'):stale();
+   }catch{return fail('LOCAL_JOURNAL_UNVERIFIED');}
+  },
   ordinary:async(request,ticket)=>{
    if(!validRequest(request))return invalidRequest(ticket);
    const r=capture(request),b=getBinding(ticket,r);if(!b)return stale();
