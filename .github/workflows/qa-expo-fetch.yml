@@ -21,8 +21,6 @@ jobs:
       CI: '1'
       EXPO_NO_TELEMETRY: '1'
       EXPO_NO_DOCTOR: '1'
-      QA_EXPO_ROOT: ${{ runner.temp }}/qa-expo
-      E4_EVIDENCE: ${{ runner.temp }}/qa-expo-evidence
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -35,6 +33,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Set ephemeral fixture paths
+        run: |
+          printf 'QA_EXPO_ROOT=%s/qa-expo\nE4_EVIDENCE=%s/qa-expo-evidence\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Prepare temporary test-only app and ephemeral TLS
         run: |
           set -euo pipefail
