@@ -5,25 +5,31 @@ import {readFileSync} from 'node:fs';
 import {createRouteExpectedTokenAuthority} from '../routeExpectedTokenAuthority.mjs';
 import {createRouteAuthEpoch} from '../routeAuthEpoch.mjs';
 import {getMountedRouteReadRuntime,PROJECTION_SEEN_KEY} from '../routeMountedReadRuntime.mjs';
+import * as actualHistory from '../historyEvidence.js';
+import * as actualMap from '../tripMapHtml.js';
+import * as actualStops from '../validTripStops.js';
+import * as actualWarehouse from '../warehouseLocations.js';
 const actorId='10000000-0000-0000-0000-000000000001',vehicleId='20000000-0000-0000-0000-000000000002',other='30000000-0000-0000-0000-000000000003';
 const user={uid:actorId,role:'employee',disabled:false,email:'fixture',displayName:'Fixture',personKey:'fixture'};
 const list={vehicleId,registration:'FIXTURE',name:null,routeProjectionContract:'suppression-v1',range:'recent',routeCommandPending:false,routeReviewRequired:false,trips:[],warehouseStops:[]};
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}};
 const tick=()=>new Promise(r=>setImmediate(r));
 function fixture({backing=new Map(),role='employee',enabled=true}={}){
- let rawToken='fixture-secret',reply=list,wait=null,clockNow=1700000000000,mono=0,cap={vehicleId,range:'recent',contract:'opaque-v1',mode:'active',canMutate:true,canRecover:true,pending:false,gateRevision:'2'};
+ let rawToken='fixture-secret',reply=list,wait=null,detailWait=null,detailResponse=null,detailStatus=200,detailCache='no-store',clockNow=1700000000000,mono=0,cap={vehicleId,range:'recent',contract:'opaque-v1',mode:'active',canMutate:true,canRecover:true,pending:false,gateRevision:'2'};
  const auth=createRouteAuthEpoch(),profile={...user,role};auth.confirm(auth.begin(),profile);
  const calls=[],io=[];
  const storage={getItem:async k=>{io.push(['read',k]);return backing.get(k)??null},setItem:async(k,v)=>{io.push(['write',k,v]);backing.set(k,v)}};
  const authority=createRouteExpectedTokenAuthority(async()=>rawToken);
  const fetchRead=async(url,o)=>{
   calls.push([url,o]);assert.equal(o.method,'GET');assert.equal(o.body,undefined);
-  let body=url.endsWith('/me')?{user:profile}:url.includes('/capability?')?cap:reply;
-  if(url.includes('/trips')&&wait)body=await wait.promise;
-  return {status:200,json:async()=>body,headers:{get:k=>k==='cache-control'?(url.endsWith('/me')?'private, no-store':'no-store'):null}};
+  const isDetail=url.includes('/trips/');
+  let body=url.endsWith('/me')?{user:profile}:url.includes('/capability?')?cap:isDetail?detailResponse:reply;
+  if(isDetail&&detailWait)body=await detailWait.promise;
+  if(!isDetail&&url.includes('/trips')&&wait)body=await wait.promise;
+  return {status:isDetail?detailStatus:200,json:async()=>body,headers:{get:k=>k==='cache-control'?(url.endsWith('/me')?'private, no-store':isDetail?detailCache:'no-store'):null}};
  };
  const config={enabled,storage,apiBase:'https://fixture.invalid/api',getToken:authority.read,peekToken:authority.current,getTokenGeneration:authority.version||(()=>0),fetchRead,clock:()=>({wall:clockNow,mono})};
- return {auth,authority,config,storage,backing,calls,io,runtime:getMountedRouteReadRuntime(config),list:x=>reply=x,cap:x=>cap=x,wait:x=>wait=x,
+ return {auth,authority,config,storage,backing,calls,io,runtime:getMountedRouteReadRuntime(config),list:x=>reply=x,cap:x=>cap=x,wait:x=>wait=x,detail:(x,status=200,cache='no-store')=>{detailResponse=x;detailStatus=status;detailCache=cache;},detailWait:x=>detailWait=x,
  rotate:x=>{const end=authority.beginChange();rawToken=x;end()},advance:x=>{clockNow+=x;mono+=x}};
 }
 test('expected-token authority synchronously invalidates on auth write and rejects stale storage read',async()=>{
@@ -72,20 +78,20 @@ test('actual apiClient login/logout invalidate synchronous route token without c
  wait.resolve();assert.deepEqual(await login,user);assert.equal(data.get('3gf-api-token-v1'),'new');assert.equal(await out.apiRouteExpectedToken(),'new');
  const logout=out.apiLogout();assert.equal(out.apiRouteCurrentToken(),null);await logout;assert.equal(await out.apiRouteExpectedToken(),null);assert.equal(data.has('3gf-api-token-v1'),false);
 });
-function mountPanel(f){
+function mountPanel(f,initialTripId=''){
  const source=readFileSync(new URL('../MountedProjectedHistoryPanel.js',import.meta.url),'utf8'),out={},cells=[],effects=[];let cursor=0;
  const deps=(a,b)=>a&&b&&a.length===b.length&&a.every((x,i)=>Object.is(x,b[i]));
  const react={useState(value){const i=cursor++;if(!(i in cells))cells[i]=value;return [cells[i],v=>{cells[i]=typeof v==='function'?v(cells[i]):v;}]},useRef(value){const i=cursor++;return cells[i]??={current:value}},
  useEffect(fn,d){const i=cursor++,old=cells[i];if(!deps(old?.deps,d)){cells[i]={deps:d,effect:true};effects.push(()=>{old?.cleanup?.();cells[i].cleanup=fn()})}},createElement(type,props,...children){return {type,props:props||{},children}},Fragment:'Fragment'};
  const native={Text:'Text',View:'View',TouchableOpacity:'TouchableOpacity'};
- const runtimeFactory=()=>f.runtime,props={vehicleId,vehicleRegistration:'FIXTURE',getRouteAuthSnapshot:f.auth.snapshot,subscribeRouteAuth:f.auth.subscribe,runtimeFactory,subscribeToken:f.authority.subscribe};
- new Function('exports','require','setInterval','clearInterval',compile(source))(out,n=>n==='react'?react:n==='react-native'?native:n==='./mountedRouteReadRuntime'?{mountedRouteReadRuntime:runtimeFactory}:{subscribeRouteExpectedToken:f.authority.subscribe},()=>1,()=>{});
+ const runtimeFactory=()=>f.runtime,props={vehicleId,vehicleRegistration:'FIXTURE',initialTripId,getRouteAuthSnapshot:f.auth.snapshot,subscribeRouteAuth:f.auth.subscribe,runtimeFactory,subscribeToken:f.authority.subscribe};
+ new Function('exports','require','setInterval','clearInterval',compile(source))(out,n=>n==='react'?react:n==='react-native'?native:n==='./mountedRouteReadRuntime'?{mountedRouteReadRuntime:runtimeFactory}:n==='./ReadOnlyProjectedTripDetail'?'ReadOnlyProjectedTripDetail':{subscribeRouteExpectedToken:f.authority.subscribe},()=>1,()=>{});
  const render=()=>{cursor=0;const tree=out.default(props);effects.splice(0).forEach(fn=>fn());return tree};
  const textOf=n=>Array.isArray(n)?n.map(textOf).join(' '):n&&typeof n==='object'?textOf(n.children):typeof n==='string'||typeof n==='number'?String(n):'';
  const flatten=n=>Array.isArray(n)?n.flatMap(flatten):n&&typeof n==='object'?[n,...n.children.flatMap(flatten)]:[];
- return {render,textOf,button:(tree,label)=>flatten(tree).find(n=>n.type==='TouchableOpacity'&&textOf(n).includes(label)),unmount:()=>{for(const c of cells)if(c?.effect)c.cleanup?.()}};
+ return {render,textOf,detail:tree=>flatten(tree).find(n=>n.type==='ReadOnlyProjectedTripDetail'),button:(tree,label)=>flatten(tree).find(n=>n.type==='TouchableOpacity'&&textOf(n).includes(label)),unmount:()=>{for(const c of cells)if(c?.effect)c.cleanup?.()}};
 }
-test('actual mounted projected panel uses verified GET and clears confirmed empty on auth invalidation; no export/detail/mutation controls',async()=>{
+test('actual mounted projected panel uses verified GET and clears confirmed empty on auth invalidation; no export/mutation controls',async()=>{
  const f=fixture(),h=mountPanel(f);h.render();
  for(let i=0;i<6;i++)await tick();
  const verified=h.textOf(h.render());assert.match(verified,/Brak przejazdów w potwierdzonym zakresie/);assert.doesNotMatch(verified,/WYCZYŚĆ HISTORIĘ|ZAPISZ CSV/);
@@ -142,5 +148,103 @@ test('same-lease mismatching actor or role invalidates epoch permanently and not
   assert.equal(auth.confirm(lease,user),true);assert.equal(auth.confirm(lease,conflict),false);
   assert.equal(events.at(-1).verified,false);assert.equal(auth.snapshot().verified,false);
   assert.equal(auth.confirm(lease,user),false);assert.equal(auth.snapshot().verified,false);
+ }
+});
+
+const tripId='trip-1';
+const start='2026-01-01T00:00:00.000Z',end='2026-01-01T00:15:00.000Z';
+const shift={driverKey:null,driverName:null,driverColor:null,shiftDate:null,shiftNumber:null,shiftStartedAt:null,shiftEndedAt:null};
+const stop={id:'stop-1',startedAt:'2026-01-01T00:01:00.000Z',endedAt:'2026-01-01T00:11:01.000Z',durationSeconds:601,latitude:51,longitude:16.9,accuracy:10,estimated:false};
+const route={id:tripId,vehicleId,...shift,startedAt:start,endedAt:end,pointCount:2,distanceKm:1,distanceMetersExact:1000,durationSeconds:900,drivingSeconds:299,stopSeconds:601,
+ averageSpeedKmh:12,averageIncludingStopsKmh:4,maxSpeedKmh:20,startWarehouse:null,endWarehouse:null,completed:true,activityStatus:'completed',
+ start:{latitude:51,longitude:16.9},end:{latitude:51.01,longitude:16.91},stops:[stop],timingEvidence:null};
+const point=(id,observedAt,latitude,longitude)=>({id,latitude,longitude,accuracy:10,altitude:null,speedKmh:10,heading:90,observedAt,receivedAt:null,...shift});
+const detail={vehicleId,registration:'FIXTURE',name:null,routeProjectionContract:'suppression-v1',routeCommandPending:false,routeReviewRequired:false,trip:{...route,points:[point('1',start,51,16.9),point('2',end,51.01,16.91)]},matched:true,matchedSegments:[[[51,16.9],[51.01,16.91]]]};
+function routeFixture(){
+ const f=fixture();f.list({...list,trips:[route]});f.detail(detail);return f;
+}
+test('exact verified list membership and selected scope bind matched detail; no raw range query or legacy fallback',async()=>{
+ const f=routeFixture(),lease=f.runtime.attach(f.auth.snapshot),history=await lease.read(vehicleId,'recent');assert.equal(history.kind,'verified');assert.equal(history.view,'list');
+ assert.equal((await lease.detail({...history},tripId)).kind,'stale');assert.equal((await lease.detail(history,'trip-2')).kind,'stale');
+ assert.equal(f.calls.filter(([url])=>url.includes('/trips/')).length,0);
+ const opening=lease.detail(history,tripId);assert.equal(lease.current(history),false);
+ const selected=await opening;assert.equal(selected.kind,'verified');assert.equal(selected.view,'detail');assert.equal(selected.requestedRange,'recent');assert.equal(selected.projection.trip.id,tripId);assert.deepEqual(selected.projection.trip.stops,[stop]);assert.deepEqual(selected.listWitness,{id:tripId,vehicleId,completed:true,activityStatus:'completed'});assert.ok(lease.current(selected));
+ assert.ok(f.calls.some(([url])=>url==='https://fixture.invalid/api/gps/'+vehicleId+'/trips/'+tripId+'?matched=1'));
+ assert.equal((await lease.detail(history,tripId)).kind,'stale');
+ const fresh=await lease.read(vehicleId,'recent');assert.equal(fresh.kind,'verified');assert.equal(lease.current(selected),false);assert.equal(lease.current(fresh),true);
+});
+test('hidden410 exact no-store removes list authority; malformed, mismatched and cached detail never become verified',async()=>{
+ for(const mode of ['hidden','cached-hidden','wrong-vehicle','wrong-trip','legacy','missing-stop','wrong-shape']){
+  const f=routeFixture(),lease=f.runtime.attach(f.auth.snapshot),history=await lease.read(vehicleId,'recent');
+  if(mode==='hidden')f.detail({error:'TRIP_HIDDEN'},410);
+  if(mode==='cached-hidden')f.detail({error:'TRIP_HIDDEN'},410,'public');
+  if(mode==='wrong-vehicle')f.detail({...detail,vehicleId:other});
+  if(mode==='wrong-trip')f.detail({...detail,trip:{...detail.trip,id:'trip-2'}});
+  if(mode==='legacy')f.detail({...detail,routeProjectionContract:'legacy-v1'});
+  if(mode==='missing-stop')f.detail({...detail,trip:{...detail.trip,stops:[{...stop,latitude:999}]}});
+  if(mode==='wrong-shape')f.detail({...detail,range:'recent'});
+  const selected=await lease.detail(history,tripId);assert.equal(selected.kind,mode==='hidden'?'hidden':'unavailable',mode);
+  assert.equal(lease.current(history),false);assert.equal(lease.current(selected),false);assert.ok(!('projection' in selected));
+ }
+});
+test('detail bound to captured list token generation; late detail after token rotation or replacement never displays',async()=>{
+ for(const mode of ['same-token','scope','auth']){
+  const f=routeFixture(),lease=f.runtime.attach(f.auth.snapshot),history=await lease.read(vehicleId,'recent');
+  const wait=deferred();f.detailWait(wait);const opening=lease.detail(history,tripId);for(let i=0;i<5;i++)await tick();
+  if(mode==='same-token'){f.rotate('fixture-secret');await f.authority.read();}
+  if(mode==='scope')lease.invalidate();
+  if(mode==='auth')f.auth.invalidate();
+  wait.resolve(detail);const got=await opening;assert.equal(got.kind,'stale',mode);assert.equal(lease.current(history),false);assert.equal(lease.current(got),false);
+ }
+});
+test('mounted projected list opens detail, closes into fresh list, and hidden response never presents false empty',async()=>{
+ const f=routeFixture(),h=mountPanel(f);h.render();for(let i=0;i<6;i++)await tick();
+ const tree=h.render(),row=h.button(tree,'Zakończona');assert.ok(row);row.props.onPress();assert.doesNotMatch(h.textOf(h.render()),/Przejazdy w potwierdzonym zakresie/);
+ for(let i=0;i<6;i++)await tick();const selected=h.detail(h.render());assert.ok(selected);assert.equal(selected.props.evidence.projection.trip.id,tripId);assert.equal(selected.props.isCurrent(),true);
+ selected.props.onClose();assert.equal(selected.props.isCurrent(),false);for(let i=0;i<6;i++)await tick();assert.match(h.textOf(h.render()),/Przejazdy w potwierdzonym zakresie: 1/);
+ f.detail({error:'TRIP_HIDDEN'},410);h.button(h.render(),'Zakończona').props.onPress();for(let i=0;i<6;i++)await tick();
+ const hidden=h.textOf(h.render());assert.match(hidden,/Trasa nie jest już widoczna/);assert.doesNotMatch(hidden,/Brak przejazdów w potwierdzonym zakresie|Przejazdy w potwierdzonym zakresie/);assert.equal(h.detail(h.render()),undefined);h.unmount();
+});
+test('actual detail component renders existing map and valid stop list, and captured external map action checks current evidence',()=>{
+ const source=readFileSync(new URL('../ReadOnlyProjectedTripDetail.js',import.meta.url),'utf8'),out={},links=[];
+ const react={useRef:v=>({current:v}),createElement:(type,props,...children)=>({type,props:props||{},children}),Fragment:'Fragment'};
+ const native={Alert:{alert(){}},Linking:{openURL:async url=>links.push(url)},Modal:'Modal',Platform:{OS:'web'},ScrollView:'ScrollView',Text:'Text',TouchableOpacity:'TouchableOpacity',View:'View'};
+ const modules={react,'react-native':native,'react-native-webview':{WebView:'WebView'},'./historyEvidence.js':actualHistory,'./validTripStops.js':actualStops,'./warehouseLocations':actualWarehouse,'./tripMapHtml':actualMap,'./TripStops':'TripStops'};
+ new Function('exports','require',compile(source))(out,n=>modules[n]);let current=true,closes=0;
+ const props={evidence:{kind:'verified',view:'detail',projection:detail,listWitness:{id:tripId,vehicleId,completed:true,activityStatus:'completed'}},isCurrent:()=>current,onClose:()=>closes++};
+ const flatten=n=>Array.isArray(n)?n.flatMap(flatten):n&&typeof n==='object'?[n,...n.children.flatMap(flatten)]:[];
+ const nodes=flatten(out.default(props)),map=nodes.find(n=>n.type==='iframe'),stops=nodes.find(n=>n.type==='TripStops');
+ assert.ok(map?.props.srcDoc.includes('51.01'));assert.ok(map.props.srcDoc.includes('markers'));assert.deepEqual(stops.props.stops,[stop]);native.Platform.OS='android';const nativeMap=flatten(out.default(props)).find(n=>n.type==='WebView');assert.ok(nativeMap?.props.source.html.includes('51.01'));assert.equal(nativeMap.props.source.baseUrl,'https://www.openstreetmap.org/');
+ const link=nodes.find(n=>n.type==='TouchableOpacity'&&n.children[0]?.children?.[0]==='Otwórz w Google Maps');
+ const close=nodes.find(n=>n.type==='TouchableOpacity'&&n.children[0]?.children?.[0]==='ZAMKNIJ PRZEJAZD');
+ link.props.onPress();assert.equal(links.length,1);close.props.onPress();assert.equal(closes,1);
+ current=false;link.props.onPress();close.props.onPress();assert.equal(links.length,1);assert.equal(closes,1);assert.equal(stops.props.isCurrent(),false);assert.equal(out.default(props),null);
+});
+test('actual TripStops guards stale calendar/map callbacks before external location use; default legacy remains usable',async()=>{
+ const source=readFileSync(new URL('../TripStops.js',import.meta.url),'utf8'),out={},links=[],lookups=[],permission=deferred();
+ const react={useState:v=>[v,()=>{}],createElement:(type,props,...children)=>({type,props:props||{},children})};
+ const native={Linking:{openURL:async url=>links.push(url)},Platform:{OS:'android'},Text:'Text',TouchableOpacity:'TouchableOpacity',View:'View'};
+ const location={requestForegroundPermissionsAsync:()=>permission.promise,reverseGeocodeAsync:async props=>{lookups.push(props);return []}};
+ const modules={react,'react-native':native,'expo-location':location};new Function('exports','require',compile(source))(out,n=>modules[n]);
+ let current=true;
+ const row=out.default({stops:[stop],isCurrent:()=>current})[0],tree=row.type(row.props);
+ const flatten=n=>Array.isArray(n)?n.flatMap(flatten):n&&typeof n==='object'?[n,...n.children.flatMap(flatten)]:[];
+ const buttons=flatten(tree).filter(n=>n.type==='TouchableOpacity'),lookup=buttons.find(n=>n.props.accessibilityRole==='button'),link=buttons.find(n=>n.props.accessibilityRole==='link');
+ const pending=lookup.props.onPress();current=false;permission.resolve({granted:true});await pending;link.props.onPress();assert.equal(lookups.length,0);assert.equal(links.length,0);
+ const legacy=out.default({stops:[stop]})[0],oldLink=flatten(legacy.type(legacy.props)).find(n=>n.props.accessibilityRole==='link');oldLink.props.onPress();assert.equal(links.length,1);
+});
+
+test('token-generation change immediately after detail intent but before async dispatch denies old list proof',async()=>{
+ const f=routeFixture(),lease=f.runtime.attach(f.auth.snapshot),history=await lease.read(vehicleId,'recent');
+ const opening=lease.detail(history,tripId);f.rotate('fixture-secret');
+ assert.equal((await opening).kind,'stale');assert.equal(f.calls.filter(([url])=>url.includes('/trips/')).length,0);assert.equal(lease.current(history),false);
+});
+
+test('mounted deep link requires freshly verified list membership and never reopens automatically after close',async()=>{
+ for(const id of [tripId,'trip-2']){
+  const f=routeFixture(),h=mountPanel(f,id);h.render();for(let i=0;i<6;i++)await tick();h.render();for(let i=0;i<6;i++)await tick();const tree=h.render(),selected=h.detail(tree);
+  if(id===tripId){assert.ok(selected);selected.props.onClose();for(let i=0;i<6;i++)await tick();assert.equal(h.detail(h.render()),undefined);assert.equal(f.calls.filter(([url])=>url.includes('/trips/')).length,1);}
+  else{assert.equal(selected,undefined);assert.equal(f.calls.filter(([url])=>url.includes('/trips/')).length,0);}
+  h.unmount();
  }
 });

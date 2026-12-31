@@ -201,7 +201,7 @@ export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,a
    if(got.denied)return b.generation+1===bindingGeneration&&current(r)?fail('AUTH_REQUIRED'):stale();
    if(got.stale||!bindingCurrent(b,r)||readVersions.get(b)!==ordinal)return stale();if(got.failed)return fail('ROUTE_READ_UNAVAILABLE');
    let latest;try{latest=getCurrent();}catch{return stale();}
-   if(got.response.status===200&&!freshNoStore(got.response))return fail('UNVERIFIED_PROJECTION_CONTRACT');
+   if((got.response.status===200||got.response.status===410)&&!freshNoStore(got.response))return fail('UNVERIFIED_PROJECTION_CONTRACT');
    const parsed=readVersionedRouteProjection(got.response,r,latest);
    if(parsed.kind!=='verified')return parsed;
    if(parsed.routeProjectionContract==='legacy-v1'&&suppressionObserved)return fail('PROJECTION_CONTRACT_REGRESSED');

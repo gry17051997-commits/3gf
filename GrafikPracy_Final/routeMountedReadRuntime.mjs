@@ -2,13 +2,15 @@ import {claimExclusiveRouteJournalOwner} from './routeCommandRecovery.mjs';
 import {createRouteSessionBridge} from './routeSessionBridge.mjs';
 import {PROJECTED_ROUTE_READ_ENABLED} from './routeReadTransport.mjs';
 // Actual GET-only mounted owner. No fake mutation/controller import, POST,
-// export or detail path in this slice. Storage markers are nonsensitive.
+// export, command or physical clear in this slice. Storage markers are nonsensitive.
 export const PROJECTION_SEEN_KEY='3gf-suppression-projection-seen-v1';
 const STICKY='1',UNRESOLVED='pending-v1';
 const instances=new WeakMap();
 const result=(kind,extra={})=>Object.freeze({kind,...extra,actionsEnabled:false});
 const stale=()=>result('stale'),hold=code=>result('unavailable',{code});
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+const trip=v=>typeof v==='string'&&/^trip-[1-9][0-9]{0,18}$/.test(v)&&BigInt(v.slice(5))<=9223372036854775807n;
+const clockAge=(a,b)=>a&&b&&Number.isFinite(a.wall)&&Number.isFinite(a.mono)&&Number.isFinite(b.wall)&&Number.isFinite(b.mono)&&b.wall>=a.wall&&b.mono>=a.mono?Math.max(b.wall-a.wall,b.mono-a.mono):Infinity;
 const validAuth=a=>a?.verified===true&&Number.isSafeInteger(a.epoch)&&a.epoch>0&&uuid(a.actorId)&&['admin','employee','locator','guest'].includes(a.role);
 const sameAuth=(a,b)=>validAuth(a)&&validAuth(b)&&a.epoch===b.epoch&&a.actorId===b.actorId&&a.role===b.role;
 const key=r=>'3gf-route-command-v1:'+r.actorId+':'+r.vehicleId;
@@ -36,11 +38,8 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
    if(typeof getAuthSnapshot!=='function')throw Error('ROUTE_AUTH_REQUIRED');
    reset();const owner={getAuthSnapshot};liveOwner=owner;
    const belongs=(n,a)=>liveOwner===owner&&sequence===n&&sameAuth(a,readAuth());
-   return Object.freeze({
-    invalidate(){if(liveOwner===owner)reset();},
-    close(){if(liveOwner===owner){reset();liveOwner=null;}},
-    current(evidence){return liveOwner===owner&&evidence===last?.result&&!!getCurrent()&&bridge.isCurrent(active.request,last.ticket);},
-    read(vehicleId,range){
+   const currentEvidence=evidence=>liveOwner===owner&&evidence===last?.result&&!!getCurrent()&&bridge.isCurrent(active.request,last.ticket);
+   const requestRead=(vehicleId,range,detail=null)=>{
      if(liveOwner!==owner)return Promise.resolve(stale());
      reset();const n=sequence,observed=readAuth(),auth=validAuth(observed)?Object.freeze({verified:true,epoch:observed.epoch,actorId:observed.actorId,role:observed.role}):null;
      if(!validAuth(auth)||!uuid(vehicleId)||!['recent','older'].includes(range))return Promise.resolve(hold('SESSION_UNVERIFIED'));
@@ -48,11 +47,12 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
       try{
        if(!belongs(n,auth))return stale();const token=await getToken();
        if(!belongs(n,auth)||typeof token!=='string'||!token||peekToken()!==token)return stale();
-       const tokenEpoch=getTokenGeneration();if(!Number.isSafeInteger(tokenEpoch)||tokenEpoch<0)return stale();
-       const request=Object.freeze({actorId:auth.actorId,role:auth.role,authEpoch:auth.epoch,vehicleId,range,token,sequence:n,tripId:null,matched:false});
+       const tokenEpoch=getTokenGeneration();if(!Number.isSafeInteger(tokenEpoch)||tokenEpoch<0||detail&&(detail.tokenEpoch!==tokenEpoch||detail.token!==token||!sameAuth(detail.auth,auth)||clockAge(detail.published,clock())>=30000))return stale();
+       const request=Object.freeze({actorId:auth.actorId,role:auth.role,authEpoch:auth.epoch,vehicleId,range,token,sequence:n,tripId:detail?.tripId??null,matched:!!detail});
        active={owner,auth,request,tokenEpoch};
        const marker=await storage.getItem(PROJECTION_SEEN_KEY);
        if(marker!==null&&![STICKY,UNRESOLVED].includes(marker))return hold('PROJECTION_MARKER_UNKNOWN');
+       if(detail&&marker!==STICKY)return hold('PROJECTION_MARKER_UNVERIFIED');
        if(marker===STICKY)seenInProcess=true;
        if(!getCurrent())return stale();
        // Persist uncertainty BEFORE any eligible network read, including /me.
@@ -71,6 +71,7 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
        const bound=await bridge.bind(request);
        if(bound.kind!=='session-bound')return hold('SESSION_UNVERIFIED');
        const t=bound.ticket,verified=await bridge.ordinary(request,t);
+       if(detail&&verified.kind==='hidden')return getCurrent()&&bridge.isCurrent(request,t)?result('hidden'):stale();
        if(verified.kind!=='verified')return verified.kind==='stale'?stale():hold(verified.code==='PROJECTION_CONTRACT_REGRESSED'?'PROJECTION_CONTRACT_REGRESSED':'PROJECTION_UNVERIFIED');
        // The disabled projected branch requires the suppression contract.
        // Never clear unresolved history through a legacy response, even
@@ -90,16 +91,31 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
        let commandState=verified.projection.routeReviewRequired?'review':verified.projection.routeCommandPending?'pending':'unknown';
        const journal=await storage.getItem(key(request));
        if(journal!==null&&commandState==='unknown')commandState='recovery-required';
-       if(verified.routeProjectionContract==='suppression-v1'&&auth.role==='admin'){
+       if(!detail&&verified.routeProjectionContract==='suppression-v1'&&auth.role==='admin'){
         const cap=await bridge.capability(request,t);
         if(cap.kind==='capability-verified'&&cap.pending)commandState=commandState==='review'?'review':'pending';
        }
        const afterToken=await getToken();
        if(afterToken!==token||!belongs(n,auth)||!getCurrent()||!bridge.isCurrent(request,t))return stale();
-       const out=result('verified',{projection:verified.projection,routeProjectionContract:verified.routeProjectionContract,commandState});
-       last={result:out,ticket:t};return out;
+       const at=clock();if(clockAge(at,at)===Infinity)return stale();const published=Object.freeze({wall:at.wall,mono:at.mono});
+       const out=result('verified',{view:detail?'detail':'list',projection:verified.projection,routeProjectionContract:verified.routeProjectionContract,requestedRange:request.range,commandState,...(detail?{listWitness:detail.listWitness}:{})});
+       last={result:out,ticket:t,published};return out;
       }catch{return belongs(n,auth)?hold('ROUTE_READ_UNAVAILABLE'):stale();}
      });
+   };
+   return Object.freeze({
+    invalidate(){if(liveOwner===owner)reset();},
+    close(){if(liveOwner===owner){reset();liveOwner=null;}},
+    current:currentEvidence,
+    read:(vehicleId,range)=>requestRead(vehicleId,range),
+    detail(evidence,tripId){
+     // The actual detail endpoint has no range field/query. Bind it to a
+     // currently branded, verified selected-range list membership instead.
+     if(!currentEvidence(evidence)||evidence.view!=='list'||!trip(tripId))return Promise.resolve(stale());
+     const row=evidence.projection.trips.find(row=>row.id===tripId);if(!row)return Promise.resolve(stale());
+     const listWitness=Object.freeze({id:row.id,vehicleId:row.vehicleId,completed:row.completed,activityStatus:row.activityStatus});
+     const {request,tokenEpoch,auth}=active,detail=Object.freeze({tripId,token:request.token,tokenEpoch,auth,published:last.published,listWitness});
+     return requestRead(request.vehicleId,request.range,detail);
     }
    });
   }
