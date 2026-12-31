@@ -9,7 +9,18 @@ def adb(*args,check=True,timeout=30):
   raise AssertionError(f'adb {args!r}: rc={r.returncode} stderr={r.stderr.decode(errors="replace")[-500:]}')
  return r
 def text(*args,**kwargs): return adb(*args,**kwargs).stdout.decode(errors='replace').strip()
-def private(path,check=True): return text('exec-out','run-as',APP,'cat',path,check=check)
+def private(path,check=True):
+ assert path in {'files/stop-fixture-failure.json','files/stop-fixture-phase1.json','files/stop-fixture-phase2.json','no_backup/gps-consent-v1','no_backup/fixture-config'}
+ # exec-out combines remote cat errors with stdout on some Android versions.
+ # File absence is proven via exit status of an explicit shell predicate, never
+ # by interpreting arbitrary cat output as a fixture report.
+ found=adb('shell','run-as',APP,'test','-f',path,check=False)
+ if found.returncode!=0:
+  if found.returncode==1 and not found.stdout.strip() and not found.stderr.strip():
+   if check:raise AssertionError('missing fixture file '+path)
+   return ''
+  raise AssertionError(f'run-as file probe failed: {path} rc={found.returncode} stdout={found.stdout[-500:]!r} stderr={found.stderr[-500:]!r}')
+ return text('exec-out','run-as',APP,'cat',path)
 def pid(): return text('shell','pidof',APP,check=False)
 def launch():
  output=text('shell','am','start','-W','-n',APP+'/.MainActivity',timeout=40)
