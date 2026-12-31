@@ -28,7 +28,7 @@ test('Historical PR180, PR179, PR178, PR177, PR168 and PR167 retain pinned offic
   assert.equal(gates.length,7);
   for(const line of gates)for(const number of [161,162,165,166,167,168,177,178,179,180])assert.ok(line.includes('github.event.pull_request.number == '+number));
   assert.match(gates[0],/ubuntu-24\.04/);
-  assert.ok(pr.includes('case "$RELEASE_PR" in 161|162|165|166|167|168|177|178|179|180|169)'));
+  assert.ok(pr.includes('case "$RELEASE_PR" in 161|162|165|166|167|168|177|178|179|180|169|182)'));
   assert.ok(pr.includes('168) OLD_VERSION=1.4.22; OLD_CODE=63; OLD_SHA='+checksum+'; test "$CURRENT_VERSION" = 1.4.23; test "$CURRENT_VERSION_CODE" = 64 ;;'));
   assert.match(pr,/test "\$\{\{ steps\.web\.outcome \}\}" = success\s+test "\$\{\{ steps\.android\.outcome \}\}" = success/);
   assert.match(pr,/167\) OLD_VERSION=1\.4\.21; OLD_CODE=62; OLD_SHA=7371a1c45b07b5a216ebbfca7009f93e07d248e1850f2866d197544b3b32989d; test "\$CURRENT_VERSION" = 1\.4\.22; test "\$CURRENT_VERSION_CODE" = 63 ;;/);
@@ -50,37 +50,41 @@ test('Historical PR180, PR179, PR178, PR177, PR168 and PR167 retain pinned offic
 });
 
 
-test('3GF 1.4.28 PR169 uses the pinned official baseline and every strict E4 gate', async () => {
+test('3GF 1.4.29 PR182 uses the pinned official baseline and every strict E4 gate', async () => {
   const fs = await import('node:fs/promises');
   const read = path => fs.readFile(new URL(path, import.meta.url), 'utf8');
   const app = JSON.parse(await read('../app.json')).expo;
   const pr = await read('../../.github/workflows/pr-validation.yml');
   const release = await read('../../.github/workflows/build-apk.yml');
-  const checksum='e49a4e82455f210273c5e658aea61cdce2f3d761e7ee87a5892844c370d4334b';
-  assert.equal(app.version,'1.4.28');
-  assert.equal(app.android.versionCode,69);
+  const checksum='e7963f22e279f4e2158998bf0a70ac20ef1dffcc4dd664952db863b6cca240cf';
+  assert.equal(app.version,'1.4.29');
+  assert.equal(app.android.versionCode,70);
   assert.equal(app.android.package,'pl.grafikpracy.threegf');
-  assert.equal(isNewerVersion(app.version,'1.4.27'),true);
+  assert.equal(isNewerVersion(app.version,'1.4.28'),true);
   const gates=pr.split('\n').filter(line => /(?:runs-on:|if:).*github\.event\.pull_request\.number == 166/.test(line));
   assert.equal(gates.length,7);
-  for(const line of gates)assert.match(line,/github\.event\.pull_request\.number == 169/);
+  for(const line of gates)assert.match(line,/github\.event\.pull_request\.number == 182/);
   for(const line of gates)assert.match(line,/github\.event\.pull_request\.number == 167/);
   assert.match(gates[0],/ubuntu-24\.04/);
-  assert.ok(pr.includes('case "$RELEASE_PR" in 161|162|165|166|167|168|177|178|179|180|169)'));
-  assert.ok(pr.includes('169) OLD_VERSION=1.4.27; OLD_CODE=68; OLD_SHA='+checksum+'; test "$CURRENT_VERSION" = 1.4.28; test "$CURRENT_VERSION_CODE" = 69 ;;'));
+  assert.ok(pr.includes('case "$RELEASE_PR" in 161|162|165|166|167|168|177|178|179|180|169|182)'));
+  assert.ok(pr.includes('182) OLD_VERSION=1.4.28; OLD_CODE=69; OLD_SHA='+checksum+'; test "$CURRENT_VERSION" = 1.4.29; test "$CURRENT_VERSION_CODE" = 70 ;;'));
   assert.match(pr,/test "\$\{\{ steps\.web\.outcome \}\}" = success\s+test "\$\{\{ steps\.android\.outcome \}\}" = success/);
-  assert.match(release,/1\.4\.28\) RELEASE_PR=169 ;;/);
-  assert.match(release,/test "\$VERSION" = "1\.4\.28"/);
-  assert.match(release,/steps\.app_version\.outputs\.value \}\}" != "1\.4\.28" \] \|\|\s+\[ "\$\{\{ steps\.app_version\.outputs\.code \}\}" != "69" \] \|\| \[ "\$LATEST_TAG" != "v1\.4\.27" \]/);
-  assert.match(release,/\.number==169 and \.merged==true and \.merge_commit_sha==\$sha/);
-  assert.match(release,/issues\/169/);
+  assert.match(release,/1\.4\.29\) RELEASE_PR=182 ;;/);
+  assert.match(release,/test "\$VERSION" = "1\.4\.29"/);
+  assert.match(release,/steps\.app_version\.outputs\.value \}\}" != "1\.4\.29" \] \|\|\s+\[ "\$\{\{ steps\.app_version\.outputs\.code \}\}" != "70" \] \|\| \[ "\$LATEST_TAG" != "v1\.4\.28" \]/);
+  assert.match(release,/\.number==182 and \.merged==true and \.merge_commit_sha==\$sha/);
+  assert.match(release,/issues\/182/);
   assert.match(release,/\.created_at>\$merged and \.updated_at==\.created_at/);
-  assert.match(release,/test "\$OLD_VERSION" = "1\.4\.27"\s+test "\$OLD_CODE" = "68"/);
+  assert.match(release,/test "\$OLD_VERSION" = "1\.4\.28"\s+test "\$OLD_CODE" = "69"/);
   assert.ok(release.includes(checksum+'  $RUNNER_TEMP/app-release.apk'));
-  assert.match(release,/RELEASE_NOTES_v1\.4\.28\.md/);
+  assert.match(release,/RELEASE_NOTES_v1\.4\.29\.md/);
   assert.match(JSON.parse(await read('../package.json')).scripts.test,/tests\/visible-trip-history-export\.test\.mjs/);
-  assert.match(await read('../../RELEASE_NOTES_v1.4.28.md'),/1\.4\.27 \(68\)/);
-  assert.match(await read('../../RELEASE_NOTES_v1.4.28.md'),/Nie rozszerzono usuwania historii/);
+  assert.match(await read('../../RELEASE_NOTES_v1.4.29.md'),/1\.4\.28 \(69\)/);
+  assert.match(await read('../../RELEASE_NOTES_v1.4.29.md'),/Nie rozszerzono usuwania historii/);
+  for(const line of gates)assert.match(line,/github\.event\.pull_request\.number == 169/);
+  assert.ok(pr.includes('169) OLD_VERSION=1.4.27; OLD_CODE=68; OLD_SHA=e49a4e82455f210273c5e658aea61cdce2f3d761e7ee87a5892844c370d4334b; test "$CURRENT_VERSION" = 1.4.28; test "$CURRENT_VERSION_CODE" = 69 ;;'));
+  assert.match(release,/name: Verify central API health\s+timeout-minutes: 3[\s\S]*?python3 -B \.github\/scripts\/verify-central-health\.py/);
+  assert.match(pr,/python3 -B \.github\/scripts\/test_verify_central_health\.py/);
   const notes=await read('../../RELEASE_NOTES_v1.4.28.md');
   assert.match(notes,/Żądanie dopuszczone jeszcze przed STOP może się zakończyć/);
   assert.match(notes,/tylko w tym samym, nadal działającym procesie/);
