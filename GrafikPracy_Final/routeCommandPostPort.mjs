@@ -3,6 +3,8 @@ import {validReadContext,sameReadContext} from './projectedRouteHistory.mjs';
 // never supplies a default fetch or accepts a generic endpoint. The owning
 // controller must first durably admit an explicit one-use command.
 export const PROJECTED_ROUTE_MUTATION_ENABLED=false;
+const CENTRAL_API_BASE='https://grafik-pracy-api-fra.onrender.com/api';
+const FIXTURE_API_BASE='https://fixture.invalid/api';
 const uuid='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const pathPattern=new RegExp('^/gps/('+uuid+')/route-commands/('+uuid+')/(reserve|execute|cancel)$');
 const trip=v=>typeof v==='string'&&/^trip-[1-9][0-9]{0,18}$/.test(v)&&BigInt(v.slice(5))<=9223372036854775807n&&v==='trip-'+BigInt(v.slice(5)).toString();
@@ -14,8 +16,8 @@ const confirmations={reserve:'RESERVE_ONE_ROUTE_COMMAND',execute:'EXECUTE_ONE_RO
 const validClock=c=>Number.isSafeInteger(c?.wall)&&Number.isFinite(c?.mono);
 const elapsed=(a,b)=>validClock(a)&&validClock(b)&&b.wall>=a.wall&&b.mono>=a.mono?Math.max(b.wall-a.wall,b.mono-a.mono):Infinity;
 const freeze=v=>Array.isArray(v)?Object.freeze(v.map(freeze)):v&&typeof v==='object'?Object.freeze(Object.fromEntries(Object.entries(v).map(([k,x])=>[k,freeze(x)]))):v;
-function validBase(s){
- try{const u=new URL(s);return ['https:','http:'].includes(u.protocol)&&u.pathname==='/api'&&!u.username&&!u.password&&!u.search&&!u.hash&&!!u.hostname&&u.href===s;}catch{return false;}
+function validBase(s,fixtureOnly){
+ try{const u=new URL(s);return u.protocol==='https:'&&u.pathname==='/api'&&!u.username&&!u.password&&!u.search&&!u.hash&&!!u.hostname&&u.href===s&&s===(fixtureOnly?FIXTURE_API_BASE:CENTRAL_API_BASE);}catch{return false;}
 }
 function bodyValid(body,action,r){
  if(body?.confirmation!==confirmations[action])return false;
@@ -26,8 +28,8 @@ function bodyValid(body,action,r){
 }
 const headersFor=token=>Object.freeze({Authorization:'Bearer '+token,Accept:'application/json','Cache-Control':'no-cache, no-store',Pragma:'no-cache','Content-Type':'application/json'});
 const error=code=>new Error(code);
-export function createExpectedTokenRouteCommandPort({enabled=PROJECTED_ROUTE_MUTATION_ENABLED,apiBase,fetchImpl,getCurrent,getAuthSnapshot,peekToken,getTokenGeneration,clock,timeoutMs=15000}={}){
- if(typeof enabled!=='boolean'||!validBase(apiBase)||[fetchImpl,getCurrent,getAuthSnapshot,peekToken,getTokenGeneration,clock].some(f=>typeof f!=='function')||
+export function createExpectedTokenRouteCommandPort({enabled=PROJECTED_ROUTE_MUTATION_ENABLED,fixtureOnly=false,transportNoFollowVerified=false,apiBase,fetchImpl,getCurrent,getAuthSnapshot,peekToken,getTokenGeneration,clock,timeoutMs=15000}={}){
+ if(typeof enabled!=='boolean'||typeof fixtureOnly!=='boolean'||typeof transportNoFollowVerified!=='boolean'||enabled&&!fixtureOnly&&!transportNoFollowVerified||!validBase(apiBase,fixtureOnly)||[fetchImpl,getCurrent,getAuthSnapshot,peekToken,getTokenGeneration,clock].some(f=>typeof f!=='function')||
    !Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>15000)throw error('ROUTE_COMMAND_PORT_NOT_READY');
  const dispatchedSignals=new WeakSet();
  return async input=>{
@@ -70,9 +72,15 @@ export function createExpectedTokenRouteCommandPort({enabled=PROJECTED_ROUTE_MUT
     // token-generation and clock check and the sole transport invocation.
     if(!admitted()||dispatchedSignals.has(upstream))throw error('ROUTE_COMMAND_PORT_STALE');
     dispatchedSignals.add(upstream);
-    const res=await fetchImpl(apiBase+path,{method:'POST',headers,body,signal:controller.signal});
+    // Transport must enforce no-follow before sending any redirected
+    // bytes. Runtime activation is prohibited until the actual platform
+    // implementation is independently verified to honor this policy.
+    const url=apiBase+path;
+    const res=await fetchImpl(url,{method:'POST',headers,body,signal:controller.signal,redirect:'error',credentials:'omit',referrer:'',referrerPolicy:'no-referrer'});
     if(!admitted())throw error('ROUTE_COMMAND_PORT_STALE');
-    if(!Number.isInteger(res?.status)||res.status<100||res.status>599)throw error('ROUTE_COMMAND_PORT_RESPONSE');
+    // Defense in depth only; post-response metadata is NOT a substitute
+    // for a no-follow transport (redirected bytes would already be sent).
+    if(!Number.isInteger(res?.status)||res.status<100||res.status>599||res.status>=300&&res.status<400||res.redirected===true||typeof res.url==='string'&&res.url!==''&&res.url!==url)throw error('ROUTE_COMMAND_PORT_RESPONSE');
     const status=res.status,cache=res.headers?.get?.('cache-control')??null,age=res.headers?.get?.('age')??null;
     const facade=(value,malformed=false)=>Object.freeze({status,headers:Object.freeze({get:k=>k==='cache-control'?cache:k==='age'?age:null}),
       json:async()=>{if(malformed)throw error('ROUTE_COMMAND_PORT_RESPONSE');return value;}});

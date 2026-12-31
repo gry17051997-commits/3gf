@@ -16,7 +16,7 @@ const input=(body=reserve,action='reserve',extra={})=>({path:path+'/'+action,met
 function fixture({enabled=true,timeoutMs=1000}={}){
  let current=req,profile={verified:true,epoch:1,actorId,role:'admin'},token=req.token,generation=1,wall=1700000000000,mono=0,fetcher=async()=>reply();
  const calls=[];
- const options={enabled,apiBase:'https://fixture.invalid/api',getCurrent:()=>current,getAuthSnapshot:()=>profile,peekToken:()=>token,getTokenGeneration:()=>generation,clock:()=>({wall,mono}),timeoutMs,
+ const options={enabled,fixtureOnly:true,apiBase:'https://fixture.invalid/api',getCurrent:()=>current,getAuthSnapshot:()=>profile,peekToken:()=>token,getTokenGeneration:()=>generation,clock:()=>({wall,mono}),timeoutMs,
   fetchImpl:async(url,request)=>{calls.push({url,request});return fetcher(url,request)}};
  return {options,port:createExpectedTokenRouteCommandPort(options),calls,current:x=>current=x,profile:x=>profile=x,token:x=>token=x,generation:x=>generation=x,
   fetch:x=>fetcher=x,advance:x=>{wall+=x;mono+=x}};
@@ -51,6 +51,7 @@ test('exact four command forms serialize whitelisted JSON and expected headers o
  for(const [body,action] of cases){
   const one=input(body,action),result=await h.port(one);assert.equal(result.status,200);assert.deepEqual(await result.json(),{command:pending});
   const sent=h.calls.at(-1);assert.equal(sent.url,'https://fixture.invalid/api'+path+'/'+action);assert.equal(sent.request.method,'POST');assert.deepEqual(sent.request.headers,headers);assert.deepEqual(JSON.parse(sent.request.body),body);
+  assert.equal(sent.request.redirect,'error');assert.equal(sent.request.credentials,'omit');assert.equal(sent.request.referrer,'');assert.equal(sent.request.referrerPolicy,'no-referrer');
   await assert.rejects(h.port(one),/ROUTE_COMMAND_PORT_STALE/);
  }
  assert.equal(h.calls.length,4);
@@ -125,4 +126,32 @@ test('actual one-owner action port persists action-uncertain before dispatch and
  const result=await execution;assert.ok(['stale','reconcile-required'].includes(result.kind));
  assert.equal((await controller.mutate(req,confirm())).kind,'reconcile-required');assert.equal((await controller.recover(req)).kind,'reconcile-required');assert.equal(h.calls.length,1);
  assert.deepEqual(JSON.parse([...records.values()][0]),{...journal,stage:'action-uncertain'});
+});
+
+test('command base restricted to exact authorized HTTPS origin, explicit reserved fixture only',()=>{
+ const h=fixture();
+ for(const base of ['http://fixture.invalid/api','https://fixture.invalid:444/api','https://other.invalid/api','https://fixture.invalid/api/','https://fixture.invalid/api?x=1','https://user@fixture.invalid/api','http://127.0.0.1/api'])
+  assert.throws(()=>createExpectedTokenRouteCommandPort({...h.options,apiBase:base}),/ROUTE_COMMAND_PORT_NOT_READY/);
+ assert.throws(()=>createExpectedTokenRouteCommandPort({...h.options,fixtureOnly:false}),/ROUTE_COMMAND_PORT_NOT_READY/);
+ assert.throws(()=>createExpectedTokenRouteCommandPort({...h.options,fixtureOnly:true,apiBase:'https://grafik-pracy-api-fra.onrender.com/api'}),/ROUTE_COMMAND_PORT_NOT_READY/);
+ assert.throws(()=>createExpectedTokenRouteCommandPort({...h.options,enabled:true,fixtureOnly:false,apiBase:'https://grafik-pracy-api-fra.onrender.com/api'}),/ROUTE_COMMAND_PORT_NOT_READY/);
+ const central=createExpectedTokenRouteCommandPort({...h.options,enabled:false,fixtureOnly:false,apiBase:'https://grafik-pracy-api-fra.onrender.com/api'});
+ assert.equal(typeof central,'function');assert.equal(h.calls.length,0);
+});
+test('synthetic redirect transport refuses forwarding before bearer/proof can leave exact authorized origin',async()=>{
+ const h=fixture(),forwarded=[];
+ h.fetch(async(url,request)=>{
+  // Model standard no-follow behavior. A missing redirect policy would
+  // follow and forward a second request to an unintended target.
+  if(request.redirect==='error')throw TypeError('redirect blocked');
+  forwarded.push({url:'https://unintended.invalid/command',body:request.body,headers:request.headers});return reply();
+ });
+ await assert.rejects(h.port(input()),/ROUTE_COMMAND_PORT_RESPONSE/);
+ assert.equal(h.calls.length,1);assert.equal(forwarded.length,0);
+ assert.equal(h.calls[0].request.redirect,'error');assert.equal(h.calls[0].request.credentials,'omit');assert.equal(h.calls[0].request.referrer,'');assert.equal(h.calls[0].request.referrerPolicy,'no-referrer');
+});
+test('misbehaving injected adapter reporting 3xx, redirected=true or unexpected response URL cannot yield receipt',async()=>{
+ for(const res of [{...reply(),status:307},{...reply(),redirected:true},{...reply(),url:'https://unintended.invalid/command'}]){
+  const h=fixture();h.fetch(async()=>res);await assert.rejects(h.port(input()),/ROUTE_COMMAND_PORT_RESPONSE/);assert.equal(h.calls.length,1);
+ }
 });
