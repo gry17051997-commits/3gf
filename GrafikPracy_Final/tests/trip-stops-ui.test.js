@@ -75,7 +75,7 @@ for(const os of ['web','android'])for(const legacy of [false,true]){
     const react={useState(value){
       const index=cursor++;
       if(!(index in hooks))hooks[index]=value;
-      return [hooks[index],v=>{hooks[index]=v;}];
+      return [hooks[index],v=>{hooks[index]=typeof v==='function'?v(hooks[index]):v;}];
     },useEffect(fn,deps){if(deps?.[0]==='A')load=fn; if(deps?.includes('route'))effects.push(fn);},
       useRef(value){return thisRef(value);},useMemo:fn=>fn(),
       createElement(type,props,...children){
@@ -90,7 +90,7 @@ for(const os of ['web','android'])for(const legacy of [false,true]){
     function thisRef(value){const index=cursor++;return hooks[index]??={current:value};}
     const modules={react,'react-native':{Platform:{OS:os}},'react-native-webview':{WebView:'WebView'},
       './TripStops':'TripStops','./validTripStops.js':{validTripStops},
-      './tripHistoryFilters':{filterTripHistory:x=>x},'./driverStats':{buildDriverStats:()=>({})},
+      './tripHistoryFilters':{filterTripHistory:x=>x},'./driverStats':await import('../driverStats.js'),
       './warehouseLocations':{getWarehouseLocations:()=>[],getTripWarehouseRoute:()=>''},
       './apiClient':{apiGetGpsTrip:async()=>({vehicleId:'A',trip})}};
     const panel=readFileSync(new URL('../TripHistoryPanel.js',import.meta.url),'utf8');
@@ -118,7 +118,7 @@ for(const os of ['web','android'])for(const legacy of [false,true]){
     let fail=false;
     modules['./apiClient'].apiGetGpsTrips=async()=>{
       if(fail)throw new Error('timeout');
-      return {vehicleId:'A',trips:[recent]};
+      return {vehicleId:'A',trips:[recent],warehouseStops:[]};
     };
     modules['./apiClient'].apiGetGpsTrip=async()=>({vehicleId:'A',trip:legacy?trip:recent});
     const cleanup=load();
