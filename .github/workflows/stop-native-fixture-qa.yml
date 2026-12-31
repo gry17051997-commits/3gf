@@ -1,0 +1,68 @@
+name: GPS STOP native fixture QA (test only)
+on:
+  pull_request:
+    branches: ['feature/gps154-ordinary']
+    paths:
+      - 'GrafikPracy_Final/scripts/gps-stop-native-fixture/**'
+      - '.github/workflows/stop-native-fixture-qa.yml'
+permissions:
+  contents: read
+concurrency:
+  group: gps-stop-fixture-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  native-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: GrafikPracy_Final
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: GrafikPracy_Final/package-lock.json
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci --ignore-scripts
+      - name: Prepare disposable exact-source fixture
+        run: |
+          node scripts/gps-stop-native-fixture/prepare.cjs "$PWD/gps-stop-fixture-disposable"
+          cd gps-stop-fixture-disposable
+          CI=1 EXPO_NO_TELEMETRY=1 ./node_modules/.bin/expo prebuild --platform android --no-install --non-interactive
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('android/app/build.gradle');s=p.read_text();assert 'com.example.threegfstopfixture' in s and s.count('react {')==1
+          p.write_text(s.replace('react {','react {\n    debuggableVariants = []',1))
+          PY
+          cd android
+          ./gradlew assembleDebug --no-daemon --console=plain --max-workers=2
+      - name: Enable KVM with least privilege
+        run: |
+          test -c /dev/kvm
+          if ! test -r /dev/kvm || ! test -w /dev/kvm; then command -v setfacl; sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
+          test -r /dev/kvm && test -w /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 900
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          script: |
+            env -u BASH_ENV bash --noprofile --norc -euo pipefail -c 'cd "$GITHUB_WORKSPACE/GrafikPracy_Final/gps-stop-fixture-disposable"; APK=android/app/build/outputs/apk/debug/app-debug.apk; test -s "$APK"; adb install "$APK"; adb shell pm path com.example.threegfstopfixture; python3 check_android.py'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: gps-stop-native-fixture-evidence
+          path: GrafikPracy_Final/gps-stop-fixture-disposable/evidence/
+          if-no-files-found: warn
+          retention-days: 7
