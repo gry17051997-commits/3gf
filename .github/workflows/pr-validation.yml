@@ -88,6 +88,10 @@ jobs:
 
       - name: Install dependencies
         run: npm install --ignore-scripts
+      - name: Verify bounded central health gate with synthetic responses
+        working-directory: .
+        timeout-minutes: 1
+        run: python3 -B .github/scripts/test_verify_central_health.py
       - name: Production hardening tests
         run: npm test
       - name: Central API regression tests
