@@ -99,3 +99,28 @@ test('token await, late response, stale 403, token rollback and thrown transport
  current=req;assert.equal((await readProjectedTransport({...args,getToken:async()=>++tokenCalls===1?req.token:'new-token'})).kind,'stale');assert.equal(calls,2);
  current=req;assert.equal((await readProjectedTransport({...args,requestJson:async()=>{calls++;throw Error('private token')}})).kind,'error');assert.equal(calls,3);
 });
+
+test('rejected HTTP promise is stale after scope/token change, current failure only when identity is reverified',async()=>{
+ let current=req,token=req.token,calls=0;
+ const args={request:req,getCurrent:()=>current,getToken:async()=>token,requestJson:async()=>{calls++;throw Error('private transport failure')}};
+ assert.deepEqual(await readProjectedTransport(args),{kind:'error',code:'READ_FAILED',actionsEnabled:false});assert.equal(calls,1);
+ for(const patch of [{sequence:2},{actorId:other},{vehicleId:other},{range:'older'}]){
+  current=req;const before=calls;
+  assert.equal((await readProjectedTransport({...args,requestJson:async()=>{calls++;current={...req,...patch};throw Error('late')}})).kind,'stale');
+  assert.equal(calls,before+1);
+ }
+ current=req;token=req.token;
+ assert.equal((await readProjectedTransport({...args,requestJson:async()=>{calls++;token='changed';throw Error('late')}})).kind,'stale');
+ current=req;token=req.token;let reads=0;
+ assert.equal((await readProjectedTransport({...args,getToken:async()=>{if(++reads===2)current={...req,sequence:2};return token}})).kind,'stale');
+ assert.equal(reads,2);
+});
+test('token lookup rejection before or after dispatch cannot create current failure without reverified identity',async()=>{
+ let current=req,calls=0,reads=0;
+ const args={request:req,getCurrent:()=>current,getToken:async()=>{throw Error('storage offline')},requestJson:async()=>{calls++;return ok(list)}};
+ assert.equal((await readProjectedTransport(args)).kind,'stale');assert.equal(calls,0);
+ current=req;assert.equal((await readProjectedTransport({...args,getToken:async()=>{current={...req,sequence:2};throw Error('late storage')}})).kind,'stale');assert.equal(calls,0);
+ current=req;reads=0;assert.equal((await readProjectedTransport({...args,getToken:async()=>{if(++reads===1)return req.token;throw Error('storage offline')}})).kind,'stale');assert.equal(calls,1);
+ current=req;reads=0;assert.equal((await readProjectedTransport({...args,getToken:async()=>{if(++reads===1)throw Error('transient storage');return req.token}})).code,'READ_FAILED');assert.equal(calls,1);
+ current=req;reads=0;assert.equal((await readProjectedTransport({...args,getToken:async()=>{if(++reads===1)return req.token;throw Error('storage offline')},requestJson:async()=>{calls++;throw Error('network offline')}})).kind,'stale');assert.equal(calls,2);
+});

@@ -130,5 +130,14 @@ export async function readProjectedTransport({request,getCurrent,getToken,reques
     !hasOpaqueCapability({routeCommands:body.routeCommands},captured,getCurrent()))return error('CAPABILITY_UNVERIFIED');
   // This is verified only for a provisional test response; never authorizes actions.
   return {kind:'capability-verified',protocol:'opaque-v1',actionsEnabled:false};
- }catch{return error('READ_FAILED');}
+ }catch{
+  // A rejected promise is also a completion: it belongs only to the same
+  // still-current scope and freshly verified token. This is a local token
+  // recheck, never another HTTP dispatch or automatic retry.
+  try{
+   if(!stillCurrent())return stale();
+   const tokenAfterFailure=await getToken();
+   return stillCurrent()&&tokenAfterFailure===captured.token?error('READ_FAILED'):stale();
+  }catch{return stale();}
+ }
 }
