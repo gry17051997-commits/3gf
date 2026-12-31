@@ -1,0 +1,57 @@
+name: Isolated route-client stack tests
+
+on:
+  pull_request:
+    branches: ['fix/majlo-projected-route-history-preflight', 'fix/majlo-projected-route-transport-preflight', 'fix/majlo-route-command-recovery-preflight', 'fix/majlo-route-command-mutation-preflight']
+    paths:
+      - 'GrafikPracy_Final/projectedRouteHistory.mjs'
+      - 'GrafikPracy_Final/tests/projected-route-history.test.mjs'
+      - 'GrafikPracy_Final/routeCommandRecovery.mjs'
+      - 'GrafikPracy_Final/tests/route-command-recovery.test.mjs'
+      - 'GrafikPracy_Final/routeCommandMutation.mjs'
+      - 'GrafikPracy_Final/tests/route-command-mutation.test.mjs'
+      - 'GrafikPracy_Final/projectedRouteHistoryView.mjs'
+      - 'GrafikPracy_Final/FixtureProjectedRouteHistoryPanel.js'
+      - 'GrafikPracy_Final/tests/projected-route-history-view.test.mjs'
+      - 'GrafikPracy_Final/package.json'
+      - '.github/workflows/route-client-stack-test.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 3gf-route-client-stack-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.event.pull_request.head.repo.full_name == github.repository && ((github.event.pull_request.base.ref == 'fix/majlo-projected-route-history-preflight' && github.event.pull_request.head.ref == 'fix/majlo-projected-route-transport-preflight') || (github.event.pull_request.base.ref == 'fix/majlo-projected-route-transport-preflight' && github.event.pull_request.head.ref == 'fix/majlo-route-command-recovery-preflight') || (github.event.pull_request.base.ref == 'fix/majlo-route-command-recovery-preflight' && github.event.pull_request.head.ref == 'fix/majlo-route-command-mutation-preflight') || (github.event.pull_request.base.ref == 'fix/majlo-route-command-mutation-preflight' && github.event.pull_request.head.ref == 'fix/majlo-projected-route-history-ui-preflight'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 20
+      - name: Install test dependencies
+        working-directory: GrafikPracy_Final
+        run: npm ci --ignore-scripts
+      - name: Run isolated and existing app/backend Node suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          verify_tap() {
+            awk '
+              /^# tests [0-9]+$/ { tests=$3; tc++ }
+              /^# pass [0-9]+$/ { pass=$3; pc++ }
+              /^# fail [0-9]+$/ { fail=$3; fc++ }
+              /^# skipped [0-9]+$/ { skipped=$3; sc++ }
+              END { exit !(tc==1&&pc==1&&fc==1&&sc==1&&tests>0&&pass==tests&&fail==0&&skipped==0) }
+            ' "$1"
+          }
+          (cd GrafikPracy_Final && npm test) | tee "$RUNNER_TEMP/route-client-app.tap"
+          verify_tap "$RUNNER_TEMP/route-client-app.tap"
+          node --test backend/*.test.js | tee "$RUNNER_TEMP/route-client-backend.tap"
+          verify_tap "$RUNNER_TEMP/route-client-backend.tap"

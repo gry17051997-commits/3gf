@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {createRouteExpectedTokenAuthority} from './routeExpectedTokenAuthority.mjs';
 
 const API_URL_CONFIG=String(process.env.EXPO_PUBLIC_API_URL||'').trim().replace(/\/+$/,'');
 const API_ORIGIN=API_URL_CONFIG.replace(/\/api$/i,'').replace(/\/+$/,'');
@@ -6,6 +7,11 @@ const API_URL_VALID=(()=>{if(!API_ORIGIN)return false;try{const u=new URL(API_OR
 // EXPO_PUBLIC_API_URL is an origin only, for example https://example.com. Never append /api twice.
 export const API_BASE_URL=API_URL_VALID ? API_ORIGIN+'/api' : '';
 export const API_TOKEN_KEY='3gf-api-token-v1';
+const routeExpectedToken=createRouteExpectedTokenAuthority(()=>AsyncStorage.getItem(API_TOKEN_KEY));
+export const apiRouteExpectedToken=routeExpectedToken.read;
+export const apiRouteCurrentToken=routeExpectedToken.current;
+export const apiRouteTokenGeneration=routeExpectedToken.version;
+export const subscribeRouteExpectedToken=routeExpectedToken.subscribe;
 
 async function token(){return AsyncStorage.getItem(API_TOKEN_KEY);}
 export async function api(path,{method='GET',body,headers={}}={}){
@@ -59,8 +65,8 @@ export async function api(path,{method='GET',body,headers={}}={}){
     if(timeoutId!==undefined)clearTimeout(timeoutId);
   }
 }
-export async function apiLogin(email,password){const data=await api('/auth/login',{method:'POST',body:{email,password}});await AsyncStorage.setItem(API_TOKEN_KEY,data.token);return data.user;}
-export async function apiLogout(){try{await api('/auth/logout',{method:'POST'});}finally{await AsyncStorage.removeItem(API_TOKEN_KEY);}}
+export async function apiLogin(email,password){const end=routeExpectedToken.beginChange();try{const data=await api('/auth/login',{method:'POST',body:{email,password}});await AsyncStorage.setItem(API_TOKEN_KEY,data.token);return data.user;}finally{end();}}
+export async function apiLogout(){const end=routeExpectedToken.beginChange();try{try{await api('/auth/logout',{method:'POST'});}finally{await AsyncStorage.removeItem(API_TOKEN_KEY);}}finally{end();}}
 export async function apiMe(){return (await api('/me')).user;}
 export async function apiGetGps(){return (await api('/gps/vehicles')).vehicles;}
 export async function apiGetMyGps(){return (await api('/gps/mine')).vehicle;}
