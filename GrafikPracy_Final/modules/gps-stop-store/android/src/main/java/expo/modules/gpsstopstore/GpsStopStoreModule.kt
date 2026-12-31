@@ -1,6 +1,7 @@
 package expo.modules.gpsstopstore
 
 import android.util.AtomicFile
+import android.os.SystemClock
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -25,6 +26,8 @@ class GpsStopStoreModule : Module() {
     // Deliberately never initialized from disk. A native process restart
     // always requires a new explicit foreground START, even with matching files.
     private var admittedGeneration: String? = null
+    private var admittedAtMs: Long? = null
+    private var admittedElapsedMs: Long? = null
     private var flight: Call? = null
   }
 
@@ -34,13 +37,25 @@ class GpsStopStoreModule : Module() {
   private fun active(): String? {
     val id = admittedGeneration ?: return null
     if (veto || stopping || orphanCleanup != null) return null
-    if (read() == id) return id
+    if (read() == id && clockValid()) return id
     // Uncertain or mismatched durable proof is latched off, not resurrected by a later read.
     disarm()
     return null
   }
+  private fun clockValid(): Boolean {
+    val floor = admittedAtMs ?: return false
+    val elapsed = admittedElapsedMs ?: return false
+    val now = System.currentTimeMillis()
+    val nowElapsed = SystemClock.elapsedRealtime()
+    // Expo provides observation wall time, not registration identity. A
+    // significant wall-clock discontinuity makes the current floor uncertain.
+    return floor > 0L && now >= floor && nowElapsed >= elapsed &&
+      kotlin.math.abs((now - floor) - (nowElapsed - elapsed)) <= 2000L
+  }
   private fun disarm() {
     admittedGeneration = null
+    admittedAtMs = null
+    admittedElapsedMs = null
     veto = true
     epoch = UUID.randomUUID().toString()
   }
@@ -62,6 +77,9 @@ class GpsStopStoreModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("GpsStopStore")
     Function("active") { synchronized(lock) { active() } }
+    Function("observationFloor") { id: String ->
+      synchronized(lock) { if (active() == id) admittedAtMs else null }
+    }
     Function("fence") { synchronized(lock) { if (stopping || orphanCleanup != null) null else epoch } }
     Function("generation") { UUID.randomUUID().toString() }
     Function("invalidate") {
@@ -103,10 +121,15 @@ class GpsStopStoreModule : Module() {
         if (stopping || orphanCleanup != null || epoch != ticket) false else {
           disarm()
           if (runCatching { UUID.fromString(id).toString() }.getOrNull() != id || !persist(id)) false else {
-            admittedGeneration = id
-            veto = false
-            epoch = id
-            true
+            val now = System.currentTimeMillis()
+            if (now <= 0L) false else {
+              admittedAtMs = now
+              admittedElapsedMs = SystemClock.elapsedRealtime()
+              admittedGeneration = id
+              veto = false
+              epoch = id
+              true
+            }
           }
         }
       }

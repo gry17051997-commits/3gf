@@ -3,6 +3,7 @@ import {requireOptionalNativeModule} from 'expo-modules-core';
 const native=requireOptionalNativeModule('GpsStopStore');
 export const consent={
   active:()=>native?.active()??null,
+  observationFloor:id=>native?.observationFloor(id)??null,
   fence:()=>native?.fence()??null,
   invalidate:()=>native?.invalidate(),
   disarmIfCurrent:id=>native?.disarmIfCurrent(id),

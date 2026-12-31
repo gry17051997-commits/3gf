@@ -335,7 +335,7 @@ const getDeviceAssignment=async token=>{
 
 const LOCATION_OPTIONS=createLocationOptions(Location.Accuracy.High);
 
-function locationPayload(location,now){
+function locationPayload(location,observedAt){
   const c=location.coords;
   return {
     latitude:Number(c.latitude),
@@ -344,19 +344,38 @@ function locationPayload(location,now){
     altitude:Number(c.altitude||0),
     speed:Number.isFinite(c.speed)?Number(c.speed):null,
     heading:Number.isFinite(c.heading)?Number(c.heading):null,
-    observedAt:Number(location.timestamp||now),
-    pointId:buildGpsPointId({observedAt:Number(location.timestamp||now),latitude:Number(c.latitude),longitude:Number(c.longitude)})
+    observedAt,
+    pointId:buildGpsPointId({observedAt,latitude:Number(c.latitude),longitude:Number(c.longitude)})
   };
 
 }
-async function persistLocations(locations,generation){
+// Expo can deliver an old native task event after unregister + deliberate START.
+// Admit only actual (never fabricated) observation times in the current process consent window.
+function admittedObservations(locations,generation,receivedAt){
+  if(!live(generation))return [];
+  const floor=consent.observationFloor(generation);
+  if(!Number.isSafeInteger(floor)||floor<=0||!Number.isSafeInteger(receivedAt)||receivedAt<floor){
+    if(live(generation))consent.disarmIfCurrent(generation);
+    return [];
+  }
+  const observations=[];
+  for(const location of locations){
+    const observedAt=location?.timestamp;
+    if(location?.coords&&Number.isSafeInteger(observedAt)&&observedAt>=floor&&observedAt<=receivedAt){
+      observations.push({location,observedAt});
+    }
+  }
+  return observations;
+}
+async function persistLocations(observations,generation){
   if(!API_BASE_URL)return;
   const cfg=await getConfig();
   if(!allowed(cfg,generation))return;
   const deviceToken=await getLocationDeviceToken();
   if(!deviceToken)return;
   const now=Date.now();
-  const payloads=locations.filter(location=>location?.coords).map(location=>locationPayload(location,now));
+  // Admission occurred on receipt; existing durable queue segments remain independently replayable.
+  const payloads=observations.map(({location,observedAt})=>locationPayload(location,observedAt));
   if(!payloads.length)return;
   if(!live(generation))return;
   const queued=await enqueuePendingGps(payloads,cfg.vehicleId);
@@ -370,10 +389,16 @@ async function persistLocations(locations,generation){
   return {post:(payload,token)=>apiPostGps(payload,token,consent.transport(generation)),cfg,now,queued,currentVehicleId,stillAssigned,token:deviceToken,vehicleId:cfg.vehicleId};
 }
 
-async function saveLocation(location,generation){
+async function saveLocation(location,generation,receivedAt=Date.now(),fromTask=false){
   const locations=Array.isArray(location)?location:[location];
+  const observations=admittedObservations(locations,generation,receivedAt);
+  if(!observations.length)return;
+  if(fromTask&&live(generation)){
+    const observedAt=observations.reduce((max,row)=>Math.max(max,row.observedAt),0);
+    await patchDiagnostics({lastTaskAt:receivedAt,lastTaskError:null,lastTaskErrorAt:null,lastLocalObservedAt:observedAt});
+  }
   let saved;
-  try{saved=await withLocalQueue(()=>persistLocations(locations,generation));}
+  try{saved=await withLocalQueue(()=>persistLocations(observations,generation));}
   catch(error){
     gpsHealth.record({type:'queue',outcome:'error',atMs:Date.now()});
     throw error;
@@ -417,6 +442,7 @@ async function recordSentLocation({cfg,now,queued,currentVehicleId,stillAssigned
 // Background tasks are native-only. Avoid calling TaskManager APIs in web builds.
 if(Platform.OS!=='web'&&!TaskManager.isTaskDefined(LOCATION_TASK_NAME)){
   TaskManager.defineTask(LOCATION_TASK_NAME,async({data,error})=>{
+    const receivedAt=Date.now();
     const generation=consent.active();
     if(!generation){
       // A stale native registration may deliver a callback in a new process.
@@ -433,9 +459,7 @@ if(Platform.OS!=='web'&&!TaskManager.isTaskDefined(LOCATION_TASK_NAME)){
     }
     await patchDiagnostics({lastTaskInvocationAt:Date.now(),lastTaskBatchSize:Array.isArray(data?.locations)?data.locations.length:0});
     if(!data?.locations?.length)return;
-    const last=data.locations[data.locations.length-1];
-    await patchDiagnostics({lastTaskAt:Date.now(),lastTaskError:null,lastTaskErrorAt:null,lastLocalObservedAt:Number(last?.timestamp)||Date.now()});
-    try{await saveLocation(data.locations,generation);}catch(saveError){
+    try{await saveLocation(data.locations,generation,receivedAt,true);}catch(saveError){
       await patchDiagnostics({lastSaveError:String(saveError?.message||saveError).slice(0,240),lastSaveErrorAt:Date.now()});
     }
   });

@@ -78,7 +78,7 @@ function serviceWithPermission({accuracy,enabled}){
   ]);
   const calls=[];
   const permission={status:'granted',android:{accuracy}};
-  const scope={consent:{active:()=> 'g1',fence:()=> 'v1',invalidate:()=> 'stop',stop:()=>true,finishStop:()=>{},disarmIfCurrent:()=>{},beginOrphanCleanup:()=>null},
+  const scope={consent:{active:()=> 'g1',observationFloor:()=>Date.now()-10000,fence:()=> 'v1',invalidate:()=> 'stop',stop:()=>true,finishStop:()=>{},disarmIfCurrent:()=>{},beginOrphanCleanup:()=>null},
     AsyncStorage:{getItem:async k=>state.get(k)??null,setItem:async(k,v)=>{state.set(k,v);},removeItem:async k=>state.delete(k)},
     Platform:{OS:'android'},AppState:{currentState:'active'},TaskManager:{isTaskDefined:()=>true},
     Location:{
@@ -224,8 +224,11 @@ test('native process authority cannot be restored by a durable ID or delayed STO
   const k=readFileSync(new URL('../modules/gps-stop-store/android/src/main/java/expo/modules/gpsstopstore/GpsStopStoreModule.kt',import.meta.url),'utf8');
   assert.match(k,/private var admittedGeneration: String\? = null/);
   assert.match(k,/val id = admittedGeneration \?: return null/);
-  assert.match(k,/if \(read\(\) == id\) return id[\s\S]*?disarm\(\)/);
-  assert.match(k,/private fun disarm\(\) \{\s*admittedGeneration = null/);
+  assert.match(k,/if \(read\(\) == id && clockValid\(\)\) return id[\s\S]*?disarm\(\)/);
+  assert.match(k,/private fun disarm\(\) \{\s*admittedGeneration = null\s+admittedAtMs = null\s+admittedElapsedMs = null/);
+  assert.match(k,/private fun clockValid\(\): Boolean/);
+  assert.match(k,/now >= floor && nowElapsed >= elapsed/);
+  assert.match(k,/if \(active\(\) == id\) admittedAtMs else null/);
   assert.equal((k.match(/admittedGeneration = id/g)||[]).length,1);
   assert.match(k,/if \(stopping \|\| orphanCleanup != null \|\| epoch != ticket\) false else[\s\S]*?!persist\(id\)[\s\S]*?admittedGeneration = id/);
   assert.match(k,/private var orphanCleanup: String\? = null/);

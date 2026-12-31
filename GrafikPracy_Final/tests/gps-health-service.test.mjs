@@ -28,7 +28,7 @@ function boot({post=async p=>ack(p),fault=async()=>{},registered=true}={}){
     async removeItem(k){bytes.delete(k);},
     async getAllKeys(){return [...bytes.keys()];}
   };
-  const scope={consent:{transport:()=>null,active:()=> 'g1',stop:()=>true},AsyncStorage:storage,Date:class extends Date{static now(){return now;}},
+  const scope={consent:{transport:()=>null,active:()=> 'g1',observationFloor:()=>T-10000,stop:()=>true,disarmIfCurrent:()=>{}},AsyncStorage:storage,Date:class extends Date{static now(){return now;}},
     TaskManager:{isTaskDefined:()=>false,defineTask:(_,fn)=>{task=fn;}},
     Platform:{OS:'android'},Location:{Accuracy:{High:4},hasStartedLocationUpdatesAsync:async()=>registered},
     API_BASE_URL:'https://synthetic.invalid',apiPostGps:async(p,t)=>{calls.push(p);return post(p,t);},
@@ -41,13 +41,13 @@ function boot({post=async p=>ack(p),fault=async()=>{},registered=true}={}){
     snapshot:()=>JSON.parse(bytes.get(GPS_HEALTH_KEY)||'null'),view:async()=>{await health.whenIdle();return service.getGpsHealthEvidence();}};
 }
 
-test('actual background callback: missing native timestamp remains unknown despite existing payload fallback and valid ACK',async()=>{
+test('actual background callback: missing timestamp stays unknown and cannot fabricate a point, queue commit or ACK',async()=>{
   const client=boot();
   await client.send([point(undefined)]);
   const v=await client.view(),snapshot=client.snapshot();
   assert.equal(v.callbackCount,1);assert.equal(v.unknownObservationCount,1);
-  assert.equal(v.ages.observation.status,'unknown');assert.equal(v.ages.serverAck.status,'fresh');
-  assert.equal(client.calls[0].observedAt,T);
+  assert.equal(v.ages.observation.status,'unknown');assert.equal(v.ages.serverAck.status,'unknown');
+  assert.equal(v.ages.queueCommit.status,'unknown');assert.equal(client.calls.length,0);
   assert.equal(snapshot.evidence.newestObservedAtMs,null);
   assert.doesNotMatch(JSON.stringify(snapshot),/PRIVATE_TOKEN|41\.234567|10\.123456|SYNTH|gps-/);
   assert.equal(await client.service.getGpsTaskRegistration(),true);
@@ -117,9 +117,9 @@ test('actual oversized native callback skips diagnostic timestamp inspection but
   const locations=Array.from({length:513},()=>({coords:point(T-100).coords,get timestamp(){reads++;return T-100;}}));
   await client.send(locations);
   const v=await client.view();
-  // Existing sender prepares every row and reads timestamp twice; existing
-  // legacy last-packet field reads the last timestamp once. No added getters.
-  assert.equal(reads,2*locations.length+1);
+  // Admission reads the actual timestamp once per row; the admitted value is
+  // reused for payload and diagnostics (no fallback getter on an oversized batch).
+  assert.equal(reads,locations.length);
   assert.equal(client.calls.length,1); // identical points deduplicated by legacy queue
   assert.equal(v.callbackOmission,'oversized');
   assert.equal(v.ages.callback.status,'unknown');assert.equal(v.ages.observation.status,'unknown');
