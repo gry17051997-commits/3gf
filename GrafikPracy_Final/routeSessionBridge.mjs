@@ -1,0 +1,134 @@
+import {validReadContext,sameReadContext} from './projectedRouteHistory.mjs';
+import {PROJECTED_ROUTE_READ_ENABLED,readVersionedRouteProjection} from './routeReadTransport.mjs';
+// Actual GP #251 scoped contract (2068d7b6); unmounted, GET only. No global
+// fetch/default enable and no mutation/clear/retirement dispatch.
+const exact=(v,k)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
+const result=(kind,extra={})=>Object.freeze({kind,...extra,actionsEnabled:false});
+const stale=()=>result('stale'),fail=code=>result('error',{code});
+const validScope=r=>validReadContext(r)&&Number.isSafeInteger(r.authEpoch)&&r.authEpoch>0&&['admin','employee','locator','guest'].includes(r.role);
+const sameScope=(a,b)=>validScope(a)&&validScope(b)&&a.authEpoch===b.authEpoch&&a.role===b.role&&sameReadContext(a,b);
+const capture=r=>Object.freeze(Object.fromEntries(['actorId','vehicleId','range','token','sequence','tripId','matched','authEpoch','role'].map(k=>[k,r[k]])));
+const freeze=v=>Array.isArray(v)?Object.freeze(v.map(freeze)):v&&typeof v==='object'?Object.freeze(Object.fromEntries(Object.entries(v).map(([k,x])=>[k,freeze(x)]))):v;
+const clockValid=c=>Number.isSafeInteger(c?.wall)&&Number.isFinite(c?.mono);
+const elapsed=(a,b)=>clockValid(a)&&clockValid(b)&&b.wall>=a.wall&&b.mono>=a.mono?Math.max(b.wall-a.wall,b.mono-a.mono):Infinity;
+const noStore=v=>typeof v==='string'&&/(?:^|,)\s*no-store\s*(?:,|$)/i.test(v);
+const decimal=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,19})$/.test(v);
+function validBase(s){
+ try{const u=new URL(s);return ['https:','http:'].includes(u.protocol)&&u.pathname==='/api'&&!u.username&&!u.password&&!u.search&&!u.hash&&!!u.hostname&&u.href===s;}catch{return false;}
+}
+export function parseScopedRouteCapability(response,request,current){
+ if(!sameScope(request,current)||request.tripId!==null||request.role!=='admin')return stale();
+ const b=response?.body;
+ if(response?.status!==200)return fail(response?.status===401||response?.status===403?'AUTH_REQUIRED':'CAPABILITY_UNAVAILABLE');
+ if(!noStore(response.cacheControl)||!exact(b,['vehicleId','range','contract','mode','canMutate','canRecover','pending','gateRevision'])||
+  b.vehicleId!==request.vehicleId||b.range!==request.range||b.contract!=='opaque-v1'||!['active','drain'].includes(b.mode)||
+  b.canMutate!==(b.mode==='active')||b.canRecover!==true||typeof b.pending!=='boolean'||!decimal(b.gateRevision)||
+  BigInt(b.gateRevision)%2n!==(b.pending?1n:0n))return fail('CAPABILITY_UNVERIFIED');
+ return result('capability-verified',{protocol:b.contract,mode:b.mode,canMutate:b.canMutate,canRecover:b.canRecover,pending:b.pending,gateRevision:b.gateRevision});
+}
+function meMatches(response,r){
+ const b=response?.body,u=b?.user;
+ // Actual publicUser exact shape. Never return email/personKey/displayName.
+ // /me does not yet guarantee no-store; force no-cache/no-store request,
+ // reject cached/304 or explicitly public/fresh-cache response.
+ const cached=response?.age!==null&&response?.age!==undefined&&response.age!=='0';
+ const publicCache=typeof response?.cacheControl==='string'&&/(?:^|,)\s*(?:public|max-age\s*=\s*[1-9][0-9]*|s-maxage\s*=\s*[1-9][0-9]*)\s*(?:,|$)/i.test(response.cacheControl);
+ return response?.status===200&&!cached&&!publicCache&&exact(b,['user'])&&exact(u,['uid','email','displayName','personKey','role','disabled'])&&
+  u.uid===r.actorId&&u.role===r.role&&u.disabled===false&&['email','displayName','personKey'].every(k=>typeof u[k]==='string');
+}
+export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,apiBase,getToken,getAuthSnapshot,getCurrent,fetchImpl,readOwnJournalPresence,clock,timeoutMs=15000,bindingTtlMs=30000}={}){
+ if(typeof enabled!=='boolean'||!validBase(apiBase)||[getToken,getAuthSnapshot,getCurrent,fetchImpl,readOwnJournalPresence,clock].some(f=>typeof f!=='function')||
+  !Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>15000||!Number.isSafeInteger(bindingTtlMs)||bindingTtlMs<1||bindingTtlMs>30000)throw Error('ROUTE_BRIDGE_NOT_READY');
+ const bindings=new WeakMap(),projections=new WeakMap(),readVersions=new WeakMap(),latestProjection=new WeakMap();let suppressionObserved=false;
+ const current=r=>{try{const a=getAuthSnapshot();return a?.verified===true&&a.epoch===r.authEpoch&&a.actorId===r.actorId&&a.role===r.role&&sameScope(r,getCurrent());}catch{return false;}};
+ const tokenGuard=async r=>{try{if(!current(r))return false;const token=await getToken();return current(r)&&token===r.token;}catch{return false;}};
+ const readClock=()=>{const c=clock();return clockValid(c)?Object.freeze({wall:c.wall,mono:c.mono}):null;};
+ const bindingCurrent=(b,r)=>{try{return !!b&&sameScope(b.scope,r)&&current(r)&&elapsed(b.received,readClock())<b.budget;}catch{return false;}};
+ const getBinding=(ticket,r)=>{const b=ticket&&bindings.get(ticket);return bindingCurrent(b,r)?b:null;};
+ // Every GET has its own hard bound, abort, and no dispatch after expired
+ // token lookup. Current context and binding clock are checked at the last
+ // synchronous point before fetch, and after JSON plus fresh token.
+ const send=async(r,path,binding=null)=>{
+  let expired=false,timer;
+  const controller=new AbortController();
+  const admitted=()=>!expired&&current(r)&&(!binding||bindingCurrent(binding,r));
+  const guard=async()=>!expired&&await tokenGuard(r)&&admitted();
+  const operation=async()=>{
+   try{
+    if(!await guard()||!admitted())return {stale:true};
+    const res=await fetchImpl(apiBase+path,{method:'GET',headers:{Authorization:'Bearer '+r.token,Accept:'application/json','Cache-Control':'no-cache, no-store',Pragma:'no-cache'},signal:controller.signal});
+    if(!admitted())return {stale:true};
+    const body=freeze(await res.json());
+    const response=Object.freeze({status:res.status,body,cacheControl:res.headers?.get?.('cache-control')??null,age:res.headers?.get?.('age')??null});
+    if(!await guard()||!admitted())return {stale:true};
+    return {response};
+   }catch{return await guard()&&admitted()?{failed:true}:{stale:true};}
+  };
+  try{
+   const timeout=new Promise(resolve=>{timer=setTimeout(()=>{expired=true;controller.abort();resolve({stale:true});},timeoutMs);});
+   return await Promise.race([operation(),timeout]);
+  }finally{if(timer!==undefined)clearTimeout(timer);}
+ };
+ const validRequest=r=>enabled===true&&validScope(r);
+ return Object.freeze({
+  bind:async request=>{
+   if(!enabled)return fail('ROUTE_BRIDGE_DISABLED');if(!validRequest(request))return fail('ROUTE_CONTEXT_INVALID');
+   const r=capture(request);let start;try{start=readClock();if(!clockValid(start))return stale();}catch{return stale();}
+   const got=await send(r,'/me');if(got.stale||!current(r))return stale();if(got.failed)return fail('SESSION_UNVERIFIED');
+   if(!meMatches(got.response,r))return fail(got.response?.status===401||got.response?.status===403?'AUTH_REQUIRED':'SESSION_UNVERIFIED');
+   try{
+    const received=readClock();if(elapsed(start,received)>=bindingTtlMs||!current(r))return stale();
+    // Charge entire request duration to the binding budget; no slow/rolled
+    // back wall clock extends it. Ticket contains no token/profile/raw IDs.
+    const ticket=Object.freeze({}),budget=bindingTtlMs-elapsed(start,received);
+    bindings.set(ticket,{scope:r,received,budget});
+    return result('session-bound',{ticket});
+   }catch{return stale();}
+  },
+  capability:async(request,ticket)=>{
+   if(!validRequest(request))return fail('ROUTE_BRIDGE_DISABLED');
+   const r=capture(request),b=getBinding(ticket,r);
+   if(!b||r.role!=='admin'||r.tripId!==null)return stale();
+   const got=await send(r,'/gps/'+r.vehicleId+'/route-commands/capability?range='+r.range,b);
+   if(got.stale||!bindingCurrent(b,r))return stale();if(got.failed)return fail('CAPABILITY_UNAVAILABLE');
+   let latest;try{latest=getCurrent();}catch{return stale();}
+   const parsed=parseScopedRouteCapability(got.response,r,latest);
+   if(parsed.kind==='capability-verified')suppressionObserved=true;
+   return parsed;
+  },
+  ordinary:async(request,ticket)=>{
+   if(!validRequest(request))return fail('ROUTE_BRIDGE_DISABLED');
+   const r=capture(request),b=getBinding(ticket,r);if(!b)return stale();
+   const ordinal=(readVersions.get(b)||0)+1;readVersions.set(b,ordinal);latestProjection.delete(b);
+   const path='/gps/'+r.vehicleId+'/trips'+(r.tripId===null?'?range='+r.range:'/'+r.tripId+(r.matched?'?matched=1':''));
+   const got=await send(r,path,b);
+   if(got.stale||!bindingCurrent(b,r)||readVersions.get(b)!==ordinal)return stale();if(got.failed)return fail('ROUTE_READ_UNAVAILABLE');
+   let latest;try{latest=getCurrent();}catch{return stale();}
+   const parsed=readVersionedRouteProjection(got.response,r,latest);
+   if(parsed.kind!=='verified')return parsed;
+   if(parsed.routeProjectionContract==='legacy-v1'&&suppressionObserved)return fail('PROJECTION_CONTRACT_REGRESSED');
+   if(parsed.routeProjectionContract==='suppression-v1')suppressionObserved=true;
+   projections.set(parsed,{scope:r,binding:b});latestProjection.set(b,parsed);return parsed;
+  },
+  // Nonadmin never calls admin pending/capability. Exact current ordinary
+  // neutral projection + trusted own journal read absence permits only the
+  // future visible export/read authorization; never admin actions. This
+  // journal seam is read-only and does not fabricate an admin recovery DTO.
+  authorizeNeutralRead:async(request,ticket,projection)=>{
+   if(!validRequest(request))return fail('ROUTE_BRIDGE_DISABLED');
+   const r=capture(request),b=getBinding(ticket,r),p=projection&&projections.get(projection);
+   if(!b||!p||p.binding!==b||latestProjection.get(b)!==projection||!sameScope(p.scope,r)||r.role==='admin'||r.tripId!==null||projection.projection.routeCommandPending||projection.projection.routeReviewRequired)return result('neutral-hold');
+   let expired=false,timer;
+   const operation=async()=>{
+    try{
+     if(!await tokenGuard(r)||expired||!bindingCurrent(b,r)||latestProjection.get(b)!==projection)return stale();
+     const presence=await readOwnJournalPresence({actorId:r.actorId,vehicleId:r.vehicleId});
+     if(!await tokenGuard(r)||expired||!bindingCurrent(b,r)||latestProjection.get(b)!==projection)return stale();
+     return presence===null?result('neutral-read-authorized',{visibleExport:true}):result('neutral-hold');
+    }catch{return await tokenGuard(r)&&!expired&&bindingCurrent(b,r)&&latestProjection.get(b)===projection?result('neutral-hold'):stale();}
+   };
+   try{return await Promise.race([operation(),new Promise(resolve=>{timer=setTimeout(()=>{expired=true;resolve(stale());},timeoutMs);})]);}
+   finally{if(timer!==undefined)clearTimeout(timer);}
+  }
+ });
+}
