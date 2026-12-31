@@ -5,6 +5,7 @@ import {WebView} from 'react-native-webview';
 import {apiLogin,apiLogout,apiMe,apiGetGps,apiGetMyGps,apiGetAdminPinStatus,apiSetAdminPin,apiVerifyAdminPin} from './apiClient';
 import {getLocationDeviceToken,setLocationDeviceToken,getVehicleLocationConfig,getLocationDiagnostics,getLocationPermissionQuality,getGpsHealthEvidence,getGpsTaskRegistration,startVehicleLocationTracking,stopVehicleLocationTracking,ensureVehicleLocationTracking} from './LocationService';
 import TripHistoryPanel from './TripHistoryPanel';
+import MountedProjectedHistoryPanel from './MountedProjectedHistoryPanel';
 import {createRouteAuthEpoch} from './routeAuthEpoch.mjs';
 import {PROJECTED_ROUTE_READ_ENABLED} from './routeReadTransport.mjs';
 import {getWarehouseLocations} from './warehouseLocations';
@@ -669,7 +670,7 @@ export default function TelematicsApp(){
       <Text style={styles.muted}>GPS działa jako usługa pierwszoplanowa. W Xiaomi ustaw dla 3GF: Autostart włączony, oszczędzanie baterii „Bez ograniczeń” i dozwoloną aktywność w tle. Ręczne wymuszenie zatrzymania nadal zatrzymuje aplikację.</Text>
     </View>
 
-    {selectedVehicle?.id?<TripHistoryPanel key={'trip-history-'+String(selectedVehicle.id)} vehicleId={String(selectedVehicle.id)} vehicleRegistration={String(selectedVehicle.registration||selectedVehicle.name||'')} initialTripId={initialTripVehicleId===String(selectedVehicle.id)?initialTripId:''} isAdmin={user.role==='admin'} routeReadEnabled={PROJECTED_ROUTE_READ_ENABLED} getRouteAuthSnapshot={routeAuth.current.snapshot}/>:null}
+    {selectedVehicle?.id?(PROJECTED_ROUTE_READ_ENABLED?<MountedProjectedHistoryPanel key={'projected-history-'+String(selectedVehicle.id)} vehicleId={String(selectedVehicle.id)} vehicleRegistration={String(selectedVehicle.registration||selectedVehicle.name||'')} getRouteAuthSnapshot={routeAuth.current.snapshot} subscribeRouteAuth={routeAuth.current.subscribe}/>:<TripHistoryPanel key={'trip-history-'+String(selectedVehicle.id)} vehicleId={String(selectedVehicle.id)} vehicleRegistration={String(selectedVehicle.registration||selectedVehicle.name||'')} initialTripId={initialTripVehicleId===String(selectedVehicle.id)?initialTripId:''} isAdmin={user.role==='admin'} routeReadEnabled={PROJECTED_ROUTE_READ_ENABLED} getRouteAuthSnapshot={routeAuth.current.snapshot}/>):null}
     {!!error&&<Text style={styles.error}>{error}</Text>}
     </>}
   </ScrollView>

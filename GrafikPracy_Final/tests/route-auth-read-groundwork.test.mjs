@@ -13,7 +13,7 @@ const req={actorId,vehicleId,token:'FIXTURE_SESSION',sequence:1,range:'recent',t
 const empty={vehicleId,registration:'FIXTURE',name:null,routeCommandPending:false,routeReviewRequired:false,trips:[],warehouseStops:[],routeProjectionContract:'suppression-v1',range:'recent'};
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}};
 const tick=()=>new Promise(r=>setImmediate(r));
-function mount({cached=null,me=async()=>admin,pinDisabled=true,login=async()=>admin,logout=async()=>{},stop=async()=>{},roleVehicle=true,removePin=async()=>{},pinStatus=async()=>({configured:true}),verifyPin=async()=>{}}={}){
+function mount({cached=null,me=async()=>admin,pinDisabled=true,login=async()=>admin,logout=async()=>{},stop=async()=>{},roleVehicle=true,removePin=async()=>{},pinStatus=async()=>({configured:true}),verifyPin=async()=>{},projectedFlag=PROJECTED_ROUTE_READ_ENABLED}={}){
  const cells=[],effects=[],epochs=[],calls=[],appEvents=[],store=new Map();
  if(cached)store.set('3gf-cached-user-v1',JSON.stringify(cached));
  if(pinDisabled)store.set('3gf-local-access-mode-v1','true');
@@ -33,14 +33,14 @@ function mount({cached=null,me=async()=>admin,pinDisabled=true,login=async()=>ad
  const authui=Object.fromEntries(['AuthButton','AuthCaption','AuthCard','AuthField','AuthHeader','AuthMessage','AuthScreen'].map(x=>[x,x]));
  const api={apiMe:async()=>{calls.push('me');return me()},apiLogin:async(...a)=>{calls.push('login');return login(...a)},apiLogout:async()=>{calls.push('logout');return logout()},apiGetGps:async()=>roleVehicle?[{id:vehicleId,registration:'FIXTURE'}]:[],apiGetMyGps:async()=>null,apiGetAdminPinStatus:async()=>pinStatus(),apiSetAdminPin:async()=>{calls.push('pin-set')},apiVerifyAdminPin:async()=>verifyPin()};
  const gps={getLocationDeviceToken:async()=>'',setLocationDeviceToken:async()=>{},getVehicleLocationConfig:async()=>({enabled:false}),getLocationDiagnostics:async()=>({}),getLocationPermissionQuality:async()=> 'precise',getGpsHealthEvidence:()=>null,getGpsTaskRegistration:async()=>null,startVehicleLocationTracking:async()=>{},stopVehicleLocationTracking:async()=>{calls.push('stop');return stop()},ensureVehicleLocationTracking:async()=>{}};
- const modules={react,'react-native':native,'react-native-webview':{WebView:'WebView'},'@react-native-async-storage/async-storage':storage,'./apiClient':api,'./LocationService':gps,'./TripHistoryPanel':'TripHistoryPanel','./warehouseLocations':{getWarehouseLocations:()=>[]},'./appUpdateVersion':{isNewerVersion:()=>false},'./liveMapHtml':{buildLiveMapHtml:()=>''},'./ui/AuthComponents':authui,'./ui/authFieldErrors':{getPinFieldErrors:()=>({})},'./app.json':{expo:{version:'1.4.23'}},'./routeAuthEpoch.mjs':{createRouteAuthEpoch:()=>{const e=createRouteAuthEpoch();epochs.push(e);return e}},'./routeReadTransport.mjs':{PROJECTED_ROUTE_READ_ENABLED}};
+ const modules={react,'react-native':native,'react-native-webview':{WebView:'WebView'},'@react-native-async-storage/async-storage':storage,'./apiClient':api,'./LocationService':gps,'./TripHistoryPanel':'TripHistoryPanel','./MountedProjectedHistoryPanel':'MountedProjectedHistoryPanel','./warehouseLocations':{getWarehouseLocations:()=>[]},'./appUpdateVersion':{isNewerVersion:()=>false},'./liveMapHtml':{buildLiveMapHtml:()=>''},'./ui/AuthComponents':authui,'./ui/authFieldErrors':{getPinFieldErrors:()=>({})},'./app.json':{expo:{version:'1.4.23'}},'./routeAuthEpoch.mjs':{createRouteAuthEpoch:()=>{const e=createRouteAuthEpoch();epochs.push(e);return e}},'./routeReadTransport.mjs':{PROJECTED_ROUTE_READ_ENABLED:projectedFlag}};
  const out={};new Function('exports','require','fetch','setInterval','clearInterval',compiled)(out,n=>modules[n],async()=>{throw Error('unexpected network')},()=>1,()=>{});
  const render=()=>{cursor=0;const tree=out.default();effects.splice(0).forEach(f=>f());return tree};
  const flatten=n=>Array.isArray(n)?n.flatMap(flatten):n&&typeof n==='object'?[n,...n.children.flatMap(flatten)]:[];
  const textOf=n=>Array.isArray(n)?n.map(textOf).join(''):n&&typeof n==='object'?textOf(n.children):typeof n==='string'||typeof n==='number'?String(n):'';
  const button=(tree,label)=>flatten(tree).find(n=>['AuthButton','TouchableOpacity'].includes(n.type)&&textOf(n)===label);
  const field=(tree,label)=>flatten(tree).find(n=>n.type==='AuthField'&&n.props.label===label);
- return {render,button,field,panel:t=>flatten(t).find(n=>n.type==='TripHistoryPanel'),calls,epochs,appEvents,textOf,unmount:()=>{for(const c of cells)if(c?.effect)c.cleanup?.()}};
+ return {render,button,field,panel:t=>flatten(t).find(n=>n.type==='TripHistoryPanel'),projectedPanel:t=>flatten(t).find(n=>n.type==='MountedProjectedHistoryPanel'),calls,epochs,appEvents,textOf,unmount:()=>{for(const c of cells)if(c?.effect)c.cleanup?.()}};
 }
 async function settle(h,n=5){let t;for(let i=0;i<n;i++){t=h.render();await tick()}return h.render()}
 const authSnap=()=>({epoch:1,verified:true,actorId,role:'admin'});
@@ -163,4 +163,10 @@ test('mounted PIN status started from unverified cache cannot revoke later curre
  status.reject(Object.assign(Error('late cached status'),{status:403}));await tick();assert.deepEqual(h.epochs[0].snapshot(),verified);
  const h2=mount({cached:admin,pinDisabled:false,verifyPin:async()=>{throw Object.assign(Error('PIN_INVALID'),{status:400})}});let tree=await settle(h2);const before=h2.epochs[0].snapshot();
  h2.field(tree,'4-cyfrowy PIN').props.onChangeText('1234');await h2.button(h2.render(),'ODBLOKUJ 3gf').props.onPress();assert.deepEqual(h2.epochs[0].snapshot(),before);
+});
+
+test('actual TelematicsApp default retains legacy panel; synthetic flag mounts only read-only projected panel with auth authority',async()=>{
+ const off=mount();const normal=await settle(off);assert.ok(off.panel(normal));assert.equal(off.projectedPanel(normal),undefined);off.unmount();
+ const on=mount({projectedFlag:true});const active=await settle(on);const projected=on.projectedPanel(active);assert.ok(projected);assert.equal(on.panel(active),undefined);
+ assert.equal(projected.props.getRouteAuthSnapshot().verified,true);assert.equal(typeof projected.props.subscribeRouteAuth,'function');assert.equal(projected.props.vehicleId,vehicleId);on.unmount();
 });
