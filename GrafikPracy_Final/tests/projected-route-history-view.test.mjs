@@ -16,7 +16,8 @@ const trip=(id='trip-20',extra={})=>({id,vehicleId,driverKey:'P',driverName:'Fix
 const list=(rows=[trip()],extra={})=>({vehicleId,registration:'FIXTURE',name:null,routeCommandPending:false,routeReviewRequired:false,trips:rows,warehouseStops:[],...extra});
 const read=(scope=req,body=list())=>({scope,result:readProjectedResponse({status:200,body},scope,scope)});
 const cap=(scope=req)=>({scope,result:{kind:'capability-verified',protocol:'opaque-v1',actionsEnabled:false}});
-const view=(extra={})=>createProjectedRouteHistoryView({current:req,read:read(),capability:cap(),isAdmin:true,now,...extra});
+const noPending=(scope=req)=>({scope,result:{kind:'no-pending-observed',actionsEnabled:false}});
+const view=(extra={})=>createProjectedRouteHistoryView({current:req,read:read(),capability:cap(),recovery:noPending(),isAdmin:true,now,...extra});
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {resolve,promise}};
 function harness(initial=view(),fixtureOnly=true){
  let model=initial,cursor=0;const cells=[],effects=[],calls=[];
@@ -79,7 +80,7 @@ test('mounted explicit physical clear phrase, stale close/typed change cannot su
 });
 test('mounted neutral pending/review blocks mutations/export, own pending only explicit recovery and no IDs rendered',()=>{
  const pending={id:other,state:'pending',kind:'hide',vehicleId,tripId:'trip-20',range:'recent'};
- for(const recovery of [{kind:'foreign-neutral-pending'},{kind:'own-pending',command:pending}]){
+ for(const recovery of [{kind:'foreign-neutral-pending',actionsEnabled:false},{kind:'own-pending',actionsEnabled:false,command:pending,journal:{actorId,vehicleId,commandId:pending.id,tripId:pending.tripId,stage:'uncertain'}}]){
   const h=harness(view({read:read(req,list([trip()],{routeCommandPending:true})),recovery:{scope:req,result:recovery}})),t=h.render(),txt=h.textOf(t);
   assert.doesNotMatch(txt,/trip-20|PRIVATE_SESSION|30000000-/);assert.equal(h.button(t,'Ukryj trasę'),undefined);
   assert.equal(h.button(t,'ZAPISZ WIDOCZNE PRZEJAZDY CSV').props.disabled,true);
@@ -120,4 +121,38 @@ test('mounted active/unconfirmed routes remain visible but not eligible to hide'
  const unconfirmed=trip('trip-21',{activityStatus:'historical_unconfirmed'});
  const h=harness(view({read:read(req,list([active,unconfirmed]))})),t=h.render();
  assert.match(h.textOf(t),/Widoczne przejazdy: 2/);assert.equal(h.button(t,'Ukryj trasę'),undefined);
+});
+
+test('mounted missing, unknown, stale or malformed startup recovery is unknown HOLD even with verified no-pending projection',()=>{
+ for(const recovery of [undefined,null,{scope:req,result:{kind:'unrecognized',actionsEnabled:false}},{scope:req,result:{kind:'no-pending-observed'}},{scope:{...req,sequence:2},result:{kind:'no-pending-observed',actionsEnabled:false}}]){
+  const m=view({recovery});assert.equal(m.pending,'unknown');assert.equal(m.canMutate,false);assert.equal(m.canClear,false);assert.equal(m.canExport,false);
+  const h=harness(m),tree=h.render();assert.equal(h.button(tree,'Ukryj trasę'),undefined);assert.equal(h.button(tree,'Wyczyść całą historię wybranego pojazdu'),undefined);assert.equal(h.button(tree,'ZAPISZ WIDOCZNE PRZEJAZDY CSV').props.disabled,true);
+ }
+ assert.equal(view().pending,'none');assert.equal(view().canMutate,true);
+});
+test('mounted malformed own pending never exposes execute/cancel; exact own receipt plus journal required',()=>{
+ const command={id:other,state:'pending',kind:'hide',vehicleId,tripId:'trip-20',range:'recent'};
+ const journal={actorId,vehicleId,commandId:other,tripId:'trip-20',stage:'uncertain'};
+ for(const result of [{kind:'own-pending',actionsEnabled:false,command:{...command,id:'not-a-uuid'},journal:{...journal,commandId:'not-a-uuid'}},
+  {kind:'own-pending',actionsEnabled:false,command},{kind:'own-pending',actionsEnabled:false,command,journal:{...journal,actorId:other}},
+  {kind:'own-pending',actionsEnabled:false,command:{...command,handle:'private'},journal}]){
+  const m=view({read:read(req,list([trip()],{routeCommandPending:true})),recovery:{scope:req,result}});assert.equal(m.pending,'unknown');assert.equal(m.canOwnPending,false);
+  const h=harness(m),tree=h.render();assert.equal(h.button(tree,'Wykonaj zarezerwowane polecenie'),undefined);assert.equal(h.button(tree,'Anuluj polecenie'),undefined);
+ }
+ const m=view({read:read(req,list([trip()],{routeCommandPending:true})),recovery:{scope:req,result:{kind:'own-pending',actionsEnabled:false,command,journal}}});assert.equal(m.canOwnPending,true);
+});
+test('mounted duplicate refresh same render invokes once and new verified model permits fresh explicit refresh',()=>{
+ const h=harness(),tree=h.render(),refresh=h.button(tree,'ODŚWIEŻ HISTORIĘ').props.onPress;
+ refresh();refresh();assert.deepEqual(h.calls,[['refresh']]);assert.equal(h.button(h.render(),'ODŚWIEŻ HISTORIĘ').props.disabled,true);
+ h.model(view());h.button(h.render(),'ODŚWIEŻ HISTORIĘ').props.onPress();assert.equal(h.calls.length,1);
+ const next={...req,sequence:2};h.model(view({current:next,read:read(next),capability:cap(next),recovery:noPending(next)}));
+ h.button(h.render(),'ODŚWIEŻ HISTORIĘ').props.onPress();assert.deepEqual(h.calls,[['refresh'],['refresh']]);
+});
+test('mounted duplicate export same fresh model invokes once; newer verified model permits later explicit export',async()=>{
+ const h=harness(),tree=h.render(),save=h.button(tree,'ZAPISZ WIDOCZNE PRZEJAZDY CSV').props.onPress;
+ await save();await save();assert.equal(h.calls.length,1);assert.equal(h.calls[0][0],'export');assert.equal(h.button(h.render(),'ZAPISZ WIDOCZNE PRZEJAZDY CSV').props.disabled,true);
+ h.model(view());await h.button(h.render(),'ZAPISZ WIDOCZNE PRZEJAZDY CSV').props.onPress();assert.equal(h.calls.length,1);
+ const next={...req,sequence:2};h.model(view({current:next,read:read(next),capability:cap(next),recovery:noPending(next)}));
+ const t=h.render();assert.equal(h.button(t,'ZAPISZ WIDOCZNE PRZEJAZDY CSV').props.disabled,false);
+ await h.button(t,'ZAPISZ WIDOCZNE PRZEJAZDY CSV').props.onPress();assert.equal(h.calls.length,2);
 });

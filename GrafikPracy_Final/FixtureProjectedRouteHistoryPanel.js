@@ -8,13 +8,13 @@ const button=(label,onPress,disabled=false,key=label)=><TouchableOpacity key={ke
 const textStyle={color:colors.text};
 export default function FixtureProjectedRouteHistoryPanel({fixtureOnly=false,model,onAction,onRefresh,onExport,onFilter}={}){
  const [dialog,setDialog]=useState(null),[typed,setTyped]=useState(''),[selected,setSelected]=useState(null),[held,setHeld]=useState(false),[,setInvalidated]=useState(0);
- const latest=useRef(null),locked=useRef(false),dialogRef=useRef(null),typedRef=useRef(''),invalidRef=useRef(null);latest.current={fixtureOnly,model,onAction,onRefresh,onExport,onFilter};
+ const latest=useRef(null),locked=useRef(false),dialogRef=useRef(null),typedRef=useRef(''),invalidRef=useRef(null),exportModelRef=useRef(null),exportBusyRef=useRef(false);latest.current={fixtureOnly,model,onAction,onRefresh,onExport,onFilter};
  useEffect(()=>{if(selected&&(selected.scopeKey!==model?.scopeKey||selected.id===model?.detailHidden||!model?.rows?.some(r=>r.id===selected.id)))setSelected(null);},[model,selected]);
  if(fixtureOnly!==true||!model?.valid)return <View><Text>Podgląd historii niedostępny</Text></View>;
  const sameModel=()=>latest.current.fixtureOnly===true&&latest.current.model===model;
- const active=()=>sameModel()&&invalidRef.current!==model;
- const invalidNow=invalidRef.current===model;
- const invalidate=()=>{invalidRef.current=model;dialogRef.current=null;typedRef.current='';setDialog(null);setTyped('');setInvalidated(v=>v+1);};
+ const active=()=>sameModel()&&invalidRef.current!==model.scopeKey;
+ const invalidNow=invalidRef.current===model.scopeKey;
+ const invalidate=()=>{invalidRef.current=model.scopeKey;dialogRef.current=null;typedRef.current='';setDialog(null);setTyped('');setInvalidated(v=>v+1);};
  const sameRow=id=>model.rows.some(r=>r.id===id);
  const allowed=(kind,id)=>{
   if(!active()||locked.current||typeof latest.current.onAction!=='function')return false;
@@ -34,8 +34,15 @@ export default function FixtureProjectedRouteHistoryPanel({fixtureOnly=false,mod
   const intent=d.kind==='clear'?{kind:'clear',confirmation:clearPhrase}:d.kind==='execute'||d.kind==='cancel'?{kind:d.kind,commandId:d.id}:{kind:d.kind,tripId:d.id};
   try{return Promise.resolve(latest.current.onAction(intent)).catch(()=>{});}catch{return;}
  };
- const refresh=()=>{if(sameModel()&&typeof latest.current.onRefresh==='function'){invalidate();return latest.current.onRefresh();}};
- const exportVisible=()=>{if(active()&&!locked.current&&model.canExport&&typeof latest.current.onExport==='function')return latest.current.onExport({rows:model.exportRows,filters:model.filters});};
+ const refresh=()=>{if(active()&&typeof latest.current.onRefresh==='function'){invalidate();return latest.current.onRefresh();}};
+ const exportVisible=()=>{
+  if(!active()||locked.current||!model.canExport||exportBusyRef.current||exportModelRef.current===model.scopeKey||typeof latest.current.onExport!=='function')return;
+  // Same verified scope/sequence admits at most one export. A later fresh model can
+  // admit an explicit new export once the earlier fake callback settles.
+  exportModelRef.current=model.scopeKey;exportBusyRef.current=true;setInvalidated(v=>v+1);
+  const settle=()=>{exportBusyRef.current=false;setInvalidated(v=>v+1);};
+  try{return Promise.resolve(latest.current.onExport({rows:model.exportRows,filters:model.filters})).catch(()=>{}).finally(settle);}catch{settle();}
+ };
  const recover=()=>{if(active()&&(model.canRecover||locked.current&&(model.canMutate||model.canOwnPending))&&typeof latest.current.onAction==='function')return latest.current.onAction({kind:'recover'});};
  const filter=(key,value)=>{if(active()&&!locked.current&&typeof latest.current.onFilter==='function'){invalidate();return latest.current.onFilter({[key]:value});}};
  const detail=selected&&selected.scopeKey===model.scopeKey&&selected.id!==model.detailHidden&&sameRow(selected.id)?model.rows.find(r=>r.id===selected.id):null;
@@ -62,8 +69,8 @@ export default function FixtureProjectedRouteHistoryPanel({fixtureOnly=false,mod
   {model.canMutate?model.restoreTrips.map((r,i)=><View key={r.tripId}><Text style={textStyle}>Ukryta trasa {i+1}</Text>{button('Przywróć ukrytą trasę',()=>open('restore',r.tripId),held||invalidNow,'restore-'+r.tripId)}</View>):null}
   {model.canOwnPending?<View>{button('Wykonaj zarezerwowane polecenie',()=>open('execute',model.ownCommand.id),held||invalidNow)}{button('Anuluj polecenie',()=>open('cancel',model.ownCommand.id),held||invalidNow)}</View>:null}
   {model.canRecover||held&&(model.canMutate||model.canOwnPending)?button('Sprawdź stan polecenia',recover):null}
-  {button('ODŚWIEŻ HISTORIĘ',refresh)}
-  {button('ZAPISZ WIDOCZNE PRZEJAZDY CSV',exportVisible,!model.canExport||held||invalidNow||typeof onExport!=='function')}
+  {button('ODŚWIEŻ HISTORIĘ',refresh,invalidNow)}
+  {button('ZAPISZ WIDOCZNE PRZEJAZDY CSV',exportVisible,!model.canExport||held||invalidNow||exportBusyRef.current||exportModelRef.current===model.scopeKey||typeof onExport!=='function')}
   <Text style={{color:colors.muted}}>CSV obejmuje widoczne przejazdy. Nie jest to pełna historia ani kopia zapasowa.</Text>
   {model.canClear?button('Wyczyść całą historię wybranego pojazdu',()=>open('clear'),held||invalidNow):null}
   {visibleDialog?<View style={{backgroundColor:colors.panel,padding:12,gap:6}}>
