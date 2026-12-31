@@ -10,8 +10,8 @@ const pending={id:commandId,state:'pending',kind:'hide',vehicleId,tripId,range:'
 const cap={vehicleId,range:'recent',contract:'opaque-v1',mode:'active',canMutate:true,canRecover:true,pending:false,gateRevision:'2'};
 const list={vehicleId,registration:'FIXTURE',name:null,routeProjectionContract:'suppression-v1',range:'recent',routeCommandPending:false,routeReviewRequired:false,trips:[],warehouseStops:[]};
 function fixture(raw=JSON.stringify(journal),enabled=true){
- let current=req,token=req.token,stored=raw,capability=cap,receipt={command},projection=list,cache='no-store',age=null,afterStorage=null,afterCap=null,io=[];
- const storage={getItem:async k=>{io.push(['read',k]);const x=stored;if(afterStorage)await afterStorage();return x},setItem:async(k,v)=>{io.push(['write',k,v]);stored=v},removeItem:async k=>{io.push(['remove',k]);stored=null}};
+ let current=req,token=req.token,stored=raw,capability=cap,receipt={command},projection=list,cache='no-store',age=null,afterStorage=null,afterCap=null,afterWrite=null,io=[];
+ const storage={getItem:async k=>{io.push(['read',k]);const x=stored;if(afterStorage)await afterStorage();return x},setItem:async(k,v)=>{io.push(['write',k,v]);stored=v;if(afterWrite)await afterWrite()},removeItem:async k=>{io.push(['remove',k]);stored=null;if(afterWrite)await afterWrite()}};
  const config={enabled,fixtureOnly:true,storage,apiBase:'https://fixture.invalid/api',getToken:async()=>token,getAuthSnapshot:()=>({verified:true,epoch:current.authEpoch,actorId:current.actorId,role:current.role}),getCurrent:()=>current,clock:()=>({wall:1700000000000,mono:0}),fetchImpl:async(url,{method})=>{
  io.push([method,url]);let body,cc=cache;
  if(url.endsWith('/me')){body={user:{uid:actorId,email:'e',displayName:'n',personKey:'k',role:'admin',disabled:false}};cc='private, no-store'}
@@ -19,7 +19,7 @@ function fixture(raw=JSON.stringify(journal),enabled=true){
  else if(url.includes('/route-commands/'))body=receipt;else body=projection;
  return {status:200,json:async()=>body,headers:{get:k=>k==='cache-control'?cc:k==='age'?age:null}};
  }};
- return {config,io,storage,controller:createDurableRouteController(config),stored:()=>stored,cap:x=>capability=x,receipt:x=>receipt=x,list:x=>projection=x,cache:x=>cache=x,age:x=>age=x,token:x=>token=x,current:x=>current=x,replace:x=>stored=x,onStorage:x=>afterStorage=x,onCap:x=>afterCap=x};
+ return {config,io,storage,controller:createDurableRouteController(config),stored:()=>stored,cap:x=>capability=x,receipt:x=>receipt=x,list:x=>projection=x,cache:x=>cache=x,age:x=>age=x,token:x=>token=x,current:x=>current=x,replace:x=>stored=x,onStorage:x=>afterStorage=x,onCap:x=>afterCap=x,onWrite:x=>afterWrite=x};
 }
 test('default disabled; one storage owner; never dispatches anything',async()=>{
  const h=fixture(null,false);assert.equal((await h.controller.recover(req)).kind,'disabled');assert.equal(h.io.length,0);
@@ -101,4 +101,14 @@ test('fresh token proof after final record read denies all three writes on indep
   const result=await h.controller.recover(req);assert.ok(['reconcile-required','stale'].includes(result.kind),mode);
   assert.equal(h.stored(),original,mode);assert.ok(!h.io.some(e=>['write','remove'].includes(e[0])),mode);
  }
+});
+
+test('token rotation during legitimate durable remove returns stale, without rollback/replay or false removal failure',async()=>{
+ const h=fixture(JSON.stringify({...journal,stage:'terminal-refresh'}));
+ let release,entered;const waiting=new Promise(r=>release=r),started=new Promise(r=>entered=r);
+ h.onWrite(async()=>{entered();await waiting});
+ const recovery=h.controller.recover(req);await started;
+ assert.equal(h.stored(),null);h.token('rotated-during-durable-remove');release();
+ assert.equal((await recovery).kind,'stale');assert.equal(h.stored(),null);
+ assert.equal(h.io.filter(e=>e[0]==='remove').length,1);assert.equal(h.io.filter(e=>e[0]==='write').length,0);
 });

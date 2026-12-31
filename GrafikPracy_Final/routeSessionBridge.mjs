@@ -144,7 +144,9 @@ export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,a
     if(token!==r.token||!bindingCurrent(b,r)){retire(b.generation);return stale();}
     const operation=write();
     await operation;
-    return bindingCurrent(b,r)?result('local-write-observed'):stale();
+    // A completed storage operation can be durable even if its session
+    // became stale while awaiting it. Never replay or roll it back here.
+    return await tokenGuard(r,b.generation)&&bindingCurrent(b,r)?result('local-write-observed'):stale();
    }catch{return fail('LOCAL_JOURNAL_UNVERIFIED');}
   },
   ordinary:async(request,ticket)=>{
