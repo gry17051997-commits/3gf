@@ -1,3 +1,4 @@
+import {readVerifiedCommandStatus} from './routeCommandRecovery.mjs';
 import {validReadContext,sameReadContext} from './projectedRouteHistory.mjs';
 import {PROJECTED_ROUTE_READ_ENABLED,readVersionedRouteProjection} from './routeReadTransport.mjs';
 // Actual GP #251 scoped contract (2068d7b6); unmounted, GET only. No global
@@ -12,6 +13,7 @@ const freeze=v=>Array.isArray(v)?Object.freeze(v.map(freeze)):v&&typeof v==='obj
 const clockValid=c=>Number.isSafeInteger(c?.wall)&&Number.isFinite(c?.mono);
 const elapsed=(a,b)=>clockValid(a)&&clockValid(b)&&b.wall>=a.wall&&b.mono>=a.mono?Math.max(b.wall-a.wall,b.mono-a.mono):Infinity;
 const noStore=v=>typeof v==='string'&&/(?:^|,)\s*no-store\s*(?:,|$)/i.test(v);
+const freshNoStore=r=>noStore(r?.cacheControl)&&(r.age===null||r.age===undefined||r.age==='0')&&!r.cacheControl.split(',').some(d=>d.trim().toLowerCase()==='public'||/^(?:max-age|s-maxage)\s*=/.test(d.trim().toLowerCase())&&!/^(?:max-age|s-maxage)\s*=\s*(?:0+|"0+")$/.test(d.trim().toLowerCase()));
 const decimal=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,19})$/.test(v);
 function validBase(s){
  try{const u=new URL(s);return ['https:','http:'].includes(u.protocol)&&u.pathname==='/api'&&!u.username&&!u.password&&!u.search&&!u.hash&&!!u.hostname&&u.href===s;}catch{return false;}
@@ -20,7 +22,7 @@ export function parseScopedRouteCapability(response,request,current){
  if(!sameScope(request,current)||request.tripId!==null||request.role!=='admin')return stale();
  const b=response?.body;
  if(response?.status!==200)return fail(response?.status===401||response?.status===403?'AUTH_REQUIRED':'CAPABILITY_UNAVAILABLE');
- if(!noStore(response.cacheControl)||!exact(b,['vehicleId','range','contract','mode','canMutate','canRecover','pending','gateRevision'])||
+ if(!freshNoStore(response)||!exact(b,['vehicleId','range','contract','mode','canMutate','canRecover','pending','gateRevision'])||
   b.vehicleId!==request.vehicleId||b.range!==request.range||b.contract!=='opaque-v1'||!['active','drain'].includes(b.mode)||
   b.canMutate!==(b.mode==='active')||b.canRecover!==true||typeof b.pending!=='boolean'||!decimal(b.gateRevision)||
   BigInt(b.gateRevision)%2n!==(b.pending?1n:0n))return fail('CAPABILITY_UNVERIFIED');
@@ -118,6 +120,19 @@ export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,a
    if(parsed.kind==='capability-verified')suppressionObserved=true;
    return parsed;
   },
+  // Restricted own-status/pending read; not a generic path transport.
+  commandStatus:async(request,ticket,commandId=null)=>{
+   if(!validRequest(request))return invalidRequest(ticket);
+   const r=capture(request),b=getBinding(ticket,r);
+   if(!b||r.role!=='admin'||r.tripId!==null||commandId!==null&&(typeof commandId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(commandId)))return stale();
+   const got=await send(r,'/gps/'+r.vehicleId+'/route-commands/'+(commandId??'pending'),b);
+   if(got.denied)return b.generation+1===bindingGeneration&&current(r)?fail('AUTH_REQUIRED'):stale();
+   if(got.stale||!bindingCurrent(b,r))return stale();
+   if(got.failed||got.response.status!==200||!freshNoStore(got.response))return fail('COMMAND_STATUS_UNVERIFIED');
+   const receipt=readVerifiedCommandStatus(got.response,r,commandId);
+   return receipt?result('command-status-observed',{receipt}):fail('COMMAND_STATUS_UNVERIFIED');
+  },
+  isCurrent:(request,ticket)=>validRequest(request)&&!!getBinding(ticket,request),
   ordinary:async(request,ticket)=>{
    if(!validRequest(request))return invalidRequest(ticket);
    const r=capture(request),b=getBinding(ticket,r);if(!b)return stale();
@@ -127,6 +142,7 @@ export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,a
    if(got.denied)return b.generation+1===bindingGeneration&&current(r)?fail('AUTH_REQUIRED'):stale();
    if(got.stale||!bindingCurrent(b,r)||readVersions.get(b)!==ordinal)return stale();if(got.failed)return fail('ROUTE_READ_UNAVAILABLE');
    let latest;try{latest=getCurrent();}catch{return stale();}
+   if(got.response.status===200&&!freshNoStore(got.response))return fail('UNVERIFIED_PROJECTION_CONTRACT');
    const parsed=readVersionedRouteProjection(got.response,r,latest);
    if(parsed.kind!=='verified')return parsed;
    if(parsed.routeProjectionContract==='legacy-v1'&&suppressionObserved)return fail('PROJECTION_CONTRACT_REGRESSED');

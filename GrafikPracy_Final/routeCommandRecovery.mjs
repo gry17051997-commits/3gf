@@ -36,6 +36,13 @@ function validCommand(c,r,id){
  return exact(o,['error'])&&terminalErrors.has(o.error)&&(c.state==='cancelled')===(o.error==='ROUTE_COMMAND_CANCELLED');
 }
 // Strict response helper for the isolated fake mutation adapter.
+export function readVerifiedCommandStatus(response,scope,commandId=null){
+ const b=response?.body;
+ if(!validScope(scope)||response?.status!==200)return null;
+ if(commandId!==null)return uuid(commandId)&&exact(b,['command'])&&validCommand(b.command,scope,commandId)?snapshot(b.command):null;
+ if(!exact(b,['pending','command'])||typeof b.pending!=='boolean'||b.command!==null&&(!b.pending||!validCommand(b.command,scope)||b.command.state!=='pending'))return null;
+ return snapshot(b);
+}
 export function readOwnCommandReceipt(response,scope,{commandId,tripId,kind,range:expectedRange}){
  const body=response?.body;
  if(!validScope(scope)||!uuid(commandId)||!trip(tripId)||!range(expectedRange)||!['hide','restore'].includes(kind)||response?.status!==200||!exact(body,['command'])||!validCommand(body.command,scope,commandId)||
