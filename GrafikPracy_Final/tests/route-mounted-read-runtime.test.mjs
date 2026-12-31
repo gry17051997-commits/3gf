@@ -22,7 +22,7 @@ function fixture({backing=new Map(),role='employee',enabled=true}={}){
   if(url.includes('/trips')&&wait)body=await wait.promise;
   return {status:200,json:async()=>body,headers:{get:k=>k==='cache-control'?(url.endsWith('/me')?'private, no-store':'no-store'):null}};
  };
- const config={enabled,storage,apiBase:'https://fixture.invalid/api',getToken:authority.read,peekToken:authority.current,fetchRead,clock:()=>({wall:clockNow,mono})};
+ const config={enabled,storage,apiBase:'https://fixture.invalid/api',getToken:authority.read,peekToken:authority.current,getTokenGeneration:authority.version||(()=>0),fetchRead,clock:()=>({wall:clockNow,mono})};
  return {auth,authority,config,storage,backing,calls,io,runtime:getMountedRouteReadRuntime(config),list:x=>reply=x,cap:x=>cap=x,wait:x=>wait=x,
  rotate:x=>{const end=authority.beginChange();rawToken=x;end()},advance:x=>{clockNow+=x;mono+=x}};
 }
@@ -93,7 +93,7 @@ test('actual mounted projected panel uses verified GET and clears confirmed empt
 });
 
 test('marker write failure refuses suppression view and cannot permit legacy fallback within this process',async()=>{
- const f=fixture();f.storage.setItem=async()=>{throw Error('disk failure')};
+ const f=fixture(),original=f.storage.setItem;f.storage.setItem=async(k,v)=>{if(v==='1')throw Error('disk failure');return original(k,v);};
  const lease=f.runtime.attach(f.auth.snapshot),r=await lease.read(vehicleId,'recent');assert.equal(r.code,'PROJECTION_MARKER_UNVERIFIED');assert.ok(!('projection' in r));
  f.list({...list,routeProjectionContract:'legacy-v1'});const old=await lease.read(vehicleId,'recent');assert.equal(old.code,'PROJECTION_CONTRACT_REGRESSED');
 });
@@ -105,4 +105,42 @@ test('mounted range change synchronously invalidates earlier list and a previous
  for(let i=0;i<6;i++)await tick();
  const updated=h.textOf(h.render());assert.match(updated,/Historia wymaga weryfikacji/);assert.match(updated,/Brak przejazdów w potwierdzonym zakresie/);
  assert.equal(f.calls.filter(([url])=>url.includes('/trips?range=recent')).length,1);h.unmount();
+});
+
+test('failed sticky write after observed suppression leaves unresolved sentinel; restart refuses legacy and can recover exact suppression',async()=>{
+ const backing=new Map(),first=fixture({backing}),original=first.storage.setItem;
+ first.storage.setItem=async(k,v)=>{if(v==='1')throw Error('sticky disk failure');return original(k,v);};
+ const a=first.runtime.attach(first.auth.snapshot),r=await a.read(vehicleId,'recent');assert.equal(r.code,'PROJECTION_MARKER_UNVERIFIED');
+ const next=fixture({backing});next.list({...list,routeProjectionContract:'legacy-v1'});
+ const b=next.runtime.attach(next.auth.snapshot),legacy=await b.read(vehicleId,'recent');
+ assert.equal(legacy.code,'PROJECTION_CONTRACT_REGRESSED');assert.equal(backing.get(PROJECTION_SEEN_KEY),'pending-v1');
+ next.list(list);assert.equal((await b.read(vehicleId,'recent')).kind,'verified');assert.equal(backing.get(PROJECTION_SEEN_KEY),'1');
+});
+test('unresolved sentinel must be durable and read back before any network; legacy cannot clear it',async()=>{
+ for(const failure of ['throw','noop']){
+  const f=fixture();f.storage.setItem=async()=>{if(failure==='throw')throw Error('disk failure');};
+  const r=await f.runtime.attach(f.auth.snapshot).read(vehicleId,'recent');assert.equal(r.code,'PROJECTION_MARKER_UNVERIFIED');assert.equal(f.calls.length,0);
+ }
+ const f=fixture();f.list({...list,routeProjectionContract:'legacy-v1'});
+ const lease=f.runtime.attach(f.auth.snapshot);assert.equal((await lease.read(vehicleId,'recent')).code,'PROJECTION_CONTRACT_REGRESSED');assert.equal(f.backing.get(PROJECTION_SEEN_KEY),'pending-v1');
+ const writes=f.io.filter(e=>e[0]==='write');assert.deepEqual(writes.map(e=>e[2]),['pending-v1']);
+ const wait=deferred();f.wait(wait);const late=lease.read(vehicleId,'recent');
+ for(let i=0;i<5;i++)await tick();
+ assert.equal(f.backing.get(PROJECTION_SEEN_KEY),'pending-v1');
+ lease.invalidate();wait.resolve({...list,routeProjectionContract:'legacy-v1'});assert.equal((await late).kind,'stale');assert.equal(f.backing.get(PROJECTION_SEEN_KEY),'pending-v1');
+});
+test('same raw token after observed auth-storage transition never revives prior projection; new read may verify',async()=>{
+ const f=fixture(),lease=f.runtime.attach(f.auth.snapshot),old=await lease.read(vehicleId,'recent');
+ assert.equal(old.kind,'verified');assert.equal(lease.current(old),true);
+ f.rotate('fixture-secret');assert.equal(lease.current(old),false);assert.equal(await f.authority.read(),'fixture-secret');
+ assert.equal(lease.current(old),false);
+ const next=await lease.read(vehicleId,'recent');assert.equal(next.kind,'verified');assert.equal(lease.current(next),true);
+});
+test('same-lease mismatching actor or role invalidates epoch permanently and notifies mounted subscribers',()=>{
+ for(const conflict of [{...user,uid:other},{...user,role:'admin'}]){
+  const auth=createRouteAuthEpoch(),lease=auth.begin(),events=[];auth.subscribe(()=>events.push(auth.snapshot()));
+  assert.equal(auth.confirm(lease,user),true);assert.equal(auth.confirm(lease,conflict),false);
+  assert.equal(events.at(-1).verified,false);assert.equal(auth.snapshot().verified,false);
+  assert.equal(auth.confirm(lease,user),false);assert.equal(auth.snapshot().verified,false);
+ }
 });

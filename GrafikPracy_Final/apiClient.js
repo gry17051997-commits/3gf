@@ -10,6 +10,7 @@ export const API_TOKEN_KEY='3gf-api-token-v1';
 const routeExpectedToken=createRouteExpectedTokenAuthority(()=>AsyncStorage.getItem(API_TOKEN_KEY));
 export const apiRouteExpectedToken=routeExpectedToken.read;
 export const apiRouteCurrentToken=routeExpectedToken.current;
+export const apiRouteTokenGeneration=routeExpectedToken.version;
 export const subscribeRouteExpectedToken=routeExpectedToken.subscribe;
 
 async function token(){return AsyncStorage.getItem(API_TOKEN_KEY);}

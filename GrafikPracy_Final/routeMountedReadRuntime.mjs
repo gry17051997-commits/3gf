@@ -4,6 +4,7 @@ import {PROJECTED_ROUTE_READ_ENABLED} from './routeReadTransport.mjs';
 // Actual GET-only mounted owner. No fake mutation/controller import, POST,
 // export or detail path in this slice. Storage markers are nonsensitive.
 export const PROJECTION_SEEN_KEY='3gf-suppression-projection-seen-v1';
+const STICKY='1',UNRESOLVED='pending-v1';
 const instances=new WeakMap();
 const result=(kind,extra={})=>Object.freeze({kind,...extra,actionsEnabled:false});
 const stale=()=>result('stale'),hold=code=>result('unavailable',{code});
@@ -11,17 +12,17 @@ const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const validAuth=a=>a?.verified===true&&Number.isSafeInteger(a.epoch)&&a.epoch>0&&uuid(a.actorId)&&['admin','employee','locator','guest'].includes(a.role);
 const sameAuth=(a,b)=>validAuth(a)&&validAuth(b)&&a.epoch===b.epoch&&a.actorId===b.actorId&&a.role===b.role;
 const key=r=>'3gf-route-command-v1:'+r.actorId+':'+r.vehicleId;
-export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED,storage,apiBase,getToken,peekToken,fetchRead,clock}={}){
+export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED,storage,apiBase,getToken,peekToken,getTokenGeneration,fetchRead,clock}={}){
  if(!enabled)return Object.freeze({enabled:false});
- if(!storage||['getItem','setItem'].some(k=>typeof storage[k]!=='function')||[getToken,peekToken,fetchRead,clock].some(f=>typeof f!=='function'))throw Error('ROUTE_READ_RUNTIME_NOT_READY');
+ if(!storage||['getItem','setItem'].some(k=>typeof storage[k]!=='function')||[getToken,peekToken,getTokenGeneration,fetchRead,clock].some(f=>typeof f!=='function'))throw Error('ROUTE_READ_RUNTIME_NOT_READY');
  const existing=instances.get(storage);
  if(existing){
-  if(existing.apiBase!==apiBase||existing.getToken!==getToken||existing.peekToken!==peekToken||existing.fetchRead!==fetchRead||existing.clock!==clock)throw Error('ROUTE_READ_RUNTIME_OWNER_CONFLICT');
+  if(existing.apiBase!==apiBase||existing.getToken!==getToken||existing.peekToken!==peekToken||existing.getTokenGeneration!==getTokenGeneration||existing.fetchRead!==fetchRead||existing.clock!==clock)throw Error('ROUTE_READ_RUNTIME_OWNER_CONFLICT');
   return existing.runtime;
  }
  let liveOwner=null,active=null,last=null,sequence=0,tail=Promise.resolve(),seenInProcess=false;
  const readAuth=()=>{try{return liveOwner?.getAuthSnapshot()??null;}catch{return null;}};
- const getCurrent=()=>{try{return active&&active.owner===liveOwner&&sameAuth(active.auth,readAuth())&&peekToken()===active.request.token?active.request:null;}catch{return null;}};
+ const getCurrent=()=>{try{return active&&active.owner===liveOwner&&sameAuth(active.auth,readAuth())&&peekToken()===active.request.token&&getTokenGeneration()===active.tokenEpoch?active.request:null;}catch{return null;}};
  const bridge=createRouteSessionBridge({enabled:true,apiBase,getToken,getAuthSnapshot:readAuth,getCurrent,fetchImpl:(url,options)=>{
   if(options?.method!=='GET'||options.body!==undefined)throw Error('GET_ONLY');
   return fetchRead(url,options);
@@ -47,22 +48,40 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
       try{
        if(!belongs(n,auth))return stale();const token=await getToken();
        if(!belongs(n,auth)||typeof token!=='string'||!token||peekToken()!==token)return stale();
+       const tokenEpoch=getTokenGeneration();if(!Number.isSafeInteger(tokenEpoch)||tokenEpoch<0)return stale();
        const request=Object.freeze({actorId:auth.actorId,role:auth.role,authEpoch:auth.epoch,vehicleId,range,token,sequence:n,tripId:null,matched:false});
-       active={owner,auth,request};
+       active={owner,auth,request,tokenEpoch};
        const marker=await storage.getItem(PROJECTION_SEEN_KEY);
-       if(marker!==null&&marker!=='1')return hold('PROJECTION_MARKER_UNKNOWN');
-       if(marker==='1')seenInProcess=true;
+       if(marker!==null&&![STICKY,UNRESOLVED].includes(marker))return hold('PROJECTION_MARKER_UNKNOWN');
+       if(marker===STICKY)seenInProcess=true;
        if(!getCurrent())return stale();
+       // Persist uncertainty BEFORE any eligible network read, including /me.
+       // If process dies or sticky write fails after seeing suppression, next
+       // process must not accept legacy based on the old empty marker.
+       if(marker===null){
+        if(seenInProcess)return hold('PROJECTION_MARKER_UNVERIFIED');
+        const beforeToken=await getToken();
+        if(beforeToken!==token||!getCurrent()||!belongs(n,auth))return stale();
+        try{await storage.setItem(PROJECTION_SEEN_KEY,UNRESOLVED);
+         if(await storage.getItem(PROJECTION_SEEN_KEY)!==UNRESOLVED)return hold('PROJECTION_MARKER_UNVERIFIED');
+        }catch{return hold('PROJECTION_MARKER_UNVERIFIED');}
+        const afterWrite=await getToken();
+        if(afterWrite!==token||!getCurrent()||!belongs(n,auth))return stale();
+       }
        const bound=await bridge.bind(request);
        if(bound.kind!=='session-bound')return hold('SESSION_UNVERIFIED');
        const t=bound.ticket,verified=await bridge.ordinary(request,t);
        if(verified.kind!=='verified')return verified.kind==='stale'?stale():hold(verified.code==='PROJECTION_CONTRACT_REGRESSED'?'PROJECTION_CONTRACT_REGRESSED':'PROJECTION_UNVERIFIED');
-       if(verified.routeProjectionContract==='legacy-v1'&&seenInProcess)return hold('PROJECTION_CONTRACT_REGRESSED');
-       if(verified.routeProjectionContract==='suppression-v1'){
+       // The disabled projected branch requires the suppression contract.
+       // Never clear unresolved history through a legacy response, even
+       // from this request. The default legacy UI is a separate unchanged path.
+       if(verified.routeProjectionContract==='legacy-v1')return hold('PROJECTION_CONTRACT_REGRESSED');
+       {
         seenInProcess=true;
-        if(marker!=='1'){
-         const saved=await bridge.admitLocal(request,t,()=>storage.setItem(PROJECTION_SEEN_KEY,'1'));
-         if(saved.kind!=='local-write-observed')return hold('PROJECTION_MARKER_UNVERIFIED');
+        if(marker!==STICKY){
+         if(await storage.getItem(PROJECTION_SEEN_KEY)!==UNRESOLVED)return hold('PROJECTION_MARKER_UNVERIFIED');
+         const saved=await bridge.admitLocal(request,t,()=>storage.setItem(PROJECTION_SEEN_KEY,STICKY));
+         if(saved.kind!=='local-write-observed'||await storage.getItem(PROJECTION_SEEN_KEY)!==STICKY)return hold('PROJECTION_MARKER_UNVERIFIED');
         }
        }
        // Never infer admin/no-pending eligibility from ordinary flags alone.
@@ -85,5 +104,5 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
    });
   }
  });
- instances.set(storage,{apiBase,getToken,peekToken,fetchRead,clock,runtime});return runtime;
+ instances.set(storage,{apiBase,getToken,peekToken,getTokenGeneration,fetchRead,clock,runtime});return runtime;
 }

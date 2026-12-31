@@ -10,7 +10,7 @@ export function createRouteAuthEpoch(){
  const confirm=(lease,user)=>{
   if(lease!==epoch||epoch<=0)return false;
   if(!uuid(user?.uid)||!roles.includes(user?.role)||user.disabled!==false){profile=null;notify();return false;}
-  if(profile&&(profile.actorId!==user.uid||profile.role!==user.role)){profile=null;return false;}
+  if(profile&&(profile.actorId!==user.uid||profile.role!==user.role)){begin();return false;}
   profile=Object.freeze({actorId:user.uid,role:user.role});notify();return true;
  };
  const snapshot=()=>Object.freeze({epoch,verified:profile!==null,actorId:profile?.actorId??null,role:profile?.role??null});
