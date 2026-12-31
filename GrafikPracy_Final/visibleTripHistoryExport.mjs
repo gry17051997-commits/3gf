@@ -58,11 +58,14 @@ const allowed=file=>file?.ok===true&&file.scope==='visible_subset'&&file.complet
 // Explicit click only. Recheck the UI's current authorization/context around
 // every awaited native step. A file already created/written by the OS cannot
 // be retracted; never delete user content or silently fall back to sharing.
-export async function saveVisibleTripHistoryFile({file,platform,authorize,fileSystem,web}={}){
-  if(!allowed(file)||typeof authorize!=='function')return outcome('invalid');
+export async function saveVisibleTripHistoryFile({file,platform,authorize,authorizeFresh,fileSystem,web}={}){
+  if(!allowed(file)||typeof authorize!=='function'||authorizeFresh!==undefined&&typeof authorizeFresh!=='function')return outcome('invalid');
+  // Optional projected-history server evidence guard. Legacy callers keep
+  // their original synchronous checks; no new await/request on that path.
+  const fresh=async()=>authorize()===true&&await authorizeFresh()===true&&authorize()===true;
   let created=false;
   try{
-    if(!authorize())return outcome('stale');
+    if(authorizeFresh?(!await fresh()||authorize()!==true):!authorize())return outcome('stale');
     if(platform==='android'){
       const saf=fileSystem?.StorageAccessFramework;
       if(typeof saf?.requestDirectoryPermissionsAsync!=='function'||typeof saf.createFileAsync!=='function'||
@@ -70,10 +73,11 @@ export async function saveVisibleTripHistoryFile({file,platform,authorize,fileSy
       const permission=await saf.requestDirectoryPermissionsAsync();
       if(!authorize())return outcome('stale');
       if(!permission?.granted||typeof permission.directoryUri!=='string'||!permission.directoryUri)return outcome('cancelled');
+      if(authorizeFresh&&(!await fresh()||authorize()!==true))return outcome('stale');
       const uri=await saf.createFileAsync(permission.directoryUri,file.fileName.slice(0,-4),'text/csv');
       if(typeof uri!=='string'||!uri)return outcome('failed');
       created=true;
-      if(!authorize())return outcome('stale',{fileCreated:true});
+      if(authorizeFresh?(!await fresh()||authorize()!==true):!authorize())return outcome('stale',{fileCreated:true});
       await saf.writeAsStringAsync(uri,file.csv,{encoding:'utf8'});
       return outcome(authorize()?'saved':'saved-context-changed',{fileCreated:true});
     }
@@ -85,7 +89,7 @@ export async function saveVisibleTripHistoryFile({file,platform,authorize,fileSy
       let anchor;
       try{
         anchor=doc.createElement('a');anchor.href=href;anchor.download=file.fileName;doc.body.appendChild(anchor);
-        if(!authorize())return outcome('stale');
+        if(authorizeFresh?!await fresh():!authorize())return outcome('stale');
         anchor.click();
         return outcome('download-requested');
       }finally{

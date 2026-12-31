@@ -2,7 +2,7 @@ import {claimExclusiveRouteJournalOwner} from './routeCommandRecovery.mjs';
 import {createRouteSessionBridge} from './routeSessionBridge.mjs';
 import {PROJECTED_ROUTE_READ_ENABLED} from './routeReadTransport.mjs';
 // Actual GET-only mounted owner. No fake mutation/controller import, POST,
-// export, command or physical clear in this slice. Storage markers are nonsensitive.
+// command or physical clear in this slice. Storage markers are nonsensitive.
 export const PROJECTION_SEEN_KEY='3gf-suppression-projection-seen-v1';
 const STICKY='1',UNRESOLVED='pending-v1';
 const instances=new WeakMap();
@@ -11,6 +11,13 @@ const stale=()=>result('stale'),hold=code=>result('unavailable',{code});
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const trip=v=>typeof v==='string'&&/^trip-[1-9][0-9]{0,18}$/.test(v)&&BigInt(v.slice(5))<=9223372036854775807n;
 const clockAge=(a,b)=>a&&b&&Number.isFinite(a.wall)&&Number.isFinite(a.mono)&&Number.isFinite(b.wall)&&Number.isFinite(b.mono)&&b.wall>=a.wall&&b.mono>=a.mono?Math.max(b.wall-a.wall,b.mono-a.mono):Infinity;
+const sameProjection=(a,b)=>{
+ if(a===b)return true;
+ if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+ if(Array.isArray(a))return a.length===b.length&&a.every((x,i)=>sameProjection(x,b[i]));
+ const keys=Object.keys(a);return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&sameProjection(a[k],b[k]));
+};
+const neutral=p=>p?.routeCommandPending===false&&p?.routeReviewRequired===false;
 const validAuth=a=>a?.verified===true&&Number.isSafeInteger(a.epoch)&&a.epoch>0&&uuid(a.actorId)&&['admin','employee','locator','guest'].includes(a.role);
 const sameAuth=(a,b)=>validAuth(a)&&validAuth(b)&&a.epoch===b.epoch&&a.actorId===b.actorId&&a.role===b.role;
 const key=r=>'3gf-route-command-v1:'+r.actorId+':'+r.vehicleId;
@@ -91,13 +98,19 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
        let commandState=verified.projection.routeReviewRequired?'review':verified.projection.routeCommandPending?'pending':'unknown';
        const journal=await storage.getItem(key(request));
        if(journal!==null&&commandState==='unknown')commandState='recovery-required';
-       if(!detail&&verified.routeProjectionContract==='suppression-v1'&&auth.role==='admin'){
+       let exportCandidate=false;
+       if(!detail&&auth.role==='admin'){
         const cap=await bridge.capability(request,t);
         if(cap.kind==='capability-verified'&&cap.pending)commandState=commandState==='review'?'review':'pending';
+        exportCandidate=neutral(verified.projection)&&journal===null&&cap.kind==='capability-verified'&&cap.pending===false;
+       }else if(!detail&&neutral(verified.projection)&&journal===null){
+        const decision=await bridge.authorizeNeutralRead(request,t,verified);
+        exportCandidate=decision.kind==='neutral-read-authorized';
        }
+       if(exportCandidate)commandState='neutral';
        const afterToken=await getToken();
        if(afterToken!==token||!belongs(n,auth)||!getCurrent()||!bridge.isCurrent(request,t))return stale();
-       const out=result('verified',{view:detail?'detail':'list',projection:verified.projection,routeProjectionContract:verified.routeProjectionContract,requestedRange:request.range,commandState,...(detail?{listWitness:detail.listWitness}:{})});
+       const out=result('verified',{view:detail?'detail':'list',projection:verified.projection,routeProjectionContract:verified.routeProjectionContract,requestedRange:request.range,commandState,exportCandidate,...(detail?{listWitness:detail.listWitness}:{})});
        last={result:out,ticket:t};return out;
       }catch{return belongs(n,auth)?hold('ROUTE_READ_UNAVAILABLE'):stale();}
      });
@@ -107,6 +120,40 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
     close(){if(liveOwner===owner){reset();liveOwner=null;}},
     current:currentEvidence,
     read:(vehicleId,range)=>requestRead(vehicleId,range),
+    verifyExport(evidence){
+     if(!currentEvidence(evidence)||evidence.view!=='list'||evidence.exportCandidate!==true)return Promise.resolve(false);
+     const origin=last,{request}=active,t=origin.ticket;
+     const still=()=>last===origin&&currentEvidence(evidence);
+     const deny=()=>{if(still())reset();return false;};
+     return run(async()=>{
+      try{
+       if(!still())return false;
+       if(await storage.getItem(PROJECTION_SEEN_KEY)!==STICKY||await storage.getItem(key(request))!==null||!still())return deny();
+       let cap=null;
+       if(request.role==='admin'){
+        cap=await bridge.capability(request,t);
+        if(!still()||cap.kind!=='capability-verified'||cap.pending!==false)return deny();
+       }
+       // Never export a newly fetched unseen list. Reissue current scoped
+       // primary projection and compare the entire immutable DTO including
+       // flags and exact order; any difference invalidates the old evidence.
+       const verified=await bridge.ordinary(request,t);
+       if(!still()||verified.kind!=='verified'||verified.routeProjectionContract!=='suppression-v1'||verified.requestedRange!==request.range||
+         !neutral(verified.projection)||!sameProjection(verified.projection,evidence.projection))return deny();
+       if(request.role==='admin'){
+        if(await storage.getItem(key(request))!==null||!still())return deny();
+        const after=await bridge.capability(request,t);
+        if(!still()||after.kind!=='capability-verified'||after.pending!==false||after.mode!==cap.mode||after.gateRevision!==cap.gateRevision)return deny();
+       }else{
+        const decision=await bridge.authorizeNeutralRead(request,t,verified);
+        if(!still()||decision.kind!=='neutral-read-authorized')return deny();
+       }
+       if(await storage.getItem(key(request))!==null||!still())return deny();
+       const token=await getToken();
+       return token===request.token&&still()||deny();
+      }catch{return deny();}
+     });
+    },
     detail(evidence,tripId){
      // The actual detail endpoint has no range field/query. Bind it to a
      // currently branded, verified selected-range list membership instead.

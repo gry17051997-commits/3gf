@@ -9,6 +9,8 @@ import * as actualHistory from '../historyEvidence.js';
 import * as actualMap from '../tripMapHtml.js';
 import * as actualStops from '../validTripStops.js';
 import * as actualWarehouse from '../warehouseLocations.js';
+import * as actualFilters from '../tripHistoryFilters.js';
+import * as actualExport from '../visibleTripHistoryExport.mjs';
 const actorId='10000000-0000-0000-0000-000000000001',vehicleId='20000000-0000-0000-0000-000000000002',other='30000000-0000-0000-0000-000000000003';
 const user={uid:actorId,role:'employee',disabled:false,email:'fixture',displayName:'Fixture',personKey:'fixture'};
 const list={vehicleId,registration:'FIXTURE',name:null,routeProjectionContract:'suppression-v1',range:'recent',routeCommandPending:false,routeReviewRequired:false,trips:[],warehouseStops:[]};
@@ -79,23 +81,23 @@ test('actual apiClient login/logout invalidate synchronous route token without c
  wait.resolve();assert.deepEqual(await login,user);assert.equal(data.get('3gf-api-token-v1'),'new');assert.equal(await out.apiRouteExpectedToken(),'new');
  const logout=out.apiLogout();assert.equal(out.apiRouteCurrentToken(),null);await logout;assert.equal(await out.apiRouteExpectedToken(),null);assert.equal(data.has('3gf-api-token-v1'),false);
 });
-function mountPanel(f,initialTripId=''){
+function mountPanel(f,initialTripId='',extra={}){
  const source=readFileSync(new URL('../MountedProjectedHistoryPanel.js',import.meta.url),'utf8'),out={},cells=[],effects=[];let cursor=0;
  const deps=(a,b)=>a&&b&&a.length===b.length&&a.every((x,i)=>Object.is(x,b[i]));
  const react={useState(value){const i=cursor++;if(!(i in cells))cells[i]=value;return [cells[i],v=>{cells[i]=typeof v==='function'?v(cells[i]):v;}]},useRef(value){const i=cursor++;return cells[i]??={current:value}},
  useEffect(fn,d){const i=cursor++,old=cells[i];if(!deps(old?.deps,d)){cells[i]={deps:d,effect:true};effects.push(()=>{old?.cleanup?.();cells[i].cleanup=fn()})}},createElement(type,props,...children){return {type,props:props||{},children}},Fragment:'Fragment'};
- const native={Text:'Text',View:'View',TouchableOpacity:'TouchableOpacity'};
- const runtimeFactory=()=>f.runtime,props={vehicleId,vehicleRegistration:'FIXTURE',initialTripId,getRouteAuthSnapshot:f.auth.snapshot,subscribeRouteAuth:f.auth.subscribe,runtimeFactory,subscribeToken:f.authority.subscribe};
- new Function('exports','require','setInterval','clearInterval',compile(source))(out,n=>n==='react'?react:n==='react-native'?native:n==='./mountedRouteReadRuntime'?{mountedRouteReadRuntime:runtimeFactory}:n==='./ReadOnlyProjectedTripDetail'?'ReadOnlyProjectedTripDetail':{subscribeRouteExpectedToken:f.authority.subscribe},()=>1,()=>{});
+ const native={Text:'Text',View:'View',TouchableOpacity:'TouchableOpacity',Platform:{OS:'android'}};
+ const runtimeFactory=()=>f.runtime,props={vehicleId,vehicleRegistration:'FIXTURE',initialTripId,getRouteAuthSnapshot:f.auth.snapshot,subscribeRouteAuth:f.auth.subscribe,runtimeFactory,subscribeToken:f.authority.subscribe,viewNow:()=>Date.parse('2026-01-03T12:00:00Z'),...extra};
+ new Function('exports','require','setInterval','clearInterval',compile(source))(out,n=>n==='react'?react:n==='react-native'?native:n==='./mountedRouteReadRuntime'?{mountedRouteReadRuntime:runtimeFactory}:n==='./ReadOnlyProjectedTripDetail'?'ReadOnlyProjectedTripDetail':n==='./tripHistoryFilters'?actualFilters:n==='./historyEvidence.js'?actualHistory:n==='./visibleTripHistoryExport.mjs'?actualExport:n==='expo-file-system/legacy'?{}:{subscribeRouteExpectedToken:f.authority.subscribe},()=>1,()=>{});
  const render=()=>{cursor=0;const tree=out.default(props);effects.splice(0).forEach(fn=>fn());return tree};
  const textOf=n=>Array.isArray(n)?n.map(textOf).join(' '):n&&typeof n==='object'?textOf(n.children):typeof n==='string'||typeof n==='number'?String(n):'';
  const flatten=n=>Array.isArray(n)?n.flatMap(flatten):n&&typeof n==='object'?[n,...n.children.flatMap(flatten)]:[];
  return {render,textOf,detail:tree=>flatten(tree).find(n=>n.type==='ReadOnlyProjectedTripDetail'),button:(tree,label)=>flatten(tree).find(n=>n.type==='TouchableOpacity'&&textOf(n).includes(label)),unmount:()=>{for(const c of cells)if(c?.effect)c.cleanup?.()}};
 }
-test('actual mounted projected panel uses verified GET and clears confirmed empty on auth invalidation; no export/mutation controls',async()=>{
+test('actual mounted projected panel uses verified GET and clears confirmed empty on auth invalidation; empty export disabled',async()=>{
  const f=fixture(),h=mountPanel(f);h.render();
  for(let i=0;i<6;i++)await tick();
- const verified=h.textOf(h.render());assert.match(verified,/Brak przejazdów w potwierdzonym zakresie/);assert.doesNotMatch(verified,/WYCZYŚĆ HISTORIĘ|ZAPISZ CSV/);
+ const tree=h.render(),verified=h.textOf(tree);assert.match(verified,/Brak przejazdów w potwierdzonym zakresie/);assert.doesNotMatch(verified,/WYCZYŚĆ HISTORIĘ/);assert.equal(h.button(tree,'ZAPISZ WIDOCZNE PRZEJAZDY CSV').props.disabled,true);
  f.auth.invalidate();const stale=h.textOf(h.render());assert.doesNotMatch(stale,/Brak przejazdów w potwierdzonym zakresie/);assert.match(stale,/Nie potwierdzono aktualnej historii/);h.unmount();
 });
 
@@ -288,4 +290,97 @@ test('original witness rollback observed after marker read denies /me even befor
  const wait=deferred(),original=f.storage.getItem;f.storage.getItem=async k=>{if(k===PROJECTION_SEEN_KEY)await wait.promise;return original(k)};
  const opening=lease.detail(history,tripId);for(let i=0;i<5;i++)await tick();f.advance(-1000);wait.resolve();
  assert.notEqual((await opening).kind,'verified');assert.equal(f.calls.filter(([url])=>url.endsWith('/me')).length,1);assert.equal(f.calls.filter(([url])=>url.includes('/trips/')).length,0);
+});
+
+function fileFixture({picker=null,create=null,write=null}={}){
+ const calls=[],writes=[];
+ const fileSystem={StorageAccessFramework:{
+  requestDirectoryPermissionsAsync:async()=>{calls.push('picker');return picker?picker.promise:{granted:true,directoryUri:'fixture-folder'}},
+  createFileAsync:async(...a)=>{calls.push('create');return create?create.promise:'fixture-file'},
+  writeAsStringAsync:async(uri,csv,options)=>{calls.push('write');writes.push({uri,csv,options});if(write)await write.promise}
+ }};
+ return {fileSystem,calls,writes};
+}
+async function renderSettled(h,n=10){let tree=h.render();for(let i=0;i<n;i++)await tick();return h.render();}
+const exportButton=(h,tree)=>h.button(tree,'ZAPISZ WIDOCZNE PRZEJAZDY CSV');
+function exportFixture(role='employee'){
+ const f=fixture({role}),first={...route,driverKey:'P',driverName:'Fixture A',shiftNumber:1,startWarehouse:'=FIXTURE_A',endWarehouse:'PNT A'},second={...route,id:'trip-2',driverKey:'M',driverName:'Fixture B',shiftNumber:2,startWarehouse:'UNICO',endWarehouse:'DC2'};
+ f.list({...list,trips:[first,second]});return f;
+}
+test('mounted nonadmin filtered CSV exports only rendered trip, re-verifies after picker and create with no admin capability',async()=>{
+ const f=exportFixture(),fs=fileFixture(),h=mountPanel(f,'',{exportFileSystem:fs.fileSystem,exportPlatform:'android'});
+ let tree=await renderSettled(h);assert.match(h.textOf(tree),/Przejazdy w potwierdzonym zakresie: 2/);
+ h.button(tree,'Paweł').props.onPress();tree=h.render();h.button(tree,'Zmiana I').props.onPress();tree=h.render();
+ assert.match(h.textOf(tree),/Przejazdy w potwierdzonym zakresie: 1/);
+ const button=exportButton(h,tree);assert.equal(button.props.disabled,false);
+ const writing=button.props.onPress();button.props.onPress();await writing;
+ assert.deepEqual(fs.calls,['picker','create','write']);assert.equal(fs.writes.length,1);const csv=fs.writes[0].csv;
+ assert.match(csv,/wybrany kierowca/);assert.match(csv,/I zmiana/);assert.match(csv,/'=FIXTURE_A/);assert.doesNotMatch(csv,/UNICO|trip-1|trip-2|fixture-secret|51\.01/);
+ assert.equal(f.calls.filter(([url])=>url.includes('/trips?range=recent')).length,4);assert.ok(f.calls.every(([url])=>!url.includes('/route-commands/')));
+ assert.match(h.textOf(h.render()),/Zapisano CSV/);h.unmount();
+});
+test('mounted SAF picker stale filter, token generation, remote pending/review or own journal deny before file creation',async()=>{
+ for(const mode of ['filter','token','pending','review','journal','changed-row']){
+  const f=exportFixture(),picker=deferred(),fs=fileFixture({picker}),h=mountPanel(f,'',{exportFileSystem:fs.fileSystem});
+  const tree=await renderSettled(h),task=exportButton(h,tree).props.onPress();for(let i=0;i<8;i++)await tick();
+  assert.deepEqual(fs.calls,['picker'],mode);
+  if(mode==='filter')h.button(h.render(),'Paweł').props.onPress();
+  if(mode==='token'){f.rotate('fixture-secret');await f.authority.read();}
+  if(mode==='pending')f.list({...list,trips:[route],routeCommandPending:true});
+  if(mode==='review')f.list({...list,trips:[route],routeReviewRequired:true});
+  if(mode==='journal')f.backing.set('3gf-route-command-v1:'+actorId+':'+vehicleId,'unresolved');
+  if(mode==='changed-row')f.list({...list,trips:[route]});
+  picker.resolve({granted:true,directoryUri:'fixture-folder'});await task;
+  assert.deepEqual(fs.calls,['picker'],mode);assert.equal(fs.writes.length,0);assert.match(h.textOf(h.render()),/Nie zapisano danych/,mode);h.unmount();
+ }
+});
+test('stale after SAF creates possible empty artifact; no content write or deletion',async()=>{
+ const f=exportFixture(),created=deferred(),fs=fileFixture({create:created}),h=mountPanel(f,'',{exportFileSystem:fs.fileSystem});
+ const tree=await renderSettled(h),task=exportButton(h,tree).props.onPress();for(let i=0;i<10;i++)await tick();
+ assert.deepEqual(fs.calls,['picker','create']);f.rotate('fixture-secret');await f.authority.read();created.resolve('fixture-file');await task;
+ assert.deepEqual(fs.calls,['picker','create']);assert.equal(fs.writes.length,0);assert.match(h.textOf(h.render()),/mógł utworzyć pusty plik/);h.unmount();
+});
+test('admin export exact current neutral bracket rejects monotonic gate change despite identical projected list',async()=>{
+ const f=exportFixture('admin'),lease=f.runtime.attach(f.auth.snapshot),history=await lease.read(vehicleId,'recent');assert.ok(history.exportCandidate);
+ const wait=deferred();f.wait(wait);const verify=lease.verifyExport(history);for(let i=0;i<5;i++)await tick();
+ f.cap({vehicleId,range:'recent',contract:'opaque-v1',mode:'active',canMutate:true,canRecover:true,pending:false,gateRevision:'4'});wait.resolve(history.projection?{...history.projection,routeProjectionContract:'suppression-v1',range:'recent'}:list);
+ assert.equal(await verify,false);assert.equal(lease.current(history),false);
+});
+test('captured old export callback after detail starts cannot create file; pending/review empty is not exportable',async()=>{
+ const f=exportFixture(),fs=fileFixture(),h=mountPanel(f,'',{exportFileSystem:fs.fileSystem});const tree=await renderSettled(h),old=exportButton(h,tree);
+ f.detail(detail);h.button(tree,'Zakończona').props.onPress();await old.props.onPress();assert.equal(fs.calls.length,0);h.unmount();
+ for(const flag of ['routeCommandPending','routeReviewRequired']){
+  const f2=exportFixture(),fs2=fileFixture();f2.list({...list,trips:[route],[flag]:true});
+  const h2=mountPanel(f2,'',{exportFileSystem:fs2.fileSystem});const t=await renderSettled(h2);assert.equal(exportButton(h2,t).props.disabled,true);await exportButton(h2,t).props.onPress();assert.equal(fs2.calls.length,0);h2.unmount();
+ }
+});
+test('WWW optional async freshness guard runs before download click, stale leaves no download',async()=>{
+ const formatted=actualExport.formatVisibleTripHistoryCsv({rows:[route],vehicleId,filters:{historyRange:'recent',periodFilter:'all',driverFiltered:false,shiftFilter:''},exportedAtMs:Date.parse('2026-01-03T12:00:00Z')});
+ for(const stale of [false,true]){
+  let checks=0,clicks=0,revokes=0;const anchor={click:()=>clicks++,remove(){}};
+  const web={document:{body:{appendChild(){}},createElement:()=>anchor},URL:{createObjectURL:()=>'blob:fixture',revokeObjectURL:()=>revokes++},Blob:class{},setTimeout:fn=>fn()};
+  const saved=await actualExport.saveVisibleTripHistoryFile({file:formatted,platform:'web',authorize:()=>true,authorizeFresh:async()=>++checks===1||!stale,web});
+  assert.equal(saved.status,stale?'stale':'download-requested');assert.equal(clicks,stale?0:1);assert.equal(revokes,1);assert.equal(checks,2);
+ }
+});
+
+test('filter change before rerender and during picker freshness await vetoes captured export callback',async()=>{
+ const f=exportFixture(),picker=deferred(),fs=fileFixture({picker}),h=mountPanel(f,'',{exportFileSystem:fs.fileSystem});
+ const tree=await renderSettled(h),old=exportButton(h,tree);h.button(tree,'Paweł').props.onPress();await old.props.onPress();assert.equal(fs.calls.length,0);
+ const selected=h.render(),task=exportButton(h,selected).props.onPress();for(let i=0;i<8;i++)await tick();assert.deepEqual(fs.calls,['picker']);
+ const wait=deferred();f.wait(wait);picker.resolve({granted:true,directoryUri:'fixture-folder'});
+ for(let i=0;i<5;i++)await tick();h.button(h.render(),'Wszyscy').props.onPress();wait.resolve({...list,trips:frozenTrips(f)});
+ await task;assert.deepEqual(fs.calls,['picker']);assert.equal(fs.writes.length,0);h.unmount();
+ function frozenTrips(f){return [{...route,driverKey:'P',driverName:'Fixture A',shiftNumber:1,startWarehouse:'=FIXTURE_A',endWarehouse:'PNT A'},{...route,id:'trip-2',driverKey:'M',driverName:'Fixture B',shiftNumber:2,startWarehouse:'UNICO',endWarehouse:'DC2'}]}
+});
+test('successful write followed by context loss is honestly saved-context-changed, not rollback or deletion',async()=>{
+ const f=exportFixture(),writing=deferred(),fs=fileFixture({write:writing}),h=mountPanel(f,'',{exportFileSystem:fs.fileSystem});
+ const tree=await renderSettled(h),task=exportButton(h,tree).props.onPress();for(let i=0;i<12;i++)await tick();
+ assert.deepEqual(fs.calls,['picker','create','write']);assert.equal(fs.writes.length,1);f.rotate('fixture-secret');await f.authority.read();writing.resolve();await task;
+ assert.match(h.textOf(h.render()),/Plik zapisano, ale kontekst zmienił się/);assert.equal(fs.writes.length,1);h.unmount();
+});
+test('admin neutral export proof requires exact bracket and remains current on unchanged verified projection',async()=>{
+ const f=exportFixture('admin'),lease=f.runtime.attach(f.auth.snapshot),history=await lease.read(vehicleId,'recent');assert.ok(history.exportCandidate);
+ assert.equal(await lease.verifyExport(history),true);assert.equal(lease.current(history),true);
+ assert.equal(f.calls.filter(([url])=>url.includes('/route-commands/capability?')).length,3);
 });
