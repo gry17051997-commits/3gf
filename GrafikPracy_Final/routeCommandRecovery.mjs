@@ -35,6 +35,13 @@ function validCommand(c,r,id){
   o.ok===true&&o.vehicleId===r.vehicleId&&o.tripId===c.tripId&&(c.kind==='hide'?o.id===c.id&&o.revision==='1'&&o.restored===false:o.revision==='2'&&o.restored===true);
  return exact(o,['error'])&&terminalErrors.has(o.error)&&(c.state==='cancelled')===(o.error==='ROUTE_COMMAND_CANCELLED');
 }
+// Strict response helper for the isolated fake mutation adapter.
+export function readOwnCommandReceipt(response,scope,{commandId,tripId,kind,range:expectedRange}){
+ const body=response?.body;
+ if(!validScope(scope)||!uuid(commandId)||!trip(tripId)||!range(expectedRange)||!['hide','restore'].includes(kind)||response?.status!==200||!exact(body,['command'])||!validCommand(body.command,scope,commandId)||
+  body.command.tripId!==tripId||body.command.kind!==kind||body.command.range!==expectedRange)return null;
+ return snapshot(body.command);
+}
 // Management handles are accepted only in the ephemeral response, never in the
 // journal or recovery status. A new session/key rotation can recover by status.
 const handle=/^v1\.([0-9]{13})\.[0-9a-f]{64}$/;
@@ -92,8 +99,9 @@ export function createRouteCommandRecovery({storage,getCurrent,getToken,requestJ
   recordIntent:(request,commandId,tripId)=>run(request,async r=>{
    if(!uuid(commandId)||!trip(tripId))return hold();
    const v=await read(r);if(v.stale||!current(r))return stale();if(v.failed)return hold();
-   if(v.journal)return v.journal.commandId===commandId&&v.journal.tripId===tripId?result('journal-held',{journal:v.journal}):hold();
-   return write(r,record(r,commandId,tripId,'uncertain'));
+   if(v.journal)return v.journal.commandId===commandId&&v.journal.tripId===tripId?result('journal-held',{journal:v.journal,created:false}):hold();
+   const w=await write(r,record(r,commandId,tripId,'uncertain'));
+   if(!current(r))return stale();return w.kind==='journal-held'?result('journal-held',{journal:w.journal,created:true}):w;
   }),
   recover:request=>run(request,async r=>{
    const v=await read(r);if(v.stale||!current(r))return stale();if(v.failed)return hold();
