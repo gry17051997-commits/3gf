@@ -8,6 +8,7 @@ import TripHistoryPanel from './TripHistoryPanel';
 import {getWarehouseLocations} from './warehouseLocations';
 import {isNewerVersion} from './appUpdateVersion';
 import {buildLiveMapHtml} from './liveMapHtml';
+import WebLiveVehicleMap from './WebLiveVehicleMap';
 import {AuthButton,AuthCaption,AuthCard,AuthField,AuthHeader,AuthMessage,AuthScreen} from './ui/AuthComponents';
 import {getPinFieldErrors} from './ui/authFieldErrors';
 
@@ -600,7 +601,7 @@ export default function TelematicsApp(){
       {vehicles.length>0&&<View style={{flexDirection:'row',flexWrap:'wrap',marginTop:10}}>{vehicles.map(v=><TouchableOpacity key={v.id} accessibilityRole="button" accessibilityState={{selected:String(selectedVehicle?.id)===String(v.id)}} onPress={()=>setSelectedVehicleId(String(v.id))} style={[styles.pill,{minHeight:44,maxWidth:'100%',justifyContent:'center'},String(selectedVehicle?.id)===String(v.id)&&styles.selected]}><Text style={styles.buttonText}>{v.registration||v.name||v.id}</Text></TouchableOpacity>)}</View>}
       {selectedVehicle?<><Text style={styles.text}>{selectedVehicle.registration||selectedVehicle.name||'Pojazd'} · {selectedVehicle.speed==null?'brak prędkości':Math.round(Number(selectedVehicle.speed)*3.6)+' km/h'}</Text>
         <Text style={styles.muted}>{hasPosition?latitude.toFixed(5)+', '+longitude.toFixed(5):'Brak odebranej pozycji GPS'}{ageMinutes!==null?' · '+ageMinutes+' min temu':''}</Text>
-        <View style={styles.map}>{Platform.OS==='web'?<iframe title="Mapa 3gf" srcDoc={MAP_HTML} style={{width:'100%',height:'100%',border:0}}/>:<WebView key={'vehicle-map-'+String(selectedVehicle.id)} ref={mapRef} originWhitelist={['*']} source={{html:MAP_HTML}} javaScriptEnabled domStorageEnabled onLoadEnd={()=>setMapReady(true)} onError={()=>setMapReady(false)} style={{flex:1,width:'100%',alignSelf:'stretch',backgroundColor:'#0d131d'}}/>}</View>
+        <View style={styles.map}>{Platform.OS==='web'?<WebLiveVehicleMap key={'web-vehicle-map-'+String(selectedVehicle.id)} html={MAP_HTML} latitude={selectedVehicle.latitude} longitude={selectedVehicle.longitude}/>:<WebView key={'vehicle-map-'+String(selectedVehicle.id)} ref={mapRef} originWhitelist={['*']} source={{html:MAP_HTML}} javaScriptEnabled domStorageEnabled onLoadEnd={()=>setMapReady(true)} onError={()=>setMapReady(false)} style={{flex:1,width:'100%',alignSelf:'stretch',backgroundColor:'#0d131d'}}/>}</View>
       </>:<Text style={[styles.muted,{marginTop:8}]}>{loading?'Pobieranie danych pojazdów…':'Brak przypisanego pojazdu lub brak dostępu do lokalizacji. Możesz odświeżyć dane.'}</Text>}
     </View>
 
