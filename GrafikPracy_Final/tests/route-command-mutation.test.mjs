@@ -87,10 +87,27 @@ test('storage failure blocks reserve dispatch, role/clock rechecked after storag
 });
 
 test('final transport-admission freshness after token await blocks expired confirmation; malformed input fails closed',async()=>{
- const h=harness();let afterWrite=false,reads=0;
+ const h=harness();let afterWrite=false,afterFinalCapability=false,reads=0;
  const storage={...h.storage,setItem:async(k,v)=>{await h.storage.setItem(k,v);afterWrite=true}};
- const a=createFakeRouteCommandMutation({...h.deps,storage,getToken:async()=>{if(afterWrite&&++reads===3)h.advance(30000);return req.token}});
+ const a=createFakeRouteCommandMutation({...h.deps,storage,requestJson:async x=>{const response=await h.deps.requestJson(x);if(afterWrite&&x.path.includes('/capability?'))afterFinalCapability=true;return response},getToken:async()=>{if(afterFinalCapability&&++reads===4)h.advance(30000);return req.token}});
  const s=await selection(h,a);
  for(const input of [null,{}, {action:'reserve',confirmation:reserve,commandId,tripId,selection:s,extra:true},{action:'__proto__',confirmation:{},commandId,tripId}])assert.equal(a.confirm(req,input),null);
- assert.equal((await a.mutate(req,confirm(a,'reserve',s))).kind,'reconcile-required');assert.equal(h.writes.length,1);assert.equal(posts(h).length,0);assert.equal(reads>=3,true);
+ assert.equal((await a.mutate(req,confirm(a,'reserve',s))).kind,'reconcile-required');assert.equal(h.writes.length,1);assert.equal(posts(h).length,0);assert.equal(reads,4);
+});
+
+test('late capability revocation during durable reserve journal write retains intent with zero POST',async()=>{
+ const h=harness(),storage={...h.storage,setItem:async(k,v)=>{await h.storage.setItem(k,v);h.setCap(ok({vehicleId,range:'recent',routeCommands:'revoked'}))}};
+ const a=createFakeRouteCommandMutation({...h.deps,storage}),s=await selection(h,a);
+ assert.equal((await a.mutate(req,confirm(a,'reserve',s))).kind,'reconcile-required');
+ assert.equal(h.writes.length,1);assert.equal(JSON.parse(h.writes[0][1]).stage,'uncertain');assert.equal(posts(h).length,0);
+});
+for(const action of ['execute','cancel'])test('late capability revocation after own pending GET blocks explicit '+action+', no POST',async()=>{
+  const h=harness(),a=h.create(),s=await selection(h,a);assert.equal((await a.mutate(req,confirm(a,'reserve',s))).kind,'pending-observed');
+  const before=posts(h).length;
+  const b=createFakeRouteCommandMutation({...h.deps,requestJson:async x=>{
+   const response=await h.deps.requestJson(x);
+   if(x.method==='GET'&&x.path.endsWith('/'+commandId))h.setCap(ok({vehicleId,range:'recent',routeCommands:'revoked'}));
+   return response;
+  }});
+  assert.equal((await b.mutate(req,confirm(b,action))).kind,'reconcile-required');assert.equal(posts(h).length,before);assert.equal(h.writes.length,1);
 });

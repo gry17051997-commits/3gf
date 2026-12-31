@@ -112,7 +112,10 @@ export function createFakeRouteCommandMutation({fixtureOnly=false,storage,getCur
      if(p.kind!=='own-pending'||p.command.id!==c.commandId||p.command.tripId!==c.tripId||p.command.range!==r.range)return hold();
      kind=p.command.kind;commandRange=p.command.range;body={confirmation:confirmations[c.action]};
     }
-    if(!stillFresh()||!await guard(r)||!stillFresh())return hold();
+    // Admission may have awaited durable storage or an own-pending status.
+    // Re-fetch the exact scoped capability before any POST; a revoked or
+    // unavailable capability retains the journal and never retries.
+    if(!stillFresh()||!await capability(r)||!stillFresh()||!await guard(r)||!stillFresh())return hold();
     const got=await send(r,root(r)+'/'+c.commandId+'/'+c.action,'POST',body,stillFresh);
     if(got.stale||!current(r))return stale();if(got.failed)return hold();
     const receipt=readOwnCommandReceipt(got.response,r,{commandId:c.commandId,tripId:c.tripId,kind,range:commandRange});
