@@ -176,6 +176,14 @@ export function createRouteSessionBridge({enabled=PROJECTED_ROUTE_READ_ENABLED,a
    return receipt?result('command-status-observed',{receipt}):fail('COMMAND_STATUS_UNVERIFIED');
   },
   isCurrent:(request,ticket)=>validRequest(request)&&!!getBinding(ticket,request),
+  // Export only the remaining original binding clock budget, not token,
+  // identity or a new lease. A child detail must not reset its list TTL.
+  bindingBudget:(request,ticket)=>{
+   if(!validRequest(request))return null;
+   const b=getBinding(ticket,request);if(!b)return null;
+   const remaining=b.budget-elapsed(b.received,b.lastClock);
+   return remaining>0?Object.freeze({wall:b.lastClock.wall,mono:b.lastClock.mono,remaining}):null;
+  },
   // Only for the exclusive local journal owner. Re-check expected token
   // after its final exact record reread; no await between final synchronous
   // current authority and calling the storage operation.

@@ -24,7 +24,7 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
  }
  let liveOwner=null,active=null,last=null,sequence=0,tail=Promise.resolve(),seenInProcess=false;
  const readAuth=()=>{try{return liveOwner?.getAuthSnapshot()??null;}catch{return null;}};
- const getCurrent=()=>{try{return active&&active.owner===liveOwner&&sameAuth(active.auth,readAuth())&&peekToken()===active.request.token&&getTokenGeneration()===active.tokenEpoch?active.request:null;}catch{return null;}};
+ const getCurrent=()=>{try{return active&&active.owner===liveOwner&&sameAuth(active.auth,readAuth())&&peekToken()===active.request.token&&getTokenGeneration()===active.tokenEpoch&&(!active.detail||active.detail.witnessCurrent())?active.request:null;}catch{return null;}};
  const bridge=createRouteSessionBridge({enabled:true,apiBase,getToken,getAuthSnapshot:readAuth,getCurrent,fetchImpl:(url,options)=>{
   if(options?.method!=='GET'||options.body!==undefined)throw Error('GET_ONLY');
   return fetchRead(url,options);
@@ -45,11 +45,11 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
      if(!validAuth(auth)||!uuid(vehicleId)||!['recent','older'].includes(range))return Promise.resolve(hold('SESSION_UNVERIFIED'));
      return run(async()=>{
       try{
-       if(!belongs(n,auth))return stale();const token=await getToken();
+       if(!belongs(n,auth)||detail&&!detail.witnessCurrent())return stale();const token=await getToken();
        if(!belongs(n,auth)||typeof token!=='string'||!token||peekToken()!==token)return stale();
-       const tokenEpoch=getTokenGeneration();if(!Number.isSafeInteger(tokenEpoch)||tokenEpoch<0||detail&&(detail.tokenEpoch!==tokenEpoch||detail.token!==token||!sameAuth(detail.auth,auth)||clockAge(detail.published,clock())>=30000))return stale();
+       const tokenEpoch=getTokenGeneration();if(!Number.isSafeInteger(tokenEpoch)||tokenEpoch<0||detail&&(detail.tokenEpoch!==tokenEpoch||detail.token!==token||!sameAuth(detail.auth,auth)||!detail.witnessCurrent()))return stale();
        const request=Object.freeze({actorId:auth.actorId,role:auth.role,authEpoch:auth.epoch,vehicleId,range,token,sequence:n,tripId:detail?.tripId??null,matched:!!detail});
-       active={owner,auth,request,tokenEpoch};
+       active={owner,auth,request,tokenEpoch,detail};
        const marker=await storage.getItem(PROJECTION_SEEN_KEY);
        if(marker!==null&&![STICKY,UNRESOLVED].includes(marker))return hold('PROJECTION_MARKER_UNKNOWN');
        if(detail&&marker!==STICKY)return hold('PROJECTION_MARKER_UNVERIFIED');
@@ -97,9 +97,8 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
        }
        const afterToken=await getToken();
        if(afterToken!==token||!belongs(n,auth)||!getCurrent()||!bridge.isCurrent(request,t))return stale();
-       const at=clock();if(clockAge(at,at)===Infinity)return stale();const published=Object.freeze({wall:at.wall,mono:at.mono});
        const out=result('verified',{view:detail?'detail':'list',projection:verified.projection,routeProjectionContract:verified.routeProjectionContract,requestedRange:request.range,commandState,...(detail?{listWitness:detail.listWitness}:{})});
-       last={result:out,ticket:t,published};return out;
+       last={result:out,ticket:t};return out;
       }catch{return belongs(n,auth)?hold('ROUTE_READ_UNAVAILABLE'):stale();}
      });
    };
@@ -114,7 +113,19 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
      if(!currentEvidence(evidence)||evidence.view!=='list'||!trip(tripId))return Promise.resolve(stale());
      const row=evidence.projection.trips.find(row=>row.id===tripId);if(!row)return Promise.resolve(stale());
      const listWitness=Object.freeze({id:row.id,vehicleId:row.vehicleId,completed:row.completed,activityStatus:row.activityStatus});
-     const {request,tokenEpoch,auth}=active,detail=Object.freeze({tripId,token:request.token,tokenEpoch,auth,published:last.published,listWitness});
+     const {request,tokenEpoch,auth}=active,budget=bridge.bindingBudget(request,last.ticket);
+     if(!budget)return Promise.resolve(stale());
+     let dead=false,observed=budget;
+     // Preserve the remaining *original* list binding, not a fresh 30s
+     // deadline after detail /me. Every bridge admission/result calls
+     // getCurrent, which observes this same irreversible witness clock.
+     const witnessCurrent=()=>{
+      if(dead)return false;
+      try{const c=clock();if(clockAge(observed,c)===Infinity||clockAge(budget,c)>=budget.remaining){dead=true;return false;}
+       observed=Object.freeze({wall:c.wall,mono:c.mono});return true;
+      }catch{dead=true;return false;}
+     };
+     const detail=Object.freeze({tripId,token:request.token,tokenEpoch,auth,witnessCurrent,listWitness});
      return requestRead(request.vehicleId,request.range,detail);
     }
    });

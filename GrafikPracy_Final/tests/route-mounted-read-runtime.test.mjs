@@ -15,7 +15,7 @@ const list={vehicleId,registration:'FIXTURE',name:null,routeProjectionContract:'
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}};
 const tick=()=>new Promise(r=>setImmediate(r));
 function fixture({backing=new Map(),role='employee',enabled=true}={}){
- let rawToken='fixture-secret',reply=list,wait=null,detailWait=null,detailResponse=null,detailStatus=200,detailCache='no-store',clockNow=1700000000000,mono=0,cap={vehicleId,range:'recent',contract:'opaque-v1',mode:'active',canMutate:true,canRecover:true,pending:false,gateRevision:'2'};
+ let rawToken='fixture-secret',reply=list,wait=null,meWait=null,detailWait=null,detailResponse=null,detailStatus=200,detailCache='no-store',clockNow=1700000000000,mono=0,cap={vehicleId,range:'recent',contract:'opaque-v1',mode:'active',canMutate:true,canRecover:true,pending:false,gateRevision:'2'};
  const auth=createRouteAuthEpoch(),profile={...user,role};auth.confirm(auth.begin(),profile);
  const calls=[],io=[];
  const storage={getItem:async k=>{io.push(['read',k]);return backing.get(k)??null},setItem:async(k,v)=>{io.push(['write',k,v]);backing.set(k,v)}};
@@ -24,12 +24,13 @@ function fixture({backing=new Map(),role='employee',enabled=true}={}){
   calls.push([url,o]);assert.equal(o.method,'GET');assert.equal(o.body,undefined);
   const isDetail=url.includes('/trips/');
   let body=url.endsWith('/me')?{user:profile}:url.includes('/capability?')?cap:isDetail?detailResponse:reply;
+  if(url.endsWith('/me')&&meWait)await meWait.promise;
   if(isDetail&&detailWait)body=await detailWait.promise;
   if(!isDetail&&url.includes('/trips')&&wait)body=await wait.promise;
   return {status:isDetail?detailStatus:200,json:async()=>body,headers:{get:k=>k==='cache-control'?(url.endsWith('/me')?'private, no-store':isDetail?detailCache:'no-store'):null}};
  };
  const config={enabled,storage,apiBase:'https://fixture.invalid/api',getToken:authority.read,peekToken:authority.current,getTokenGeneration:authority.version||(()=>0),fetchRead,clock:()=>({wall:clockNow,mono})};
- return {auth,authority,config,storage,backing,calls,io,runtime:getMountedRouteReadRuntime(config),list:x=>reply=x,cap:x=>cap=x,wait:x=>wait=x,detail:(x,status=200,cache='no-store')=>{detailResponse=x;detailStatus=status;detailCache=cache;},detailWait:x=>detailWait=x,
+ return {auth,authority,config,storage,backing,calls,io,runtime:getMountedRouteReadRuntime(config),list:x=>reply=x,cap:x=>cap=x,wait:x=>wait=x,detail:(x,status=200,cache='no-store')=>{detailResponse=x;detailStatus=status;detailCache=cache;},detailWait:x=>detailWait=x,meWait:x=>meWait=x,
  rotate:x=>{const end=authority.beginChange();rawToken=x;end()},advance:x=>{clockNow+=x;mono+=x}};
 }
 test('expected-token authority synchronously invalidates on auth write and rejects stale storage read',async()=>{
@@ -247,4 +248,44 @@ test('mounted deep link requires freshly verified list membership and never reop
   else{assert.equal(selected,undefined);assert.equal(f.calls.filter(([url])=>url.includes('/trips/')).length,0);}
   h.unmount();
  }
+});
+
+test('original list witness expires during detail /me at 29s→31s; no detail GET may dispatch',async()=>{
+ const f=routeFixture(),lease=f.runtime.attach(f.auth.snapshot),history=await lease.read(vehicleId,'recent');f.advance(29000);
+ const wait=deferred();f.meWait(wait);const opening=lease.detail(history,tripId);
+ for(let i=0;i<5;i++)await tick();
+ assert.equal(f.calls.filter(([url])=>url.endsWith('/me')).length,2);
+ f.advance(2000);wait.resolve();const result=await opening;
+ assert.notEqual(result.kind,'verified');assert.equal(f.calls.filter(([url])=>url.includes('/trips/')).length,0);
+ assert.equal(lease.current(history),false);
+});
+for(const mode of ['marker','response'])test('original list witness expiry during '+mode+' await never becomes fresh evidence',async()=>{
+  const f=routeFixture(),lease=f.runtime.attach(f.auth.snapshot),history=await lease.read(vehicleId,'recent');f.advance(29000);
+  const wait=deferred();
+  if(mode==='marker'){const original=f.storage.getItem;f.storage.getItem=async k=>{if(k===PROJECTION_SEEN_KEY)await wait.promise;return original(k)};}
+  else f.detailWait(wait);
+  const opening=lease.detail(history,tripId);for(let i=0;i<5;i++)await tick();
+  f.advance(2000);wait.resolve(detail);const got=await opening;
+  assert.notEqual(got.kind,'verified',mode);assert.ok(!('projection' in got));assert.equal(lease.current(got),false);
+  assert.equal(f.calls.filter(([url])=>url.includes('/trips/')).length,mode==='marker'?0:1,mode);
+});
+test('observed original witness clock rollback during /me permanently revokes detail admission',async()=>{
+ const f=routeFixture(),lease=f.runtime.attach(f.auth.snapshot),history=await lease.read(vehicleId,'recent');f.advance(10000);
+ const wait=deferred();f.meWait(wait);const opening=lease.detail(history,tripId);for(let i=0;i<5;i++)await tick();
+ f.advance(-1000);wait.resolve();assert.notEqual((await opening).kind,'verified');assert.equal(f.calls.filter(([url])=>url.includes('/trips/')).length,0);
+ f.advance(1000);assert.equal((await lease.detail(history,tripId)).kind,'stale');assert.equal(f.calls.filter(([url])=>url.includes('/trips/')).length,0);
+});
+
+test('remaining original binding budget is charged from its initial /me, not list publication time',async()=>{
+ const f=routeFixture(),lease=f.runtime.attach(f.auth.snapshot),first=deferred();f.meWait(first);
+ const reading=lease.read(vehicleId,'recent');for(let i=0;i<5;i++)await tick();
+ f.advance(10000);first.resolve();const history=await reading;assert.equal(history.kind,'verified');
+ f.advance(19000);const next=deferred();f.meWait(next);const opening=lease.detail(history,tripId);for(let i=0;i<5;i++)await tick();
+ f.advance(2000);next.resolve();assert.notEqual((await opening).kind,'verified');assert.equal(f.calls.filter(([url])=>url.includes('/trips/')).length,0);
+});
+test('original witness rollback observed after marker read denies /me even before a new binding exists',async()=>{
+ const f=routeFixture(),lease=f.runtime.attach(f.auth.snapshot),history=await lease.read(vehicleId,'recent');f.advance(10000);
+ const wait=deferred(),original=f.storage.getItem;f.storage.getItem=async k=>{if(k===PROJECTION_SEEN_KEY)await wait.promise;return original(k)};
+ const opening=lease.detail(history,tripId);for(let i=0;i<5;i++)await tick();f.advance(-1000);wait.resolve();
+ assert.notEqual((await opening).kind,'verified');assert.equal(f.calls.filter(([url])=>url.endsWith('/me')).length,1);assert.equal(f.calls.filter(([url])=>url.includes('/trips/')).length,0);
 });
