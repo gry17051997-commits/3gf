@@ -158,7 +158,7 @@ test('same-context refresh retains explicitly stale rows and blocks CSV; scope s
   assert.equal(h.button(h.render(),exportButton).props.disabled,false);
 });
 
-test('dynamic P/R/unknown chips deduplicate, filter actual rows and reset absent selection safely',async()=>{
+test('dynamic P/R/unknown chips deduplicate, preserve absent selection and never broaden',async()=>{
   const now=Date.now(),date={startedAt:new Date(now-60000).toISOString(),endedAt:new Date(now-1000).toISOString()};
   const rows=[trip('p','A',{...date,driverKey:'P',driverName:'Paweł'}),trip('r1','A',{...date,driverKey:'R',driverName:'Robert'}),
     trip('r2','A',{...date,driverKey:'r',driverName:'Robert'}),trip('u','A',{...date,driverKey:'',driverName:'Nieprzypisany'})];
@@ -173,7 +173,13 @@ test('dynamic P/R/unknown chips deduplicate, filter actual rows and reset absent
   chips('Nieprzypisany')[1].props.onPress();tree=h.render();assert.equal(chips('Nieprzypisany')[1].props.accessibilityState.selected,true);
   h.list(()=>({vehicleId:'A',trips:[rows[0]],warehouseStops:[]}));await h.auto();tree=h.render();tree=h.render();
   assert.equal(chips('Robert').length,0);assert.equal(chips('Nieprzypisany').length,0);
-  assert.equal(chips('Wszyscy').every(n=>n.props.accessibilityState.selected===true),true);
+  assert.equal(chips('Wszyscy').every(n=>n.props.accessibilityState.selected===false),true);
+  assert.equal(chips('Wybrany kierowca (brak w filtrze)').length,2);
+  assert.equal(chips('Wybrany kierowca (brak w filtrze)').every(n=>n.props.accessibilityState.selected===true),true);
+  assert.match(h.textOf(tree),/Łącznie tras: 0/);assert.match(h.textOf(tree),/Brak przejazdów i postojów dla wybranych filtrów/);
+  assert.equal(h.button(tree,exportButton).props.disabled,true);
+  chips('Wszyscy')[1].props.onPress();tree=h.render();assert.equal(h.button(tree,exportButton).props.disabled,false);
+  await h.button(tree,exportButton).props.onPress();assert.match(h.files.at(-1),/wszyscy dostępni kierowcy/);
 });
 
 test('map button explicitly offers only start and end, never auto-opens or transmits intermediate points',async()=>{
@@ -217,4 +223,25 @@ test('driver named Wszyscy remains distinguishable from the all-drivers selectio
   const labels=h.flatten(tree).filter(n=>n.type==='TouchableOpacity').map(h.textOf);
   assert.equal(labels.filter(x=>x==='Wszyscy').length,2);
   assert.equal(labels.filter(x=>x==='Wszyscy (P)').length,2);
+});
+
+test('changing shift or range preserves driver intersection and restores only that driver after reappearance',async()=>{
+ const now=Date.now(),date={startedAt:new Date(now-60000).toISOString(),endedAt:new Date(now-1000).toISOString()};
+ const rows=[trip('p','A',{...date,driverKey:'P',driverName:'Paweł',shiftNumber:1,startWarehouse:'P_ONLY'}),trip('r','A',{...date,driverKey:'R',driverName:'Robert',shiftNumber:2,startWarehouse:'R_ONLY'})];
+ const h=harness(rows);let tree=await ready(h);const chips=(label)=>h.flatten(tree).filter(n=>n.type==='TouchableOpacity'&&h.textOf(n)===label);
+ chips('Paweł')[1].props.onPress();tree=h.render();assert.equal(h.button(tree,exportButton).props.disabled,false);
+ chips('Zmiana II')[0].props.onPress();tree=h.render();assert.equal(h.button(tree,exportButton).props.disabled,true);assert.match(h.textOf(tree),/Brak przejazdów i postojów dla wybranych filtrów/);
+ chips('Obie zmiany')[0].props.onPress();tree=h.render();assert.equal(chips('Paweł')[1].props.accessibilityState.selected,true);
+ chips('Powyżej 30 dni')[0].props.onPress();h.render();await tick();tree=h.render();assert.equal(chips('Paweł')[1].props.accessibilityState.selected,true);
+ await h.button(tree,exportButton).props.onPress();assert.match(h.files.at(-1),/P_ONLY/);assert.doesNotMatch(h.files.at(-1),/R_ONLY/);assert.match(h.files.at(-1),/wybrany kierowca/);
+});
+
+test('vehicle switch retains explicit key without old name and blocks broad CSV until explicit reset',async()=>{
+ const now=Date.now(),date={startedAt:new Date(now-60000).toISOString(),endedAt:new Date(now-1000).toISOString()};
+ const h=harness([trip('p','A',{...date,driverKey:'P',driverName:'ONLY_OLD_NAME'}),trip('r','B',{...date,driverKey:'R',driverName:'New driver',startWarehouse:'NEW_SCOPE'})]);let tree=await ready(h);
+ const chips=label=>h.flatten(tree).filter(n=>n.type==='TouchableOpacity'&&h.textOf(n)===label);
+ chips('ONLY_OLD_NAME')[1].props.onPress();tree=h.render();assert.equal(h.button(tree,exportButton).props.disabled,false);
+ h.vehicle('B');tree=h.render();assert.doesNotMatch(h.textOf(tree),/ONLY_OLD_NAME/);assert.equal(h.button(tree,exportButton).props.disabled,true);
+ await tick();tree=h.render();assert.doesNotMatch(h.textOf(tree),/ONLY_OLD_NAME/);assert.equal(chips('Wybrany kierowca (brak w filtrze)').length,1);assert.equal(chips('Wybrany kierowca (brak w filtrze)')[0].props.accessibilityState.selected,true);assert.equal(h.button(tree,exportButton).props.disabled,true);
+ chips('Wszyscy')[1].props.onPress();tree=h.render();await h.button(tree,exportButton).props.onPress();assert.match(h.files.at(-1),/NEW_SCOPE/);
 });

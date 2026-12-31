@@ -110,7 +110,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     // Never leave the previous vehicle's trips visible while the next vehicle loads.
     setFreshListVehicle(null);
     setListState({key:contextKey,phase:'loading',hasData:false,message:''});
-    setStatsDriver('');changeExportFilter(setHistoryFilterDriver,'');
+    // Keep an explicit driver choice even when the new authorized view has no matching rows.
     setTrips([]);
     setWarehouseStops([]);
     setSelected(null);
@@ -154,8 +154,9 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     return () => { active = false; invalidateExport();requestSequenceRef.current++; detailRequestSequenceRef.current++; clearInterval(timer); };
   }, [vehicleId,historyRange]);
   const allPeriodStats=useMemo(()=>buildDriverStats(scopedTrips,statsPeriod,'',true),[scopedTrips,statsPeriod]);
+  const selectedStatsDriver=statsDriver;
   const statsOptions=(allPeriodStats.drivers||[]).map(d=>[d.driverKey,d.driverName]);
-  const selectedStatsDriver=statsOptions.some(([key])=>key===statsDriver)?statsDriver:'';
+  if(selectedStatsDriver&&!statsOptions.some(([key])=>key===selectedStatsDriver))statsOptions.push([selectedStatsDriver,'Wybrany kierowca (brak w filtrze)']);
   const stats=selectedStatsDriver?buildDriverStats(scopedTrips,statsPeriod,selectedStatsDriver,true):allPeriodStats;
   const refreshTrips = async () => {
     if (refreshing || !vehicleId || contextKey!==currentKeyRef.current) return;
@@ -245,14 +246,12 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
   },[initialTripId,vehicleId]);
   const periodHistory=useMemo(()=>filterTripHistory({trips:scopedTrips,warehouseStops:scopedStops,period:historyFilterPeriod,shift:historyFilterShift}),[scopedTrips,scopedStops,historyFilterPeriod,historyFilterShift]);
   const historyOptions=historyDriverOptions([...periodHistory.trips,...periodHistory.warehouseStops]);
-  const selectedHistoryDriver=historyOptions.some(([key])=>key===historyFilterDriver)?historyFilterDriver:'';
+  const selectedHistoryDriver=historyFilterDriver;
+  // No fallback to all drivers: an empty intersection is a valid result.
+  // Do not retain or reveal a previous name after a vehicle/context switch.
+  if(selectedHistoryDriver&&!historyOptions.some(([key])=>key===selectedHistoryDriver))historyOptions.push([selectedHistoryDriver,'Wybrany kierowca (brak w filtrze)']);
   const filteredHistory={trips:periodHistory.trips.filter(row=>!selectedHistoryDriver||historyDriverKey(row)===selectedHistoryDriver),
     warehouseStops:periodHistory.warehouseStops.filter(row=>!selectedHistoryDriver||historyDriverKey(row)===selectedHistoryDriver)};
-  useEffect(()=>{
-    if(!listCurrent)return;
-    if(statsDriver!==selectedStatsDriver)setStatsDriver(selectedStatsDriver);
-    if(historyFilterDriver!==selectedHistoryDriver)changeExportFilter(setHistoryFilterDriver,selectedHistoryDriver);
-  },[listCurrent,statsDriver,selectedStatsDriver,historyFilterDriver,selectedHistoryDriver]);
   const visibleTrips=filteredHistory.trips;
   const historyStats = aggregateTripTiming(visibleTrips);
   // Only latest validated response in the current rendered context; no export
