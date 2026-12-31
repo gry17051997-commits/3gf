@@ -580,7 +580,8 @@ test('trip history is isolated by vehicle ID and clears stale routes before fetc
   const fs = await import('node:fs/promises');
   const app = await fs.readFile(new URL('../TelematicsApp.js', import.meta.url), 'utf8');
   const panel = await fs.readFile(new URL('../TripHistoryPanel.js', import.meta.url), 'utf8');
-  assert.match(app, /key=\{\s*'trip-history-'\+String\(selectedVehicle\.id\)\}/);
+  assert.match(app, /key=\{\s*'trip-history-'\+String\(selectedVehicle\.id\)\+'-'\+\(historyPanelContext\?\.generation\?\?'unconfirmed'\)\}/);
+  assert.match(app, /driverSelection=\{historyDriverSelection\} isDriverSelectionCurrent=\{isHistoryPanelCurrent\}/);
   assert.match(app, /vehicleId=\{String\(selectedVehicle\.id\)\}/);
   assert.match(panel, /setTrips\(\[\]\);\s*setWarehouseStops\(\[\]\);\s*setSelected\(null\)/);
   assert.match(panel, /apiGetGpsTrips\(vehicleId,\{range:historyRange\}\)/);

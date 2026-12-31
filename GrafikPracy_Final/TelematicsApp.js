@@ -36,6 +36,9 @@ function healthAge(evidence,active){
   return age+' temu'+(active&&evidence.status==='stale'?' · dłuższy odstęp':'');
 }
 
+const historyDriverScopeFor=user=>typeof user?.uid==='string'&&!!user.uid&&['admin','employee','locator','guest'].includes(user.role)&&user.disabled!==true
+  ?JSON.stringify([user.uid,user.role,user.personKey??null]):null;
+
 const styles={
   root:{flex:1,backgroundColor:'#0b0f16'},
   page:{padding:14,paddingBottom:110},
@@ -61,14 +64,14 @@ const styles={
 };
 
 export default function TelematicsApp(){
-  const [user,setUser]=useState(null);
+  const [user,setAuthUser]=useState(null);
   const [booting,setBooting]=useState(true);
   const [email,setEmail]=useState('');
   const [password,setPassword]=useState('');
   const [deviceToken,setDeviceToken]=useState('');
   const [tokenSaved,setTokenSaved]=useState(false);
   const [vehicles,setVehicles]=useState([]);
-  const [selectedVehicleId,setSelectedVehicleId]=useState('');
+  const [selectedVehicleId,setSelectedVehicleState]=useState('');
   const [initialTripId,setInitialTripId]=useState('');
   const [initialTripVehicleId,setInitialTripVehicleId]=useState('');
   const [config,setConfig]=useState({});
@@ -109,6 +112,19 @@ export default function TelematicsApp(){
   const [pinRecoveryBusy,setPinRecoveryBusy]=useState(false);
   const [pinRecoveryMessage,setPinRecoveryMessage]=useState('');
   const mapRef=useRef(null);
+  // Driver choice lives in this authenticated shell, not the vehicle-keyed panel.
+  // Only stable keys are retained in memory; no previous driver names or rows.
+  const historyDriverOwnerRef=useRef(null),historyPanelRef=useRef(null),historyPanelSequence=useRef(0);
+  const setUser=next=>{
+    if(!next||historyDriverOwnerRef.current?.scope!==historyDriverScopeFor(next)){
+      historyDriverOwnerRef.current=null;historyPanelRef.current=null;
+    }
+    setAuthUser(next);
+  };
+  const setSelectedVehicleId=next=>{
+    if(typeof next!=='function'&&historyPanelRef.current?.vehicleId!==String(next))historyPanelRef.current=null;
+    setSelectedVehicleState(next);
+  };
 
   const checkForUpdates=useCallback(async()=>{
     if(Platform.OS!=='android'){setUpdateMessage('Sprawdzanie aktualizacji jest dostępne w aplikacji Android.');return;}
@@ -157,6 +173,18 @@ export default function TelematicsApp(){
   };
 
   const selectedVehicle=useMemo(()=>vehicles.find(v=>String(v.id)===String(selectedVehicleId))||vehicles[0]||null,[vehicles,selectedVehicleId]);
+  const historyOwnerScope=historyDriverScopeFor(user);
+  if(!historyOwnerScope)historyDriverOwnerRef.current=null;
+  else if(historyDriverOwnerRef.current?.scope!==historyOwnerScope)
+    historyDriverOwnerRef.current={scope:historyOwnerScope,statsDriver:'',historyDriver:''};
+  const historyDriverSelection=historyDriverOwnerRef.current;
+  const historyVehicleId=!booting&&pinPreferenceLoaded&&(pinUnlocked||pinDisabled)&&tab!=='updates'&&selectedVehicle?.id
+    ?String(selectedVehicle.id):null;
+  if(!historyVehicleId||!historyDriverSelection)historyPanelRef.current=null;
+  else if(historyPanelRef.current?.vehicleId!==historyVehicleId||historyPanelRef.current?.owner!==historyDriverSelection)
+    historyPanelRef.current={vehicleId:historyVehicleId,owner:historyDriverSelection,generation:++historyPanelSequence.current};
+  const historyPanelContext=historyPanelRef.current;
+  const isHistoryPanelCurrent=()=>!!historyPanelContext&&historyPanelRef.current===historyPanelContext&&historyDriverOwnerRef.current===historyDriverSelection;
   const latitude=Number(selectedVehicle?.latitude);
   const longitude=Number(selectedVehicle?.longitude);
   const hasPosition=selectedVehicle?.latitude!=null&&selectedVehicle?.longitude!=null&&selectedVehicle.latitude!==''&&selectedVehicle.longitude!==''&&Number.isFinite(latitude)&&Number.isFinite(longitude);
@@ -229,6 +257,7 @@ export default function TelematicsApp(){
     setPinRecoveryBusy(true);setPinRecoveryMessage('');
     try{
       const verified=await apiLogin(user.email,pinRecoveryPassword);
+      historyDriverOwnerRef.current=null;historyPanelRef.current=null;
       if(!verified?.uid||verified.uid!==user.uid)throw new Error('ADMIN_ACCOUNT_MISMATCH');
       await apiSetAdminPin(pinRecoveryValue);
       setPinConfigured(true);setPinUnlocked(true);
@@ -275,6 +304,7 @@ export default function TelematicsApp(){
       // Każdy zalogowany użytkownik poza gościem widzi całą aktywną flotę.
       // apiGetMyGps pozostaje wyłącznie mechanizmem przypisania urządzenia GPS.
       const rows=await apiGetGps()||[];
+      if(historyPanelRef.current&&!rows.some(v=>String(v.id)===historyPanelRef.current?.vehicleId))historyPanelRef.current=null;
       setVehicles(rows);
       setSelectedVehicleId(current=>current&&rows.some(v=>String(v.id)===String(current))?current:String(rows[0]?.id||''));
       setError('');
@@ -391,7 +421,7 @@ export default function TelematicsApp(){
   const login=async()=>{
     if(!email.trim()||!password)return;
     setBusy(true);setError('');
-    try{const next=await apiLogin(email.trim(),password);await AsyncStorage.setItem(USER_CACHE_KEY,JSON.stringify(next));setUser(next);setSessionRetry(false);setPassword('');}
+    try{const next=await apiLogin(email.trim(),password);historyDriverOwnerRef.current=null;historyPanelRef.current=null;await AsyncStorage.setItem(USER_CACHE_KEY,JSON.stringify(next));setUser(next);setSessionRetry(false);setPassword('');}
     catch(e){setError(e?.message==='INVALID_CREDENTIALS'?'Nieprawidłowy e-mail lub hasło.':String(e?.message||'Logowanie nie powiodło się.'));}
     finally{setBusy(false);}
   };
@@ -651,13 +681,13 @@ export default function TelematicsApp(){
       <Text style={styles.muted}>GPS działa jako usługa pierwszoplanowa. W Xiaomi ustaw dla 3GF: Autostart włączony, oszczędzanie baterii „Bez ograniczeń” i dozwoloną aktywność w tle. Ręczne wymuszenie zatrzymania nadal zatrzymuje aplikację.</Text>
     </View>
 
-    {selectedVehicle?.id?<TripHistoryPanel key={'trip-history-'+String(selectedVehicle.id)} vehicleId={String(selectedVehicle.id)} vehicleRegistration={String(selectedVehicle.registration||selectedVehicle.name||'')} initialTripId={initialTripVehicleId===String(selectedVehicle.id)?initialTripId:''} isAdmin={user.role==='admin'}/>:null}
+    {selectedVehicle?.id?<TripHistoryPanel key={'trip-history-'+String(selectedVehicle.id)+'-'+(historyPanelContext?.generation??'unconfirmed')} vehicleId={String(selectedVehicle.id)} vehicleRegistration={String(selectedVehicle.registration||selectedVehicle.name||'')} initialTripId={initialTripVehicleId===String(selectedVehicle.id)?initialTripId:''} isAdmin={user.role==='admin'} driverSelection={historyDriverSelection} isDriverSelectionCurrent={isHistoryPanelCurrent}/>:null}
     {!!error&&<Text style={styles.error}>{error}</Text>}
     </>}
   </ScrollView>
   <View style={{flexDirection:'row',backgroundColor:'#151c27',borderTopWidth:1,borderColor:'#293446',paddingHorizontal:10,paddingTop:7,paddingBottom:Platform.OS==='android'?36:6}}>
     <TouchableOpacity accessibilityRole="tab" accessibilityState={{selected:tab==='live'}} onPress={()=>setTab('live')} style={{flex:1,alignItems:'center',paddingVertical:8,borderRadius:10,backgroundColor:tab==='live'?'#293f63':'transparent'}}><Text style={{color:'#fff',fontWeight:'900',fontSize:12}}>📍 GPS</Text></TouchableOpacity>
-    <TouchableOpacity accessibilityRole="tab" accessibilityState={{selected:tab==='updates'}} onPress={()=>setTab('updates')} style={{flex:1,alignItems:'center',paddingVertical:8,borderRadius:10,backgroundColor:tab==='updates'?'#293f63':'transparent'}}><Text style={{color:'#fff',fontWeight:'900',fontSize:12}}>⬇️ Aktualizacje</Text></TouchableOpacity>
+    <TouchableOpacity accessibilityRole="tab" accessibilityState={{selected:tab==='updates'}} onPress={()=>{historyPanelRef.current=null;setTab('updates');}} style={{flex:1,alignItems:'center',paddingVertical:8,borderRadius:10,backgroundColor:tab==='updates'?'#293f63':'transparent'}}><Text style={{color:'#fff',fontWeight:'900',fontSize:12}}>⬇️ Aktualizacje</Text></TouchableOpacity>
   </View>
   </SafeAreaView>;
 }
