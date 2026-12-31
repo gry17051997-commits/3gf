@@ -115,9 +115,10 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
        let commandState=verified.projection.routeReviewRequired?'review':verified.projection.routeCommandPending?'pending':'unknown';
        const journal=await storage.getItem(key(request));
        if(journal!==null&&commandState==='unknown')commandState='recovery-required';
-       let exportCandidate=false;
+       let exportCandidate=false,commandCap=null;
        if(!detail&&auth.role==='admin'){
         const cap=await bridge.capability(request,t);
+        if(cap.kind==='capability-verified')commandCap=cap;
         if(cap.kind==='capability-verified'&&cap.pending)commandState=commandState==='review'?'review':'pending';
         exportCandidate=neutral(verified.projection)&&journal===null&&cap.kind==='capability-verified'&&cap.pending===false;
        }else if(!detail&&neutral(verified.projection)&&journal===null){
@@ -129,7 +130,7 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
        if(exportCandidate)commandState='neutral';
        const afterToken=await getToken();
        if(afterToken!==token||!belongs(n,auth)||!getCurrent()||!bridge.isCurrent(request,t))return stale();
-       const out=result('verified',{view:detail?'detail':'list',projection:verified.projection,routeProjectionContract:verified.routeProjectionContract,requestedRange:request.range,commandState,exportCandidate,localJournalClear,...(detail?{listWitness:detail.listWitness}:{})});
+       const out=result('verified',{view:detail?'detail':'list',projection:verified.projection,routeProjectionContract:verified.routeProjectionContract,requestedRange:request.range,commandState,exportCandidate,localJournalClear,commandCanMutate:!!commands&&!detail&&auth.role==='admin'&&commandCap?.canMutate===true&&commandCap.pending===false&&exportCandidate&&localJournalClear,commandCanRecover:!!commands&&!detail&&auth.role==='admin'&&commandCap?.canRecover===true&&(commandCap.pending||!localJournalClear),...(detail?{listWitness:detail.listWitness}:{})});
        last={result:out,ticket:t};return out;
       }catch{return belongs(n,auth)?hold('ROUTE_READ_UNAVAILABLE'):stale();}
      });
@@ -153,15 +154,17 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
     current:currentEvidence,
     read:(vehicleId,range)=>requestRead(vehicleId,range),
     prepareSelection(evidence,input){
-     if(!commands||!currentEvidence(evidence)||evidence.view!=='list'||evidence.exportCandidate!==true||evidence.localJournalClear!==true||
-       !['hide','restore'].includes(input?.kind)||input.kind==='hide'&&!evidence.projection.trips.some(row=>row.id===input.tripId))return Promise.resolve(result('reconcile-required'));
+     if(!commands||!currentEvidence(evidence)||evidence.view!=='list'||evidence.commandCanMutate!==true||evidence.exportCandidate!==true||evidence.localJournalClear!==true||
+       !['hide','restore'].includes(input?.kind)||input.kind==='hide'&&!evidence.projection.trips.some(row=>row.id===input.tripId&&row.completed===true&&row.activityStatus==='completed'))return Promise.resolve(result('reconcile-required'));
      const request=enterCommand(evidence);
      return request?commands.select(request,input):Promise.resolve(result('reconcile-required'));
     },
     recoverCommand(evidence){
+     if(!currentEvidence(evidence)||evidence.commandCanRecover!==true)return Promise.resolve(result('reconcile-required'));
      const request=enterCommand(evidence);
      return request?commands.recover(request):Promise.resolve(result('reconcile-required'));
     },
+    commandCurrent:()=>!!commandRequest(),
     confirmCommand(input){
      // Even a stale owner attempt reaches ticket consumption with a null
      // scope; it can never reconfirm a recognized stale selection.

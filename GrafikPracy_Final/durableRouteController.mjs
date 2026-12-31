@@ -43,6 +43,9 @@ function makeDurableRouteController({fixtureOnly=false,enabled=PROJECTED_ROUTE_R
  const now=()=>{try{const c=dependencies.clock();return Number.isSafeInteger(c?.wall)&&Number.isFinite(c?.mono)?Object.freeze({wall:c.wall,mono:c.mono}):null;}catch{return null;}};
  const age=(a,b)=>a&&b&&b.wall>=a.wall&&b.mono>=a.mono?Math.max(b.wall-a.wall,b.mono-a.mono):Infinity;
  const time=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(Date.parse(v)).toISOString()===v?Date.parse(v):NaN;
+ const label=v=>v===null||typeof v==='string'&&v===v.trim()&&v.length>=1&&v.length<=80&&!/[\u0000-\u001f\u007f-\u009f]/u.test(v);
+ const summaryValid=v=>exact(v,['startedAt','endedAt','startWarehouse','endWarehouse','distanceMeters'])&&Number.isFinite(time(v.startedAt))&&Number.isFinite(time(v.endedAt))&&time(v.endedAt)>=time(v.startedAt)&&label(v.startWarehouse)&&label(v.endWarehouse)&&
+  (v.distanceMeters===null||Number.isSafeInteger(v.distanceMeters)&&v.distanceMeters>=0&&v.distanceMeters<=1000000000);
  const confirmations={reserve:'RESERVE_ONE_ROUTE_COMMAND',execute:'EXECUTE_ONE_ROUTE_COMMAND',cancel:'CANCEL_ONE_ROUTE_COMMAND'};
  const fresh=(t,r,c)=>{if(!t||t.dead)return false;
   if(!same(t.scope,r)||!current(r)||!c||age(t.last,c)===Infinity||age(t.received,c)>=t.budget||t.expires!==undefined&&c.wall>=t.expires){t.dead=true;return false;}
@@ -78,15 +81,30 @@ function makeDurableRouteController({fixtureOnly=false,enabled=PROJECTED_ROUTE_R
       if(!Number.isFinite(began)||!Number.isFinite(ended)||ended<began||!Number.isFinite(asOf)||ended>asOf||received.wall<asOf||expires!==(Math.floor(asOf/150000)+2)*150000||!(budget>0))return hold();
       return result('selection-observed',{ticket:selection(r,'hide',choice.tripId,choice.commandId,b.proofRevision,received,expires,budget)});
      }
-     if(!exact(b,['items'])||!Array.isArray(b.items)||b.items.length>16)return hold();
-     const tickets=[],seenTrips=new Set(),seenHandles=new Set();
+     // Mounted synthetic management targets the reviewed additive GP summary
+     // contract; standalone historical fixture remains isolated. Never infer
+     // human identity from opaque handle or raw trip ID.
+     if(!Array.isArray(b?.items)||b.items.length>16)return hold();
+     if(shared){
+      if(!exact(b,['vehicleId','range','items','reviewRequired','unselectableCount'])||b.vehicleId!==r.vehicleId||b.range!==r.range||
+       typeof b.reviewRequired!=='boolean'||!Number.isSafeInteger(b.unselectableCount)||b.unselectableCount<0||b.unselectableCount>16||
+       b.items.length+b.unselectableCount>16||b.unselectableCount>0&&!b.reviewRequired)return hold();
+     }else if(!exact(b,['items']))return hold();
+     const validated=[],seenTrips=new Set(),seenHandles=new Set(),seenSummaries=new Set();
      for(const i of b.items){
-      if(!exact(i,['tripId','handle','expiresAt'])||!trip(i.tripId)||typeof i.handle!=='string'||seenTrips.has(i.tripId)||seenHandles.has(i.handle))return hold();
+      if(!exact(i,['tripId','handle','expiresAt',...(shared?['summary']:[])])||!trip(i.tripId)||typeof i.handle!=='string'||seenTrips.has(i.tripId)||seenHandles.has(i.handle))return hold();
       const match=i.handle.match(/^v1\.([0-9]{13})\.[0-9a-f]{64}$/),expires=time(i.expiresAt),budget=Math.min(120000,expires-received.wall)-elapsed;
       if(!match||Number(match[1])!==expires||expires>received.wall+120000||!(budget>0))return hold();
-      seenTrips.add(i.tripId);seenHandles.add(i.handle);tickets.push(selection(r,'restore',i.tripId,null,i.handle,received,expires,budget));
+      if(shared){
+       if(!summaryValid(i.summary))return hold();
+       const key=JSON.stringify(['startedAt','endedAt','startWarehouse','endWarehouse','distanceMeters'].map(k=>i.summary[k]));
+       if(seenSummaries.has(key))return hold();seenSummaries.add(key);
+      }
+      seenTrips.add(i.tripId);seenHandles.add(i.handle);validated.push({i,expires,budget});
      }
-     return result('management-observed',{tickets:Object.freeze(tickets)});
+     if(shared&&(b.reviewRequired||b.unselectableCount>0))return result('management-review',{unselectableCount:b.unselectableCount});
+     const choices=validated.map(({i,expires,budget})=>Object.freeze({ticket:selection(r,'restore',i.tripId,null,i.handle,received,expires,budget),...(shared?{summary:i.summary}:{})}));
+     return shared?result('management-observed',{choices:Object.freeze(choices)}):result('management-observed',{tickets:Object.freeze(choices.map(i=>i.ticket))});
     }catch{return hold();}
    });
   },
@@ -175,14 +193,14 @@ function makeDurableRouteController({fixtureOnly=false,enabled=PROJECTED_ROUTE_R
      if(await storage.getItem(key(r))!==null)return hold();
      const write=await bridge.admitLocal(r,t,()=>storage.setItem(key(r),JSON.stringify(record(r,receipt.command,'uncertain'))));
      if(write.kind!=='local-write-observed')return hold();
-     const final=await checkedCap(r,t);return final?.gateRevision===again.gateRevision?result('own-pending',{command:receipt.command}):hold();
+     const final=await checkedCap(r,t);return final?.gateRevision===again.gateRevision?result('own-pending',{command:receipt.command,canExecute:final.canMutate===true,canCancel:final.canRecover===true}):hold();
     }
     const c=receipt;
     if(c.tripId!==j.tripId||c.range!==r.range)return hold();
     if(c.state==='pending'){
      if(j.stage!=='uncertain'||!before.pending)return hold();
      const again=await checkedCap(r,t);
-     return again?.gateRevision===before.gateRevision?result('own-pending',{command:c}):hold();
+     return again?.gateRevision===before.gateRevision?result('own-pending',{command:c,canExecute:again.canMutate===true,canCancel:again.canRecover===true}):hold();
     }
     if(before.pending)return hold();
     // Persist terminal observation before any list/retirement. A later
