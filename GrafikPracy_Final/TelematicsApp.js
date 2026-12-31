@@ -170,12 +170,15 @@ export default function TelematicsApp(){
 
   const refreshPinStatus=useCallback(async()=>{
     if(!user)return;
+    const routeProof=routeAuth.current.snapshot();
+    const routeLease=routeProof.verified&&routeProof.actorId===user.uid&&routeProof.role===user.role?routeProof.epoch:null;
     setPinStatusLoading(true);
     try{
       const status=await apiGetAdminPinStatus();
       setPinConfigured(status?.configured===true);
       setPinMessage(status?.configured?'':'Administrator musi najpierw ustawić wspólny PIN 3gf.');
     }catch(e){
+      if(routeLease!==null&&(e?.status===401||e?.status===403))routeAuth.current.invalidate(routeLease);
       setPinMessage('Nie można sprawdzić konfiguracji PIN-u: '+String(e?.message||'błąd połączenia'));
     }finally{setPinStatusLoading(false);}
   },[user]);
@@ -249,10 +252,13 @@ export default function TelematicsApp(){
   const unlockWithPin=async()=>{
     if(!/^\d{4}$/.test(pinValue)){setPinMessage('Wpisz czterocyfrowy PIN administratora.');return;}
     setPinBusy(true);setPinMessage('');
+    const routeProof=routeAuth.current.snapshot();
+    const routeLease=routeProof.verified&&routeProof.actorId===user?.uid&&routeProof.role===user?.role?routeProof.epoch:null;
     try{
       await apiVerifyAdminPin(pinValue);
       setPinUnlocked(true);setPinValue('');setPinMessage('');
     }catch(e){
+      if(routeLease!==null&&(e?.status===401||e?.status===403))routeAuth.current.invalidate(routeLease);
       const code=String(e?.code||e?.message||'');
       if(code.includes('PIN_TEMPORARILY_LOCKED'))setPinMessage('Zbyt wiele błędnych prób. Dostęp zablokowany na 5 minut.');
       else if(code.includes('PIN_INVALID'))setPinMessage('Nieprawidłowy PIN.');
@@ -580,6 +586,7 @@ export default function TelematicsApp(){
       <TouchableOpacity style={[styles.button,pinDisabled?styles.secondary:styles.danger]} onPress={async()=>{
         try{
           if(pinDisabled){
+            routeAuth.current.invalidate(); // fence projected history before local lock storage await
             await AsyncStorage.removeItem(PIN_DISABLED_KEY);
             setPinDisabled(false);setPinUnlocked(false);setPinValue('');
           }else{

@@ -13,7 +13,7 @@ const req={actorId,vehicleId,token:'FIXTURE_SESSION',sequence:1,range:'recent',t
 const empty={vehicleId,registration:'FIXTURE',name:null,routeCommandPending:false,routeReviewRequired:false,trips:[],warehouseStops:[],routeProjectionContract:'suppression-v1',range:'recent'};
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}};
 const tick=()=>new Promise(r=>setImmediate(r));
-function mount({cached=null,me=async()=>admin,pinDisabled=true,login=async()=>admin,logout=async()=>{},stop=async()=>{},roleVehicle=true}={}){
+function mount({cached=null,me=async()=>admin,pinDisabled=true,login=async()=>admin,logout=async()=>{},stop=async()=>{},roleVehicle=true,removePin=async()=>{},pinStatus=async()=>({configured:true}),verifyPin=async()=>{}}={}){
  const cells=[],effects=[],epochs=[],calls=[],appEvents=[],store=new Map();
  if(cached)store.set('3gf-cached-user-v1',JSON.stringify(cached));
  if(pinDisabled)store.set('3gf-local-access-mode-v1','true');
@@ -29,9 +29,9 @@ function mount({cached=null,me=async()=>admin,pinDisabled=true,login=async()=>ad
  };
  const native=Object.fromEntries(['ActivityIndicator','ScrollView','SafeAreaView','Text','TextInput','TouchableOpacity','View'].map(x=>[x,x]));
  Object.assign(native,{Alert:{alert(){}},AppState:{currentState:'active',addEventListener:(name,fn)=>{appEvents.push(fn);return {remove(){}}}},Linking:{getInitialURL:async()=>null,addEventListener:()=>({remove(){}}),openURL:async()=>{}},NativeModules:{},Platform:{OS:'web'}});
- const storage={getItem:async k=>store.get(k)??null,setItem:async(k,v)=>{store.set(k,v)},removeItem:async k=>{store.delete(k)}};
+ const storage={getItem:async k=>store.get(k)??null,setItem:async(k,v)=>{store.set(k,v)},removeItem:async k=>{if(k==='3gf-local-access-mode-v1')await removePin();store.delete(k)}};
  const authui=Object.fromEntries(['AuthButton','AuthCaption','AuthCard','AuthField','AuthHeader','AuthMessage','AuthScreen'].map(x=>[x,x]));
- const api={apiMe:async()=>{calls.push('me');return me()},apiLogin:async(...a)=>{calls.push('login');return login(...a)},apiLogout:async()=>{calls.push('logout');return logout()},apiGetGps:async()=>roleVehicle?[{id:vehicleId,registration:'FIXTURE'}]:[],apiGetMyGps:async()=>null,apiGetAdminPinStatus:async()=>({configured:true}),apiSetAdminPin:async()=>{calls.push('pin-set')},apiVerifyAdminPin:async()=>{}};
+ const api={apiMe:async()=>{calls.push('me');return me()},apiLogin:async(...a)=>{calls.push('login');return login(...a)},apiLogout:async()=>{calls.push('logout');return logout()},apiGetGps:async()=>roleVehicle?[{id:vehicleId,registration:'FIXTURE'}]:[],apiGetMyGps:async()=>null,apiGetAdminPinStatus:async()=>pinStatus(),apiSetAdminPin:async()=>{calls.push('pin-set')},apiVerifyAdminPin:async()=>verifyPin()};
  const gps={getLocationDeviceToken:async()=>'',setLocationDeviceToken:async()=>{},getVehicleLocationConfig:async()=>({enabled:false}),getLocationDiagnostics:async()=>({}),getLocationPermissionQuality:async()=> 'precise',getGpsHealthEvidence:()=>null,getGpsTaskRegistration:async()=>null,startVehicleLocationTracking:async()=>{},stopVehicleLocationTracking:async()=>{calls.push('stop');return stop()},ensureVehicleLocationTracking:async()=>{}};
  const modules={react,'react-native':native,'react-native-webview':{WebView:'WebView'},'@react-native-async-storage/async-storage':storage,'./apiClient':api,'./LocationService':gps,'./TripHistoryPanel':'TripHistoryPanel','./warehouseLocations':{getWarehouseLocations:()=>[]},'./appUpdateVersion':{isNewerVersion:()=>false},'./liveMapHtml':{buildLiveMapHtml:()=>''},'./ui/AuthComponents':authui,'./ui/authFieldErrors':{getPinFieldErrors:()=>({})},'./app.json':{expo:{version:'1.4.23'}},'./routeAuthEpoch.mjs':{createRouteAuthEpoch:()=>{const e=createRouteAuthEpoch();epochs.push(e);return e}},'./routeReadTransport.mjs':{PROJECTED_ROUTE_READ_ENABLED}};
  const out={};new Function('exports','require','fetch','setInterval','clearInterval',compiled)(out,n=>modules[n],async()=>{throw Error('unexpected network')},()=>1,()=>{});
@@ -116,4 +116,51 @@ test('expected-token bounded response timeout aborts injected GET and ignores la
  const read=createExpectedTokenRouteRead({...h.args,timeoutMs:5});const p=read(req);const r=await p;
  assert.equal(r.kind,'stale');assert.equal(h.calls.length,1);assert.equal(h.calls[0][1].signal.aborted,true);
  wait.resolve(response());await tick();assert.equal(h.calls.length,1);
+});
+
+test('mounted enabling local PIN lock fences route epoch before storage await; legacy panel locks only after write',async()=>{
+ const pending=deferred(),h=mount({cached:admin,pinDisabled:true,removePin:()=>pending.promise});const tree=await settle(h);
+ assert.ok(h.panel(tree));assert.equal(h.epochs[0].snapshot().verified,true);
+ const p=h.button(tree,'WŁĄCZ BLOKADĘ PIN').props.onPress();
+ assert.equal(h.epochs[0].snapshot().verified,false);assert.ok(h.panel(h.render()));assert.equal(h.calls.includes('stop'),false);assert.equal(h.calls.includes('logout'),false);
+ pending.resolve();await p;assert.equal(h.panel(await settle(h)),undefined);
+});
+test('mounted current verified PIN status 401/403 invalidates only route epoch, not ordinary cached profile',async()=>{
+ for(const status of [401,403]){
+  const wait=deferred(),h=mount({cached:admin,pinDisabled:true,pinStatus:()=>wait.promise});
+  const tree=await settle(h);assert.ok(h.panel(tree));assert.equal(h.epochs[0].snapshot().verified,true);
+  wait.reject(Object.assign(Error('fixture PIN status'),{status}));await tick();
+  assert.equal(h.epochs[0].snapshot().verified,false);assert.ok(h.panel(await settle(h)));assert.equal(h.calls.includes('logout'),false);
+ }
+});
+test('mounted current PIN verify 401/403 invalidates route epoch while legacy PIN remains locked',async()=>{
+ for(const status of [401,403]){
+  const wait=deferred(),h=mount({cached:admin,pinDisabled:false,verifyPin:()=>wait.promise});
+  let tree=await settle(h);assert.equal(h.epochs[0].snapshot().verified,true);
+  h.field(tree,'4-cyfrowy PIN').props.onChangeText('1234');tree=h.render();const p=h.button(tree,'ODBLOKUJ 3gf').props.onPress();
+  wait.reject(Object.assign(Error('fixture PIN verify'),{status}));await p;
+  assert.equal(h.epochs[0].snapshot().verified,false);assert.equal(h.panel(await settle(h)),undefined);assert.equal(h.calls.includes('logout'),false);
+ }
+});
+test('mounted late PIN status/verify 401 cannot invalidate newer authenticated route epoch',async()=>{
+ const oldStatus=deferred();let statusCalls=0;
+ const h=mount({cached:admin,pinDisabled:true,pinStatus:()=>++statusCalls===1?oldStatus.promise:Promise.resolve({configured:true}),login:async()=>({...admin,uid:other})});
+ let tree=await settle(h);assert.equal(h.epochs[0].snapshot().verified,true);
+ await h.button(tree,'WYLOGUJ').props.onPress();tree=await settle(h);h.field(tree,'Adres e-mail').props.onChangeText('fixture@invalid');h.field(tree,'Hasło').props.onChangeText('fixture-secret');
+ await h.button(h.render(),'ZALOGUJ SIĘ').props.onPress();await settle(h);assert.equal(h.epochs[0].snapshot().actorId,other);
+ oldStatus.reject(Object.assign(Error('late PIN status'),{status:401}));await tick();assert.equal(h.epochs[0].snapshot().actorId,other);
+ const oldVerify=deferred(),h2=mount({cached:admin,pinDisabled:false,verifyPin:()=>oldVerify.promise});let t2=await settle(h2);
+ h2.field(t2,'4-cyfrowy PIN').props.onChangeText('1234');const verify=h2.button(h2.render(),'ODBLOKUJ 3gf').props.onPress();t2=h2.render();
+ for(const [label,value] of [['Hasło administratora','fixture-secret'],['Nowy 4-cyfrowy PIN','1234'],['Powtórz nowy PIN','1234']])h2.field(t2,label).props.onChangeText(value);
+ await h2.button(h2.render(),'POTWIERDŹ HASŁEM I ZRESETUJ PIN').props.onPress();const newEpoch=h2.epochs[0].snapshot();assert.equal(newEpoch.verified,true);
+ oldVerify.reject(Object.assign(Error('late PIN verify'),{status:401}));await verify;assert.deepEqual(h2.epochs[0].snapshot(),newEpoch);
+});
+
+test('mounted PIN status started from unverified cache cannot revoke later current verified me; non-auth PIN error stays scoped',async()=>{
+ const me=deferred(),status=deferred();let count=0;
+ const h=mount({cached:admin,me:()=>me.promise,pinStatus:()=>++count===1?status.promise:Promise.resolve({configured:true})});h.render();await tick();h.render();await tick();
+ assert.equal(h.epochs[0].snapshot().verified,false);me.resolve({...admin});await settle(h);const verified=h.epochs[0].snapshot();assert.equal(verified.verified,true);
+ status.reject(Object.assign(Error('late cached status'),{status:403}));await tick();assert.deepEqual(h.epochs[0].snapshot(),verified);
+ const h2=mount({cached:admin,pinDisabled:false,verifyPin:async()=>{throw Object.assign(Error('PIN_INVALID'),{status:400})}});let tree=await settle(h2);const before=h2.epochs[0].snapshot();
+ h2.field(tree,'4-cyfrowy PIN').props.onChangeText('1234');await h2.button(h2.render(),'ODBLOKUJ 3gf').props.onPress();assert.deepEqual(h2.epochs[0].snapshot(),before);
 });
