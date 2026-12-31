@@ -41,7 +41,7 @@ export default function MountedProjectedHistoryPanel({vehicleId,vehicleRegistrat
  const current=state.kind==='verified'&&admitted(state);
  const detailCurrent=current&&state.view==='detail';
  const openDetail=async(evidence,tripId)=>{
-  const lease=owner.current;if(!lease||evidence.view!=='list'||!admitted(evidence))return;
+  const lease=owner.current;if(!lease||evidence.view!=='list'||evidence.localJournalClear!==true||!admitted(evidence))return;
   const n=++request.current;stateContext.current=null;setState({kind:'loading-detail'});
   try{const next=await lease.detail(evidence,tripId);
    if(owner.current===lease&&request.current===n&&context.current===contextKey){stateContext.current=contextKey;setState(next);}
@@ -52,7 +52,7 @@ export default function MountedProjectedHistoryPanel({vehicleId,vehicleRegistrat
   const key=JSON.stringify([vehicleId,target]);
   // Deep links are not an arbitrary detail lookup: wait for current
   // selected-range membership, once only, never auto-reopen on close.
-  if(initialHandled.current===key||!current||state.view!=='list'||!state.projection.trips.some(t=>t.id===target))return;
+  if(initialHandled.current===key||!current||state.view!=='list'||state.localJournalClear!==true||!state.projection.trips.some(t=>t.id===target))return;
   initialHandled.current=key;openDetail(state,target);
  },[initialTripId,vehicleId,state,current]);
  const selectRange=next=>{if(next!==range){context.current=JSON.stringify([vehicleId,next]);stateContext.current=null;request.current++;owner.current?.invalidate();setState({kind:'loading'});setRange(next);}};
@@ -118,7 +118,7 @@ export default function MountedProjectedHistoryPanel({vehicleId,vehicleRegistrat
    <Text style={S.muted}>{labels[state.commandState]||'Stan poleceń niepotwierdzony.'}</Text>
    <Text style={S.text}>{rows.length===0?'Brak przejazdów w potwierdzonym zakresie.':'Przejazdy w potwierdzonym zakresie: '+rows.length}</Text>
    {stats&&<Text style={S.muted}>Dystans: {stats.km?.toFixed(1)??'—'} km · Rozpoznana jazda: {formatTimingMs(stats.recognizedDrivingMs)}</Text>}
-   {timeline.map(({item:t,stop})=>stop?<View key={t.id} style={{paddingVertical:6,borderLeftWidth:4,borderLeftColor:'#eab308'}}><Text style={S.text}>🏭 POSTÓJ: {t.warehouseName}</Text><Text style={S.muted}>{new Date(t.startedAt).toLocaleString('pl-PL')} · {new Date(t.endedAt).toLocaleString('pl-PL')}</Text></View>:<TouchableOpacity key={t.id} style={{paddingVertical:6}} onPress={()=>openDetail(state,t.id)}><Text style={S.text}>{new Date(t.startedAt).toLocaleString('pl-PL')} · {new Date(t.endedAt).toLocaleString('pl-PL')}</Text><Text style={S.muted}>{t.distanceKm===null?'Dystans niepotwierdzony':t.distanceKm+' km'} · {t.activityStatus==='completed'?'Zakończona':'Niepotwierdzona jako zakończona'}</Text></TouchableOpacity>)}
+   {timeline.map(({item:t,stop})=>stop?<View key={t.id} style={{paddingVertical:6,borderLeftWidth:4,borderLeftColor:'#eab308'}}><Text style={S.text}>🏭 POSTÓJ: {t.warehouseName}</Text><Text style={S.muted}>{new Date(t.startedAt).toLocaleString('pl-PL')} · {new Date(t.endedAt).toLocaleString('pl-PL')}</Text></View>:<TouchableOpacity key={t.id} style={{paddingVertical:6}} disabled={state.localJournalClear!==true} onPress={()=>openDetail(state,t.id)}><Text style={S.text}>{new Date(t.startedAt).toLocaleString('pl-PL')} · {new Date(t.endedAt).toLocaleString('pl-PL')}</Text><Text style={S.muted}>{t.distanceKm===null?'Dystans niepotwierdzony':t.distanceKm+' km'} · {t.activityStatus==='completed'?'Zakończona':'Niepotwierdzona jako zakończona'}</Text></TouchableOpacity>)}
   </>}
   <Text style={S.muted}>Widok tylko do odczytu; zapis CSV nie zmienia historii.</Text>
  </View>;

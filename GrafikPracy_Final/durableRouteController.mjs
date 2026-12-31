@@ -1,9 +1,10 @@
-import {claimExclusiveRouteJournalOwner} from './routeCommandRecovery.mjs';
+import {claimExclusiveRouteJournalOwner,isExclusiveRouteJournalOwner} from './routeCommandRecovery.mjs';
 import {createRouteSessionBridge} from './routeSessionBridge.mjs';
 import {validReadContext,sameReadContext} from './projectedRouteHistory.mjs';
 import {PROJECTED_ROUTE_READ_ENABLED} from './routeReadTransport.mjs';
-// Unmounted, injected GET-only controller. One storage identity/owner within
-// this JS process. No cross-process CAS, runtime adapter, mutation or replay.
+// Synthetic command controller, one storage owner within this JS process.
+// A mounted fixture can attach only to its existing exclusive owner/bridge;
+// no cross-process CAS, real transport or automatic replay.
 const exact=(v,k)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const trip=v=>typeof v==='string'&&/^trip-[1-9][0-9]{0,18}$/.test(v)&&BigInt(v.slice(5))<=9223372036854775807n;
@@ -16,16 +17,24 @@ function parse(raw,r){
  if(raw===null)return null;
  try{const j=JSON.parse(raw);return exact(j,['actorId','vehicleId','commandId','tripId','stage'])&&j.actorId===r.actorId&&j.vehicleId===r.vehicleId&&uuid(j.commandId)&&trip(j.tripId)&&['uncertain','action-uncertain','terminal-refresh'].includes(j.stage)?Object.freeze(j):undefined;}catch{return undefined;}
 }
-export function createDurableRouteController({fixtureOnly=false,enabled=PROJECTED_ROUTE_READ_ENABLED,storage,fixturePost=null,...dependencies}={}){
+const attachedOwners=new WeakSet();
+function makeDurableRouteController({fixtureOnly=false,enabled=PROJECTED_ROUTE_READ_ENABLED,storage,fixturePost=null,...dependencies}={},shared=null){
  if(fixtureOnly!==true||!storage||['getItem','setItem','removeItem'].some(k=>typeof storage[k]!=='function'))throw Error('ROUTE_CONTROLLER_FIXTURE_ONLY_ONE_OWNER');
- const bridge=createRouteSessionBridge({...dependencies,enabled,fixtureOnly:true,fixturePost,readOwnJournalPresence:async r=>{
-  const raw=await storage.getItem(key(r));return raw===null?null:parse(raw,r)||'unknown';
- }});
- claimExclusiveRouteJournalOwner(storage);
+ let bridge;
+ if(shared){
+  if(!isExclusiveRouteJournalOwner(storage,shared.ownerLease)||attachedOwners.has(shared.ownerLease)||typeof shared.run!=='function'||
+   [shared.bridge?.bind,shared.bridge?.capability,shared.bridge?.fixtureSelection,shared.bridge?.fixtureCommand,shared.bridge?.commandStatus,shared.bridge?.ordinary,shared.bridge?.admitLocal,shared.bridge?.isCurrent].some(f=>typeof f!=='function'))throw Error('ROUTE_CONTROLLER_OWNER_CONFLICT');
+  bridge=shared.bridge;attachedOwners.add(shared.ownerLease);
+ }else{
+  bridge=createRouteSessionBridge({...dependencies,enabled,fixtureOnly:true,fixturePost,readOwnJournalPresence:async r=>{
+   const raw=await storage.getItem(key(r));return raw===null?null:parse(raw,r)||'unknown';
+  }});
+  claimExclusiveRouteJournalOwner(storage);
+ }
  // Serialize all controller operations, including across actor/vehicle scopes
  // and before new binding. No concurrent stale journal write/removal.
  let tail=Promise.resolve();
- const run=fn=>{const job=tail.then(fn,fn);tail=job.catch(()=>{});return job;};
+ const run=shared?.run??(fn=>{const job=tail.then(fn,fn);tail=job.catch(()=>{});return job;});
  const selectionTickets=new WeakMap(),confirmationTickets=new WeakMap();
  const scopeKeys=['actorId','vehicleId','range','token','sequence','tripId','matched','authEpoch','role'];
  const scope=r=>validReadContext(r)&&r.role==='admin'&&Number.isSafeInteger(r.authEpoch)&&r.authEpoch>0&&r.tripId===null?Object.freeze(Object.fromEntries(scopeKeys.map(k=>[k,r[k]]))):null;
@@ -204,4 +213,12 @@ export function createDurableRouteController({fixtureOnly=false,enabled=PROJECTE
    }catch{return hold();}
   });}
  });
+}
+
+export function createDurableRouteController(options){return makeDurableRouteController(options);}
+// Deliberately fixture-only; the existing owner creates the synthetic
+// bridge and queue and never exposes the owner lease to the UI.
+export function attachFixtureRouteCommandController(options,{ownerLease,bridge,run}={}){
+ if(options?.fixtureOnly!==true||typeof options?.fixturePost!=='function')throw Error('ROUTE_CONTROLLER_FIXTURE_ONLY_ONE_OWNER');
+ return makeDurableRouteController(options,{ownerLease,bridge,run});
 }

@@ -68,11 +68,12 @@ const queues=new WeakMap(),journalOwners=new WeakMap();
 // storage writes/aliases/cross-process CAS are supported.
 export function claimExclusiveRouteJournalOwner(storage){
  if(!storage||journalOwners.has(storage))throw Error('ROUTE_JOURNAL_OWNER_CONFLICT');
- journalOwners.set(storage,'exclusive-controller');
+ const lease=Object.freeze({});journalOwners.set(storage,{kind:'exclusive-controller',lease});return lease;
 }
+export function isExclusiveRouteJournalOwner(storage,lease){const owner=journalOwners.get(storage);return owner?.kind==='exclusive-controller'&&owner.lease===lease;}
 function claimLegacyRouteJournalOwner(storage){
- if(journalOwners.get(storage)==='exclusive-controller')throw Error('ROUTE_JOURNAL_OWNER_CONFLICT');
- journalOwners.set(storage,'legacy-recovery');
+ if(journalOwners.get(storage)?.kind==='exclusive-controller')throw Error('ROUTE_JOURNAL_OWNER_CONFLICT');
+ journalOwners.set(storage,{kind:'legacy-recovery'});
 }
 function serial(storage,key,work){
  let map=queues.get(storage);if(!map){map=new Map();queues.set(storage,map);}

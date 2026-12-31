@@ -1,8 +1,12 @@
 import {claimExclusiveRouteJournalOwner} from './routeCommandRecovery.mjs';
 import {createRouteSessionBridge} from './routeSessionBridge.mjs';
+import {attachFixtureRouteCommandController} from './durableRouteController.mjs';
+import {createExpectedTokenRouteCommandPort} from './routeCommandPostPort.mjs';
 import {PROJECTED_ROUTE_READ_ENABLED} from './routeReadTransport.mjs';
-// Actual GET-only mounted owner. No fake mutation/controller import, POST,
-// command or physical clear in this slice. Storage markers are nonsensitive.
+// Actual default GET-only mounted owner. The optional command attachment
+// is explicitly synthetic, reserved fixture origin only, same bridge/queue/
+// owner lease. No real command transport or physical clear. Storage markers
+// are nonsensitive.
 export const PROJECTION_SEEN_KEY='3gf-suppression-projection-seen-v1';
 const STICKY='1',UNRESOLVED='pending-v1';
 const instances=new WeakMap();
@@ -21,24 +25,36 @@ const neutral=p=>p?.routeCommandPending===false&&p?.routeReviewRequired===false;
 const validAuth=a=>a?.verified===true&&Number.isSafeInteger(a.epoch)&&a.epoch>0&&uuid(a.actorId)&&['admin','employee','locator','guest'].includes(a.role);
 const sameAuth=(a,b)=>validAuth(a)&&validAuth(b)&&a.epoch===b.epoch&&a.actorId===b.actorId&&a.role===b.role;
 const key=r=>'3gf-route-command-v1:'+r.actorId+':'+r.vehicleId;
-export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED,storage,apiBase,getToken,peekToken,getTokenGeneration,fetchRead,clock}={}){
+export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED,storage,apiBase,getToken,peekToken,getTokenGeneration,fetchRead,clock,commandFixtureOnly=false,commandFixtureFetch=null}={}){
  if(!enabled)return Object.freeze({enabled:false});
- if(!storage||['getItem','setItem'].some(k=>typeof storage[k]!=='function')||[getToken,peekToken,getTokenGeneration,fetchRead,clock].some(f=>typeof f!=='function'))throw Error('ROUTE_READ_RUNTIME_NOT_READY');
+ if(typeof commandFixtureOnly!=='boolean'||commandFixtureFetch!==null&&(commandFixtureOnly!==true||typeof commandFixtureFetch!=='function'||typeof storage?.removeItem!=='function')||!storage||['getItem','setItem'].some(k=>typeof storage[k]!=='function')||[getToken,peekToken,getTokenGeneration,fetchRead,clock].some(f=>typeof f!=='function'))throw Error('ROUTE_READ_RUNTIME_NOT_READY');
  const existing=instances.get(storage);
  if(existing){
-  if(existing.apiBase!==apiBase||existing.getToken!==getToken||existing.peekToken!==peekToken||existing.getTokenGeneration!==getTokenGeneration||existing.fetchRead!==fetchRead||existing.clock!==clock)throw Error('ROUTE_READ_RUNTIME_OWNER_CONFLICT');
+  if(existing.apiBase!==apiBase||existing.getToken!==getToken||existing.peekToken!==peekToken||existing.getTokenGeneration!==getTokenGeneration||existing.fetchRead!==fetchRead||existing.clock!==clock||existing.commandFixtureOnly!==commandFixtureOnly||existing.commandFixtureFetch!==commandFixtureFetch)throw Error('ROUTE_READ_RUNTIME_OWNER_CONFLICT');
   return existing.runtime;
  }
  let liveOwner=null,active=null,last=null,sequence=0,tail=Promise.resolve(),seenInProcess=false;
  const readAuth=()=>{try{return liveOwner?.getAuthSnapshot()??null;}catch{return null;}};
- const getCurrent=()=>{try{return active&&active.owner===liveOwner&&sameAuth(active.auth,readAuth())&&peekToken()===active.request.token&&getTokenGeneration()===active.tokenEpoch&&(!active.detail||active.detail.witnessCurrent())?active.request:null;}catch{return null;}};
- const bridge=createRouteSessionBridge({enabled:true,apiBase,getToken,getAuthSnapshot:readAuth,getCurrent,fetchImpl:(url,options)=>{
+ const getCurrent=()=>{try{return active&&active.owner===liveOwner&&sameAuth(active.auth,readAuth())&&peekToken()===active.request.token&&getTokenGeneration()===active.tokenEpoch&&(!active.detail||active.detail.witnessCurrent())&&(!active.command||active.command.witnessCurrent())?active.request:null;}catch{return null;}};
+ const fixturePost=commandFixtureFetch===null?null:createExpectedTokenRouteCommandPort({enabled:true,fixtureOnly:true,apiBase,fetchImpl:commandFixtureFetch,getCurrent,getAuthSnapshot:readAuth,peekToken,getTokenGeneration,clock});
+ const bridge=createRouteSessionBridge({enabled:true,apiBase,getToken,getAuthSnapshot:readAuth,getCurrent,fixtureOnly:commandFixtureOnly,fixturePost,fetchImpl:(url,options)=>{
   if(options?.method!=='GET'||options.body!==undefined)throw Error('GET_ONLY');
   return fetchRead(url,options);
  },clock,readOwnJournalPresence:async r=>storage.getItem(key(r))});
- claimExclusiveRouteJournalOwner(storage);
+ const ownerLease=claimExclusiveRouteJournalOwner(storage);
  const reset=()=>{sequence++;active=null;last=null;};
  const run=fn=>{const job=tail.then(fn,fn);tail=job.catch(()=>{});return job;};
+ const commands=fixturePost?attachFixtureRouteCommandController({fixtureOnly:true,enabled:true,storage,fixturePost,getCurrent,getToken,getAuthSnapshot:readAuth,clock},{ownerLease,bridge,run}):null;
+ const witnessFrom=budget=>{
+  if(!budget)return null;
+  let dead=false,observed=budget;
+  return ()=>{
+   if(dead)return false;
+   try{const c=clock();if(clockAge(observed,c)===Infinity||clockAge(budget,c)>=budget.remaining){dead=true;return false;}
+    observed=Object.freeze({wall:c.wall,mono:c.mono});return true;
+   }catch{dead=true;return false;}
+  };
+ };
  const runtime=Object.freeze({
   enabled:true,
   attach(getAuthSnapshot){
@@ -56,7 +72,7 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
        if(!belongs(n,auth)||typeof token!=='string'||!token||peekToken()!==token)return stale();
        const tokenEpoch=getTokenGeneration();if(!Number.isSafeInteger(tokenEpoch)||tokenEpoch<0||detail&&(detail.tokenEpoch!==tokenEpoch||detail.token!==token||!sameAuth(detail.auth,auth)||!detail.witnessCurrent()))return stale();
        const request=Object.freeze({actorId:auth.actorId,role:auth.role,authEpoch:auth.epoch,vehicleId,range,token,sequence:n,tripId:detail?.tripId??null,matched:!!detail});
-       active={owner,auth,request,tokenEpoch,detail};
+       active={owner,auth,request,tokenEpoch,detail,command:null};
        const marker=await storage.getItem(PROJECTION_SEEN_KEY);
        if(marker!==null&&![STICKY,UNRESOLVED].includes(marker))return hold('PROJECTION_MARKER_UNKNOWN');
        if(detail&&marker!==STICKY)return hold('PROJECTION_MARKER_UNVERIFIED');
@@ -75,6 +91,7 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
         const afterWrite=await getToken();
         if(afterWrite!==token||!getCurrent()||!belongs(n,auth))return stale();
        }
+       if(detail&&(await storage.getItem(key(request))!==null||!getCurrent()))return hold('ROUTE_RECONCILE_REQUIRED');
        const bound=await bridge.bind(request);
        if(bound.kind!=='session-bound')return hold('SESSION_UNVERIFIED');
        const t=bound.ticket,verified=await bridge.ordinary(request,t);
@@ -107,19 +124,52 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
         const decision=await bridge.authorizeNeutralRead(request,t,verified);
         exportCandidate=decision.kind==='neutral-read-authorized';
        }
+       const finalJournal=await storage.getItem(key(request)),localJournalClear=journal===null&&finalJournal===null;
+       if(!localJournalClear){exportCandidate=false;if(commandState==='unknown')commandState='recovery-required';if(detail)return hold('ROUTE_RECONCILE_REQUIRED');}
        if(exportCandidate)commandState='neutral';
        const afterToken=await getToken();
        if(afterToken!==token||!belongs(n,auth)||!getCurrent()||!bridge.isCurrent(request,t))return stale();
-       const out=result('verified',{view:detail?'detail':'list',projection:verified.projection,routeProjectionContract:verified.routeProjectionContract,requestedRange:request.range,commandState,exportCandidate,...(detail?{listWitness:detail.listWitness}:{})});
+       const out=result('verified',{view:detail?'detail':'list',projection:verified.projection,routeProjectionContract:verified.routeProjectionContract,requestedRange:request.range,commandState,exportCandidate,localJournalClear,...(detail?{listWitness:detail.listWitness}:{})});
        last={result:out,ticket:t};return out;
       }catch{return belongs(n,auth)?hold('ROUTE_READ_UNAVAILABLE'):stale();}
      });
    };
+   // Enter command scope synchronously: revoke the old list's export/detail
+   // evidence and sequence before the serialized controller does any work.
+   // Preserve the original remaining list proof and trusted token version;
+   // no command may use a newly rotated same-string token.
+   const enterCommand=(evidence)=>{
+    if(!commands||!currentEvidence(evidence)||evidence.view!=='list'||active.request.role!=='admin')return null;
+    const witnessCurrent=witnessFrom(bridge.bindingBudget(active.request,last.ticket));
+    if(!witnessCurrent)return null;
+    const prior=active,request=Object.freeze({...prior.request,sequence:++sequence});
+    last=null;active={...prior,request,detail:null,command:Object.freeze({witnessCurrent})};
+    return getCurrent()?request:null;
+   };
+   const commandRequest=()=>liveOwner===owner&&active?.command&&getCurrent()?active.request:null;
    return Object.freeze({
     invalidate(){if(liveOwner===owner)reset();},
     close(){if(liveOwner===owner){reset();liveOwner=null;}},
     current:currentEvidence,
     read:(vehicleId,range)=>requestRead(vehicleId,range),
+    prepareSelection(evidence,input){
+     if(!commands||!currentEvidence(evidence)||evidence.view!=='list'||evidence.exportCandidate!==true||evidence.localJournalClear!==true||
+       !['hide','restore'].includes(input?.kind)||input.kind==='hide'&&!evidence.projection.trips.some(row=>row.id===input.tripId))return Promise.resolve(result('reconcile-required'));
+     const request=enterCommand(evidence);
+     return request?commands.select(request,input):Promise.resolve(result('reconcile-required'));
+    },
+    recoverCommand(evidence){
+     const request=enterCommand(evidence);
+     return request?commands.recover(request):Promise.resolve(result('reconcile-required'));
+    },
+    confirmCommand(input){
+     // Even a stale owner attempt reaches ticket consumption with a null
+     // scope; it can never reconfirm a recognized stale selection.
+     return commands?commands.confirm(commandRequest(),input):null;
+    },
+    mutateCommand(ticket){
+     return commands?commands.mutate(commandRequest(),ticket):Promise.resolve(result('reconcile-required'));
+    },
     verifyExport(evidence){
      if(!currentEvidence(evidence)||evidence.view!=='list'||evidence.exportCandidate!==true)return Promise.resolve(false);
      const origin=last,{request}=active,t=origin.ticket;
@@ -157,26 +207,16 @@ export function getMountedRouteReadRuntime({enabled=PROJECTED_ROUTE_READ_ENABLED
     detail(evidence,tripId){
      // The actual detail endpoint has no range field/query. Bind it to a
      // currently branded, verified selected-range list membership instead.
-     if(!currentEvidence(evidence)||evidence.view!=='list'||!trip(tripId))return Promise.resolve(stale());
+     if(!currentEvidence(evidence)||evidence.view!=='list'||evidence.localJournalClear!==true||!trip(tripId))return Promise.resolve(stale());
      const row=evidence.projection.trips.find(row=>row.id===tripId);if(!row)return Promise.resolve(stale());
      const listWitness=Object.freeze({id:row.id,vehicleId:row.vehicleId,completed:row.completed,activityStatus:row.activityStatus});
-     const {request,tokenEpoch,auth}=active,budget=bridge.bindingBudget(request,last.ticket);
-     if(!budget)return Promise.resolve(stale());
-     let dead=false,observed=budget;
-     // Preserve the remaining *original* list binding, not a fresh 30s
-     // deadline after detail /me. Every bridge admission/result calls
-     // getCurrent, which observes this same irreversible witness clock.
-     const witnessCurrent=()=>{
-      if(dead)return false;
-      try{const c=clock();if(clockAge(observed,c)===Infinity||clockAge(budget,c)>=budget.remaining){dead=true;return false;}
-       observed=Object.freeze({wall:c.wall,mono:c.mono});return true;
-      }catch{dead=true;return false;}
-     };
+     const {request,tokenEpoch,auth}=active,witnessCurrent=witnessFrom(bridge.bindingBudget(request,last.ticket));
+     if(!witnessCurrent)return Promise.resolve(stale());
      const detail=Object.freeze({tripId,token:request.token,tokenEpoch,auth,witnessCurrent,listWitness});
      return requestRead(request.vehicleId,request.range,detail);
     }
    });
   }
  });
- instances.set(storage,{apiBase,getToken,peekToken,getTokenGeneration,fetchRead,clock,runtime});return runtime;
+ instances.set(storage,{apiBase,getToken,peekToken,getTokenGeneration,fetchRead,clock,commandFixtureOnly,commandFixtureFetch,runtime});return runtime;
 }
