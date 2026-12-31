@@ -15,12 +15,13 @@ const sample = n => ({timestamp:1700000000000 + n*10000, coords:{latitude:0, lon
 const ids = [1,2,3].map(n => policy.buildGpsPointId({...sample(n).coords, observedAt:sample(n).timestamp}));
 let bootId = 0;
 
-// Restart JS with only the storage file surviving on the client.
+// Fresh JS adapter with file-backed queue. Default active g1 is a synthetic
+// explicitly authorized process; cold process tests inject a separate inactive native port.
 async function boot(file, apiPostGps, now, committed=()=>{},native=null) {
   const bytes = new Map(JSON.parse(readFileSync(file, 'utf8')));
   const persist = () => writeFileSync(file, JSON.stringify([...bytes]));
   let task;
-  const scope = {consent:{transport:()=>null,invalidate:()=> 't',finishStop:()=>{},active:()=> 'g1',stop:()=>true,...native},
+  const scope = {consent:{transport:()=>null,invalidate:()=> 't',finishStop:()=>{},active:()=> 'g1',stop:()=>true,disarmIfCurrent:()=>{},beginOrphanCleanup:()=>null,...native},
     AsyncStorage:{
       async getItem(k){ return bytes.get(k) ?? null; },
       async getAllKeys(){ return [...bytes.keys()]; },
@@ -169,38 +170,49 @@ for(const mode of ['ack','offline','storage','stop','vehicle','token'])test('two
 });
 
 for(const mode of ['crash','stop','native-failure','config-failure','both','uncertain','mismatch']){
-  test('GPS154 fresh JS after '+mode,async t=>{
+  test('GPS154 fresh process after '+mode+' requires explicit START',async t=>{
     const dir=mkdtempSync(join(tmpdir(),'consent-'));
     t.after(()=>rmSync(dir,{recursive:true,force:true}));
     const file=join(dir,'storage.json'),key='3gf-location-config-v2';
     writeFileSync(file,JSON.stringify([[key,JSON.stringify({enabled:true,vehicleId:'A',trackingGeneration:'g1'})],
       ['3gf-location-device-token-v1','synthetic']]));
     let record='g1',posts=0;
-    const native={active:()=>record,stop:()=>{
-      if(['both','native-failure'].includes(mode))return false;
-      record=null;return true;
-    }};
-    const restart=()=>boot(file,async()=>{posts++;return {ok:true};},sample(2).timestamp,undefined,native);
-    const client=await restart();
+    const nativeProcess=initial=>{
+      let admitted=initial;
+      return {
+        active:()=>{if(admitted!==null&&record!==admitted)admitted=null;return admitted;},
+        disarmIfCurrent:id=>{if(admitted===id)admitted=null;},
+        invalidate:()=>{admitted=null;return 'stop';},
+        stop:()=>{
+          if(['both','native-failure'].includes(mode))return false;
+          record=null;return true;
+        }
+      };
+    };
+    const restart=admitted=>boot(file,async()=>{posts++;return {ok:true};},sample(2).timestamp,undefined,nativeProcess(admitted));
+    const client=await restart('g1');
     if(['both','config-failure'].includes(mode)){
       client.store.setItem=client.store.removeItem=async k=>{if(k===key)throw Error('ENOSPC');};
     }
     if(mode==='both'){
       await assert.rejects(client.stop(),/STOP_NOT_PERSISTED/);
       await client.send(1);
-      assert.equal(posts,0);
-      // A dead process loses the only remaining veto. Explicit release blocker.
       assert.equal(record,'g1');
       assert.equal(JSON.parse(new Map(JSON.parse(readFileSync(file))).get(key)).enabled,true);
-      return;
     }
-    if(mode==='mismatch')record='g2';
-    if(mode==='uncertain')record=null;
-    if(['stop','native-failure','config-failure'].includes(mode))await client.stop();
-    const fresh=await restart();
+    if(mode==='stop'||mode==='native-failure'||mode==='config-failure')await client.stop();
+    if(mode==='mismatch'||mode==='uncertain'){
+      record=mode==='mismatch'?'g2':null;
+      await client.send(1);
+      record='g1';
+      await client.send(2); // restored durable bytes cannot reauthorize that process.
+    }
+    const fresh=await restart(null); // new native process, even with old durable consent
     await fresh.send(1);
-    assert.equal(posts,mode==='crash'?1:0);
-    if(mode==='uncertain'){record='g1';await fresh.send(2);assert.equal(posts,1);}
+    record='g1';
+    await fresh.send(2);
+    assert.equal(posts,0);
+    assert.deepEqual(await fresh.pending(),[]);
   });
 }
 

@@ -20,13 +20,30 @@ class GpsStopStoreModule : Module() {
       .followRedirects(false).callTimeout(12, TimeUnit.SECONDS).build()
     private var epoch = UUID.randomUUID().toString()
     private var stopping = false
-    private var veto = false
+    private var orphanCleanup: String? = null
+    private var veto = true
+    // Deliberately never initialized from disk. A native process restart
+    // always requires a new explicit foreground START, even with matching files.
+    private var admittedGeneration: String? = null
     private var flight: Call? = null
   }
 
   private fun file() = AtomicFile(File(requireNotNull(appContext.reactContext).noBackupFilesDir, "gps-consent-v1"))
   private fun read() = runCatching { file().readFully().decodeToString() }.getOrNull()
-  private fun active() = if (veto) null else read()?.takeIf { it.length == 36 && runCatching { UUID.fromString(it).toString() }.getOrNull() == it }
+  // Called only while holding lock; disk alone cannot authorize recovery.
+  private fun active(): String? {
+    val id = admittedGeneration ?: return null
+    if (veto || stopping || orphanCleanup != null) return null
+    if (read() == id) return id
+    // Uncertain or mismatched durable proof is latched off, not resurrected by a later read.
+    disarm()
+    return null
+  }
+  private fun disarm() {
+    admittedGeneration = null
+    veto = true
+    epoch = UUID.randomUUID().toString()
+  }
 
   private fun persist(value: String): Boolean = runCatching {
     val store = file()
@@ -45,15 +62,35 @@ class GpsStopStoreModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("GpsStopStore")
     Function("active") { synchronized(lock) { active() } }
-    Function("fence") { synchronized(lock) { if (stopping) null else epoch } }
+    Function("fence") { synchronized(lock) { if (stopping || orphanCleanup != null) null else epoch } }
     Function("generation") { UUID.randomUUID().toString() }
     Function("invalidate") {
       synchronized(lock) {
-        veto = true
+        disarm()
         stopping = true
-        epoch = UUID.randomUUID().toString()
         epoch
       }
+    }
+    Function("disarmIfCurrent") { id: String ->
+      synchronized(lock) {
+        if (admittedGeneration == id) disarm()
+      }
+    }
+    Function("beginOrphanCleanup") {
+      synchronized(lock) {
+        // No unconsented native task should remain registered after cold restart.
+        // Fence a concurrent explicit START while cancellation is in progress.
+        if (stopping || orphanCleanup != null || active() != null) null else {
+          disarm()
+          // Keep this separate from STOP epoch: a superseding STOP cannot
+          // release START admission while old asynchronous cleanup remains.
+          orphanCleanup = epoch
+          epoch
+        }
+      }
+    }
+    Function("finishOrphanCleanup") { ticket: String ->
+      synchronized(lock) { if (orphanCleanup == ticket) orphanCleanup = null }
     }
     AsyncFunction("stop") { ticket: String ->
       synchronized(lock) { stopping && epoch == ticket && persist("STOP") }
@@ -63,10 +100,14 @@ class GpsStopStoreModule : Module() {
     }
     AsyncFunction("activate") { ticket: String, id: String ->
       synchronized(lock) {
-        if (stopping || epoch != ticket || !persist(id)) false else {
-          veto = false
-          epoch = id
-          true
+        if (stopping || orphanCleanup != null || epoch != ticket) false else {
+          disarm()
+          if (runCatching { UUID.fromString(id).toString() }.getOrNull() != id || !persist(id)) false else {
+            admittedGeneration = id
+            veto = false
+            epoch = id
+            true
+          }
         }
       }
     }

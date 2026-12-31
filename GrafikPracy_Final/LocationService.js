@@ -46,7 +46,14 @@ function serialized(fn){
 }
 const disabled={ok:false,reason:'disabled'};
 const live=g=>!!g&&!stopped&&consent.active()===g;
-const allowed=(cfg,g)=>cfg.enabled===true&&cfg.trackingGeneration===g&&live(g);
+const allowed=(cfg,g)=>{
+  if(!live(g))return false;
+  if(cfg.enabled===true&&cfg.trackingGeneration===g)return true;
+  // The active generation lost matching durable config. Never revive that
+  // authority on a later successful read; only explicit START can establish it.
+  consent.disarmIfCurrent(g);
+  return false;
+};
 
 const getConfig=async()=>{try{const raw=await AsyncStorage.getItem(LOCATION_CONFIG_KEY);return raw?JSON.parse(raw):{};}catch{return{};}};
 export const getLocationDeviceToken=()=>AsyncStorage.getItem(LOCATION_DEVICE_TOKEN_KEY);
@@ -357,8 +364,8 @@ async function persistLocations(locations,generation){
   const currentVehicleId=normalizeVehicleId(cfg.vehicleId);
   const stillAssigned=async()=>{
     const active=await getConfig();
-    return active.enabled===true&&normalizeVehicleId(active.vehicleId)===currentVehicleId&&
-      await getLocationDeviceToken()===deviceToken&&allowed(active,generation);
+    return allowed(active,generation)&&normalizeVehicleId(active.vehicleId)===currentVehicleId&&
+      await getLocationDeviceToken()===deviceToken&&live(generation);
   };
   return {post:(payload,token)=>apiPostGps(payload,token,consent.transport(generation)),cfg,now,queued,currentVehicleId,stillAssigned,token:deviceToken,vehicleId:cfg.vehicleId};
 }
@@ -411,6 +418,12 @@ async function recordSentLocation({cfg,now,queued,currentVehicleId,stillAssigned
 if(Platform.OS!=='web'&&!TaskManager.isTaskDefined(LOCATION_TASK_NAME)){
   TaskManager.defineTask(LOCATION_TASK_NAME,async({data,error})=>{
     const generation=consent.active();
+    if(!generation){
+      // A stale native registration may deliver a callback in a new process.
+      // Do not observe/persist/upload it. Native cleanup ticket fences START.
+      await cleanupOrphanLocationTask();
+      return;
+    }
     // Raw native timestamp only, including missing/invalid entries. No
     // coordinate, payload fallback, token or error text crosses this boundary.
     try{gpsHealth.recordCallback(Date.now(),data?.locations,!!error);}catch{}
@@ -426,6 +439,22 @@ if(Platform.OS!=='web'&&!TaskManager.isTaskDefined(LOCATION_TASK_NAME)){
       await patchDiagnostics({lastSaveError:String(saveError?.message||saveError).slice(0,240),lastSaveErrorAt:Date.now()});
     }
   });
+}
+
+async function cleanupOrphanLocationTask(){
+  // Avoid fencing a user's pending START when there is no stale task.
+  try{if(!await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME))return;}
+  catch{return;}
+  const ticket=consent.beginOrphanCleanup();
+  if(!ticket)return;
+  try{
+    await serialized(async()=>{
+      if(await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME)){
+        await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
+      }
+    });
+  }catch{ /* no authority restored on cleanup failure */ }
+  finally{consent.finishOrphanCleanup(ticket);}
 }
 
 export async function saveVehicleLocationAssignment(registration){
@@ -464,10 +493,18 @@ export async function startVehicleLocationTracking({vehicleId,registration}={}){
   if(!permissionCheck.ok)return permissionCheck;
   const generation=consent.generation();
   const started=await serialized(async()=>{
-    if(ticket!==consent.fence())return false;
+    if(ticket!==consent.fence()||AppState.currentState!=='active')return false;
     const old=await getConfig();
+    // An older native registration is not proof of process consent. Retire it
+    // before explicit activation; if cancellation is not confirmed, stay off.
+    if(!consent.active()&&await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME)){
+      await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
+      if(await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK_NAME))return false;
+    }
+    if(ticket!==consent.fence()||AppState.currentState!=='active')return false;
     await AsyncStorage.setItem(LOCATION_CONFIG_KEY,JSON.stringify({...old,trackingGeneration:generation,enabled:true,optionsVersion:LOCATION_OPTIONS_VERSION,vehicleId:normalizeVehicleId(assignment.vehicleId),registration:assignment.registration||registration||''}));
-    if((await getConfig()).trackingGeneration!==generation||!await consent.activate(ticket,generation))return false;
+    const confirmed=await getConfig();
+    if(confirmed.enabled!==true||confirmed.trackingGeneration!==generation||AppState.currentState!=='active'||!await consent.activate(ticket,generation))return false;
     if(consent.active()!==generation)return false;
     stopped=false;
     stopUnconfirmed=false;
@@ -536,7 +573,10 @@ async function ensureVehicleLocationTrackingInternal() {
 
   const generation=consent.active();
   const cfg = await getConfig();
-  if(!allowed(cfg,generation))return disabled;
+  if(!allowed(cfg,generation)){
+    if(!consent.active())await cleanupOrphanLocationTask();
+    return disabled;
+  }
 
   const token = await getLocationDeviceToken();
   if (!token) return { ok: false, reason: 'device-token-missing' };

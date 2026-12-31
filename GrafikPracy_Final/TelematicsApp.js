@@ -8,8 +8,10 @@ import TripHistoryPanel from './TripHistoryPanel';
 import {getWarehouseLocations} from './warehouseLocations';
 import {isNewerVersion} from './appUpdateVersion';
 import {buildLiveMapHtml} from './liveMapHtml';
+import WebLiveVehicleMap from './WebLiveVehicleMap';
 import {AuthButton,AuthCaption,AuthCard,AuthField,AuthHeader,AuthMessage,AuthScreen} from './ui/AuthComponents';
 import {getPinFieldErrors} from './ui/authFieldErrors';
+import {positionAgeLabel,queueCountLabel} from './gpsDiagnosticPresentation.mjs';
 
 const USER_CACHE_KEY='3gf-cached-user-v1';
 const PIN_DISABLED_KEY='3gf-local-access-mode-v1';
@@ -158,8 +160,9 @@ export default function TelematicsApp(){
   const latitude=Number(selectedVehicle?.latitude);
   const longitude=Number(selectedVehicle?.longitude);
   const hasPosition=selectedVehicle?.latitude!=null&&selectedVehicle?.longitude!=null&&selectedVehicle.latitude!==''&&selectedVehicle.longitude!==''&&Number.isFinite(latitude)&&Number.isFinite(longitude);
-  const observedAt=selectedVehicle?.observed_at||selectedVehicle?.updatedAt||null;
-  const ageMinutes=observedAt?Math.max(0,Math.floor((Date.now()-new Date(observedAt).getTime())/60000)):null;
+  // The central /gps/vehicles response explicitly distinguishes observation from receipt.
+  const observedAt=selectedVehicle?.observed_at??null;
+  const ageLabel=positionAgeLabel(observedAt);
 
 
   const refreshPinStatus=useCallback(async()=>{
@@ -588,7 +591,7 @@ export default function TelematicsApp(){
         <TouchableOpacity style={[styles.button,{flex:1}]} disabled={busy||config.enabled===true} onPress={startTracking}><Text style={styles.buttonText}>{busy?'…':'URUCHOM GPS'}</Text></TouchableOpacity>
         <TouchableOpacity style={[styles.button,styles.danger,{flex:1}]} disabled={busy||(config.enabled!==true&&!config.stopUnconfirmed&&!config.consentUnconfirmed)} onPress={stopTracking}><Text style={styles.buttonText}>ZATRZYMAJ</Text></TouchableOpacity>
       </View>
-      <Text style={[styles.muted,config.enabled===true?styles.good:styles.warning]}>{config.stopUnconfirmed?'STOP_NOT_PERSISTED — ponów STOP':config.consentUnconfirmed?'Brak potwierdzenia zgody GPS':config.enabled===true?'Śledzenie włączone':'Śledzenie wyłączone'}</Text>
+      <Text style={[styles.muted,config.enabled===true?styles.good:styles.warning]}>{config.stopUnconfirmed?'STOP_NOT_PERSISTED — ponów STOP':config.consentUnconfirmed?'Śledzenie wyłączone. Po pełnym restarcie lub utracie potwierdzenia naciśnij START.':config.enabled===true?'Śledzenie włączone':'Śledzenie wyłączone'}</Text>
       {Platform.OS==='android'&&permissionQuality==='coarse'&&<View>
         <Text accessibilityRole="alert" style={styles.warning}>Tylko przybliżona lokalizacja. Historia tras może być niepełna. W ustawieniach 3GF → Uprawnienia → Lokalizacja włącz „Używaj dokładnej lokalizacji”.</Text>
         <TouchableOpacity accessibilityRole="button" style={[styles.button,styles.secondary]} onPress={()=>Linking.openSettings().catch(()=>setError('Otwórz ustawienia 3GF ręcznie.'))}><Text style={styles.buttonText}>USTAWIENIA APLIKACJI</Text></TouchableOpacity>
@@ -599,8 +602,8 @@ export default function TelematicsApp(){
       <View style={[styles.row,{flexWrap:'wrap'}]}><Text style={[styles.title,{marginBottom:0,flexGrow:1,flexShrink:1}]}>Lokalizacja na żywo</Text><TouchableOpacity accessibilityRole="button" accessibilityState={{disabled:loading,busy:loading}} onPress={refreshAll} disabled={loading} style={{minHeight:44,justifyContent:'center',paddingHorizontal:8,opacity:loading?0.65:1}}><Text style={{color:'#75a8ff',fontWeight:'800'}}>{loading?'ODŚWIEŻANIE…':'ODŚWIEŻ'}</Text></TouchableOpacity></View>
       {vehicles.length>0&&<View style={{flexDirection:'row',flexWrap:'wrap',marginTop:10}}>{vehicles.map(v=><TouchableOpacity key={v.id} accessibilityRole="button" accessibilityState={{selected:String(selectedVehicle?.id)===String(v.id)}} onPress={()=>setSelectedVehicleId(String(v.id))} style={[styles.pill,{minHeight:44,maxWidth:'100%',justifyContent:'center'},String(selectedVehicle?.id)===String(v.id)&&styles.selected]}><Text style={styles.buttonText}>{v.registration||v.name||v.id}</Text></TouchableOpacity>)}</View>}
       {selectedVehicle?<><Text style={styles.text}>{selectedVehicle.registration||selectedVehicle.name||'Pojazd'} · {selectedVehicle.speed==null?'brak prędkości':Math.round(Number(selectedVehicle.speed)*3.6)+' km/h'}</Text>
-        <Text style={styles.muted}>{hasPosition?latitude.toFixed(5)+', '+longitude.toFixed(5):'Brak odebranej pozycji GPS'}{ageMinutes!==null?' · '+ageMinutes+' min temu':''}</Text>
-        <View style={styles.map}>{Platform.OS==='web'?<iframe title="Mapa 3gf" srcDoc={MAP_HTML} style={{width:'100%',height:'100%',border:0}}/>:<WebView key={'vehicle-map-'+String(selectedVehicle.id)} ref={mapRef} originWhitelist={['*']} source={{html:MAP_HTML}} javaScriptEnabled domStorageEnabled onLoadEnd={()=>setMapReady(true)} onError={()=>setMapReady(false)} style={{flex:1,width:'100%',alignSelf:'stretch',backgroundColor:'#0d131d'}}/>}</View>
+        <Text style={styles.muted}>{hasPosition?latitude.toFixed(5)+', '+longitude.toFixed(5):'Brak odebranej pozycji GPS'}{' · '+ageLabel}</Text>
+        <View style={styles.map}>{Platform.OS==='web'?<WebLiveVehicleMap key={'web-vehicle-map-'+String(selectedVehicle.id)} html={MAP_HTML} latitude={selectedVehicle.latitude} longitude={selectedVehicle.longitude}/>:<WebView key={'vehicle-map-'+String(selectedVehicle.id)} ref={mapRef} originWhitelist={['*']} source={{html:MAP_HTML}} javaScriptEnabled domStorageEnabled onLoadEnd={()=>setMapReady(true)} onError={()=>setMapReady(false)} style={{flex:1,width:'100%',alignSelf:'stretch',backgroundColor:'#0d131d'}}/>}</View>
       </>:<Text style={[styles.muted,{marginTop:8}]}>{loading?'Pobieranie danych pojazdów…':'Brak przypisanego pojazdu lub brak dostępu do lokalizacji. Możesz odświeżyć dane.'}</Text>}
     </View>
 
@@ -635,7 +638,7 @@ export default function TelematicsApp(){
       <Text style={styles.text}>Ostatnie udane ręczne pobranie: {diagnostics.lastFreshFixSuccessAt?new Date(diagnostics.lastFreshFixSuccessAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Ostatnia wysyłka (starszy wskaźnik): {diagnostics.lastLiveUploadAt?new Date(diagnostics.lastLiveUploadAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Ostatnie rozliczenie elementu kolejki: {diagnostics.lastQueueUploadAt?new Date(diagnostics.lastQueueUploadAt).toLocaleString('pl-PL'):'brak danych'}</Text>
-      <Text style={styles.text}>Punkty oczekujące offline: {Number(diagnostics.pendingGpsQueueLength)||0}</Text>
+      <Text style={styles.text}>Kolejka offline (diagnostyka): {queueCountLabel(diagnostics)}</Text>
       <Text style={styles.text}>Ostatnia próba opróżnienia kolejki: {diagnostics.lastQueueFlushAttemptAt?new Date(diagnostics.lastQueueFlushAttemptAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Ostatnie udane opróżnienie kolejki: {diagnostics.lastSuccessfulQueueFlushAt?new Date(diagnostics.lastSuccessfulQueueFlushAt).toLocaleString('pl-PL'):'brak danych'}</Text>
       <Text style={styles.text}>Ponowienia wysyłki kolejki: {Number(diagnostics.pendingGpsQueueRetries)||0} • Odrzucone: {(Number(diagnostics.pendingGpsQueueExpired)||0)+(Number(diagnostics.pendingGpsQueueDropped)||0)+(Number(diagnostics.pendingGpsQueueAssignmentDiscarded)||0)}</Text>
