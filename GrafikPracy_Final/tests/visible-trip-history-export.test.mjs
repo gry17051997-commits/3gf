@@ -274,11 +274,11 @@ const telematicsSource=readFileSync(new URL('../TelematicsApp.js',import.meta.ur
 const telematics=transformSync(telematicsSource,{babelrc:false,configFile:false,plugins:[
   require.resolve('@babel/plugin-transform-react-jsx'),require.resolve('@babel/plugin-transform-modules-commonjs')
 ]}).code;
-function parentHarness(fixtures){
-  const cells=[],effects=[],timers=new Map();
+function parentHarness(fixtures,{pinDisabled=true}={}){
+  const cells=[],effects=[],timers=new Map(),appStateListeners=new Set();
   const same=(a,b)=>a&&b&&a.length===b.length&&a.every((v,i)=>Object.is(v,b[i]));
   let cursor=0,timer=0,currentUser={uid:'fixture-user',role:'employee',email:'fixture@example.invalid',personKey:'P'};
-  let child=null,childKey=null;
+  let child=null,childKey=null,logoutImpl,stopImpl,logoutCalls=0,stopCalls=0;
   const react={
     useState(value){const i=cursor++;if(!(i in cells))cells[i]=value;return [cells[i],v=>{cells[i]=typeof v==='function'?v(cells[i]):v;}];},
     useRef(value){const i=cursor++;return cells[i]??={current:value};},
@@ -288,16 +288,16 @@ function parentHarness(fixtures){
     createElement(type,props,...children){return {type,props:props||{},children};}
   };
   const reactNative={Platform:{OS:'android'},NativeModules:{},Alert:{alert(){}},
-    AppState:{currentState:'active',addEventListener:()=>({remove(){}})},
+    AppState:{currentState:'active',addEventListener:(_event,fn)=>{appStateListeners.add(fn);return {remove(){appStateListeners.delete(fn);}};}},
     Linking:{getInitialURL:async()=>null,addEventListener:()=>({remove(){}}),openURL:async()=>{}}};
   for(const name of ['ActivityIndicator','SafeAreaView','ScrollView','Text','TextInput','TouchableOpacity','View'])reactNative[name]=name;
-  const storage={getItem:async key=>key==='3gf-local-access-mode-v1'?'true':null,setItem:async()=>{},removeItem:async()=>{}};
+  const storage={getItem:async key=>key==='3gf-local-access-mode-v1'&&pinDisabled?'true':null,setItem:async()=>{},removeItem:async()=>{}};
   const vehicles=[{id:'A',registration:'FIXTURE-A'},{id:'B',registration:'FIXTURE-B'}];
-  const api={apiMe:async()=>currentUser,apiLogin:async()=>currentUser,apiLogout:async()=>{},apiGetGps:async()=>vehicles,
-    apiGetMyGps:async()=>null,apiGetAdminPinStatus:async()=>({configured:true})};
+  const api={apiMe:async()=>currentUser,apiLogin:async()=>currentUser,apiLogout:async()=>{logoutCalls++;return logoutImpl?.();},apiGetGps:async()=>vehicles,
+    apiGetMyGps:async()=>null,apiGetAdminPinStatus:async()=>({configured:true}),apiVerifyAdminPin:async()=>{}};
   const location={getLocationDeviceToken:async()=>'',getVehicleLocationConfig:async()=>({}),getLocationDiagnostics:async()=>({}),
     getLocationPermissionQuality:async()=>'unknown',getGpsHealthEvidence:()=>null,getGpsTaskRegistration:async()=>null,
-    ensureVehicleLocationTracking:async()=>{},stopVehicleLocationTracking:async()=>{}};
+    ensureVehicleLocationTracking:async()=>{},stopVehicleLocationTracking:async()=>{stopCalls++;return stopImpl?.();}};
   const authComponents=Object.fromEntries(['AuthButton','AuthCaption','AuthCard','AuthField','AuthHeader','AuthMessage','AuthScreen'].map(name=>[name,name]));
   const modules={react,'react-native':reactNative,'@react-native-async-storage/async-storage':storage,'react-native-webview':{WebView:'WebView'},
     './apiClient':api,'./LocationService':location,'./TripHistoryPanel':'TripHistoryPanel','./warehouseLocations':{getWarehouseLocations:()=>[]},
@@ -321,7 +321,8 @@ function parentHarness(fixtures){
   const readyParent=async()=>{let tree;for(let i=0;i<8;i++){tree=render();await tick();}return render();};
   return {render,reconcile,button,readyParent,flatten,textOf,
     user:value=>{currentUser=value;cells[0]=value;},
-    nextUser:value=>{currentUser=value;}};
+    nextUser:value=>{currentUser=value;},logout:fn=>logoutImpl=fn,stop:fn=>stopImpl=fn,
+    logoutCounts:()=>({logoutCalls,stopCalls}),background:async()=>{await Promise.all([...appStateListeners].map(fn=>fn('background')));}};
 }
 test('actual TelematicsApp keys remount child: same session retains both driver filters, stale old export is blocked, new scope resets',async()=>{
   const now=Date.now(),date={startedAt:new Date(now-60000).toISOString(),endedAt:new Date(now-1000).toISOString()};
@@ -380,13 +381,64 @@ test('actual TelematicsApp keys remount child: same session retains both driver 
   // as the same uid. No selection carries into the new login session.
   const logoutPicker=deferred();a.h.folder(()=>logoutPicker.promise);
   const logoutExport=a.h.button(a.tree,exportButton).props.onPress();assert.deepEqual(a.h.calls,['picker']);
-  await p.button(parent,'WYLOGUJ').props.onPress();logoutPicker.resolve({granted:true,directoryUri:'fixture-folder'});await logoutExport;
+  const logoutWait=deferred();p.logout(()=>logoutWait.promise);
+  const logoutWork=p.button(parent,'WYLOGUJ').props.onPress();await tick();
+  assert.equal(p.logoutCounts().logoutCalls,1);
+  // User's logout is pending; both a held picker and old click must be blocked
+  // before the API resolves, before child cleanup, and after a parent render.
+  logoutPicker.resolve({granted:true,directoryUri:'fixture-folder'});await logoutExport;
   assert.deepEqual(a.h.calls,['picker']);parent=p.render();
+  await a.h.button(a.tree,exportButton).props.onPress();assert.deepEqual(a.h.calls,['picker']);
   assert.equal(await p.reconcile(parent),null);
+  logoutWait.resolve();await logoutWork;parent=p.render();assert.equal(await p.reconcile(parent),null);
   const fields=p.flatten(parent).filter(n=>n.type==='AuthField');
   fields.find(n=>n.props.label==='Adres e-mail').props.onChangeText('fixture@example.invalid');
   fields.find(n=>n.props.label==='Hasło').props.onChangeText('synthetic-only');
   parent=p.render();await p.flatten(parent).find(n=>n.type==='AuthButton'&&p.textOf(n)==='ZALOGUJ SIĘ').props.onPress();
   parent=await p.readyParent();a=await p.reconcile(parent);assert.ok(a);
   assert.equal(chips(a,'Wszyscy').every(n=>n.props.accessibilityState.selected),true);
+});
+
+test('logout STOP failure preserves session and driver selection only through a fresh generation',async()=>{
+ const now=Date.now(),date={startedAt:new Date(now-60000).toISOString(),endedAt:new Date(now-1000).toISOString()};
+ const p=parentHarness([trip('p','A',{...date,driverKey:'P',driverName:'P_STOP',startWarehouse:'P_ONLY_STOP'}),
+   trip('r','A',{...date,driverKey:'R',driverName:'R_STOP',startWarehouse:'R_ONLY_STOP'})]);
+ let parent=await p.readyParent();p.user({uid:'fixture-user',role:'locator',email:'fixture@example.invalid',personKey:'P'});
+ parent=await p.readyParent();let a=await p.reconcile(parent);assert.ok(a);
+ const chip=(mounted,label)=>mounted.h.flatten(mounted.tree).filter(n=>n.type==='TouchableOpacity'&&mounted.h.textOf(n)===label);
+ chip(a,'P_STOP')[1].props.onPress();a.tree=a.h.render();
+ const oldKey=a.key,old=a.h,oldExport=old.button(a.tree,exportButton).props.onPress;
+ const picker=deferred(),stop=deferred();old.folder(()=>picker.promise);p.stop(()=>stop.promise);
+ const pending=oldExport();const logout=p.button(parent,'WYLOGUJ').props.onPress();await tick();
+ assert.deepEqual(p.logoutCounts(),{logoutCalls:0,stopCalls:1});
+ picker.resolve({granted:true,directoryUri:'fixture-folder'});await pending;assert.deepEqual(old.calls,['picker']);
+ parent=p.render();assert.equal(await p.reconcile(parent),null);
+ stop.reject(Error('synthetic STOP failure'));await logout;
+ parent=await p.readyParent();a=await p.reconcile(parent);assert.ok(a);
+ assert.notEqual(a.key,oldKey);assert.equal(chip(a,'P_STOP')[1].props.accessibilityState.selected,true);
+ assert.match(p.textOf(parent),/Nie udało się bezpiecznie zatrzymać GPS/);
+ assert.deepEqual(p.logoutCounts(),{logoutCalls:0,stopCalls:1});
+ await oldExport();assert.deepEqual(old.calls,['picker']);
+ await a.h.button(a.tree,exportButton).props.onPress();assert.match(a.h.files.at(-1),/P_ONLY_STOP/);assert.doesNotMatch(a.h.files.at(-1),/R_ONLY_STOP/);
+});
+
+test('actual PIN background lock retires held export before render; same session can unlock with selected driver',async()=>{
+ const now=Date.now(),date={startedAt:new Date(now-60000).toISOString(),endedAt:new Date(now-1000).toISOString()};
+ const p=parentHarness([trip('p','A',{...date,driverKey:'P',driverName:'P_LOCK'}),trip('r','A',{...date,driverKey:'R',driverName:'R_LOCK'})],{pinDisabled:false});
+ const unlock=async()=>{
+  let tree=await p.readyParent();
+  p.flatten(tree).find(n=>n.type==='AuthField'&&n.props.label==='4-cyfrowy PIN').props.onChangeText('1234');
+  tree=p.render();await p.flatten(tree).find(n=>n.type==='AuthButton'&&p.textOf(n)==='ODBLOKUJ 3gf').props.onPress();
+  return p.readyParent();
+ };
+ let parent=await unlock(),a=await p.reconcile(parent);assert.ok(a);
+ const chip=(mounted,label)=>mounted.h.flatten(mounted.tree).filter(n=>n.type==='TouchableOpacity'&&mounted.h.textOf(n)===label);
+ chip(a,'P_LOCK')[1].props.onPress();a.tree=a.h.render();
+ const old=a.h,oldKey=a.key,oldExport=old.button(a.tree,exportButton).props.onPress,folder=deferred();old.folder(()=>folder.promise);
+ const pending=oldExport();await p.background();
+ folder.resolve({granted:true,directoryUri:'fixture-folder'});await pending;assert.deepEqual(old.calls,['picker']);
+ parent=p.render();assert.equal(await p.reconcile(parent),null);
+ parent=await unlock();a=await p.reconcile(parent);assert.ok(a);assert.notEqual(a.key,oldKey);
+ assert.equal(chip(a,'P_LOCK')[1].props.accessibilityState.selected,true);
+ await oldExport();assert.deepEqual(old.calls,['picker']);
 });

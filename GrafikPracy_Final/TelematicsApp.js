@@ -93,7 +93,7 @@ export default function TelematicsApp(){
   const [updateDownloadBusy,setUpdateDownloadBusy]=useState(false);
   const [updateDownloaded,setUpdateDownloaded]=useState(false);
   const [updateInstallStatus,setUpdateInstallStatus]=useState('');
-  const [pinUnlocked,setPinUnlocked]=useState(false);
+  const [pinUnlocked,setPinUnlockedState]=useState(false);
   const [pinDisabled,setPinDisabled]=useState(false);
   const [pinPreferenceLoaded,setPinPreferenceLoaded]=useState(false);
   const [pinConfigured,setPinConfigured]=useState(false);
@@ -115,6 +115,7 @@ export default function TelematicsApp(){
   // Driver choice lives in this authenticated shell, not the vehicle-keyed panel.
   // Only stable keys are retained in memory; no previous driver names or rows.
   const historyDriverOwnerRef=useRef(null),historyPanelRef=useRef(null),historyPanelSequence=useRef(0);
+  const historyLogoutPendingRef=useRef(false),historyPinBlockedRef=useRef(true);
   const setUser=next=>{
     if(!next||historyDriverOwnerRef.current?.scope!==historyDriverScopeFor(next)){
       historyDriverOwnerRef.current=null;historyPanelRef.current=null;
@@ -124,6 +125,11 @@ export default function TelematicsApp(){
   const setSelectedVehicleId=next=>{
     if(typeof next!=='function'&&historyPanelRef.current?.vehicleId!==String(next))historyPanelRef.current=null;
     setSelectedVehicleState(next);
+  };
+  const setPinUnlocked=next=>{
+    historyPinBlockedRef.current=next!==true;
+    if(historyPinBlockedRef.current)historyPanelRef.current=null;
+    setPinUnlockedState(next);
   };
 
   const checkForUpdates=useCallback(async()=>{
@@ -178,13 +184,13 @@ export default function TelematicsApp(){
   else if(historyDriverOwnerRef.current?.scope!==historyOwnerScope)
     historyDriverOwnerRef.current={scope:historyOwnerScope,statsDriver:'',historyDriver:''};
   const historyDriverSelection=historyDriverOwnerRef.current;
-  const historyVehicleId=!booting&&pinPreferenceLoaded&&(pinUnlocked||pinDisabled)&&tab!=='updates'&&selectedVehicle?.id
+  const historyVehicleId=!historyLogoutPendingRef.current&&!historyPinBlockedRef.current&&!booting&&pinPreferenceLoaded&&(pinUnlocked||pinDisabled)&&tab!=='updates'&&selectedVehicle?.id
     ?String(selectedVehicle.id):null;
   if(!historyVehicleId||!historyDriverSelection)historyPanelRef.current=null;
   else if(historyPanelRef.current?.vehicleId!==historyVehicleId||historyPanelRef.current?.owner!==historyDriverSelection)
     historyPanelRef.current={vehicleId:historyVehicleId,owner:historyDriverSelection,generation:++historyPanelSequence.current};
   const historyPanelContext=historyPanelRef.current;
-  const isHistoryPanelCurrent=()=>!!historyPanelContext&&historyPanelRef.current===historyPanelContext&&historyDriverOwnerRef.current===historyDriverSelection;
+  const isHistoryPanelCurrent=()=>!historyLogoutPendingRef.current&&!historyPinBlockedRef.current&&!!historyPanelContext&&historyPanelRef.current===historyPanelContext&&historyDriverOwnerRef.current===historyDriverSelection;
   const latitude=Number(selectedVehicle?.latitude);
   const longitude=Number(selectedVehicle?.longitude);
   const hasPosition=selectedVehicle?.latitude!=null&&selectedVehicle?.longitude!=null&&selectedVehicle.latitude!==''&&selectedVehicle.longitude!==''&&Number.isFinite(latitude)&&Number.isFinite(longitude);
@@ -421,7 +427,7 @@ export default function TelematicsApp(){
   const login=async()=>{
     if(!email.trim()||!password)return;
     setBusy(true);setError('');
-    try{const next=await apiLogin(email.trim(),password);historyDriverOwnerRef.current=null;historyPanelRef.current=null;await AsyncStorage.setItem(USER_CACHE_KEY,JSON.stringify(next));setUser(next);setSessionRetry(false);setPassword('');}
+    try{const next=await apiLogin(email.trim(),password);historyDriverOwnerRef.current=null;historyPanelRef.current=null;await AsyncStorage.setItem(USER_CACHE_KEY,JSON.stringify(next));setUser(next);historyLogoutPendingRef.current=false;setSessionRetry(false);setPassword('');}
     catch(e){setError(e?.message==='INVALID_CREDENTIALS'?'Nieprawidłowy e-mail lub hasło.':String(e?.message||'Logowanie nie powiodło się.'));}
     finally{setBusy(false);}
   };
@@ -467,12 +473,17 @@ export default function TelematicsApp(){
   };
 
   const logout=async()=>{
+    if(historyLogoutPendingRef.current)return;
+    // Retire export admission before awaiting GPS stop or session logout.
+    // A render during that wait must not recreate the old panel context.
+    historyLogoutPendingRef.current=true;historyPanelRef.current=null;
     setBusy(true);
     setError('');
     try{
       if(user?.role==='locator'||config.enabled===true)await stopVehicleLocationTracking();
     }catch(e){
       setError('Nie udało się bezpiecznie zatrzymać GPS. Sesja i przypisanie urządzenia pozostają aktywne. Spróbuj ponownie.');
+      historyLogoutPendingRef.current=false;
       setBusy(false);
       return;
     }
@@ -681,7 +692,7 @@ export default function TelematicsApp(){
       <Text style={styles.muted}>GPS działa jako usługa pierwszoplanowa. W Xiaomi ustaw dla 3GF: Autostart włączony, oszczędzanie baterii „Bez ograniczeń” i dozwoloną aktywność w tle. Ręczne wymuszenie zatrzymania nadal zatrzymuje aplikację.</Text>
     </View>
 
-    {selectedVehicle?.id?<TripHistoryPanel key={'trip-history-'+String(selectedVehicle.id)+'-'+(historyPanelContext?.generation??'unconfirmed')} vehicleId={String(selectedVehicle.id)} vehicleRegistration={String(selectedVehicle.registration||selectedVehicle.name||'')} initialTripId={initialTripVehicleId===String(selectedVehicle.id)?initialTripId:''} isAdmin={user.role==='admin'} driverSelection={historyDriverSelection} isDriverSelectionCurrent={isHistoryPanelCurrent}/>:null}
+    {!historyLogoutPendingRef.current&&!historyPinBlockedRef.current&&selectedVehicle?.id?<TripHistoryPanel key={'trip-history-'+String(selectedVehicle.id)+'-'+(historyPanelContext?.generation??'unconfirmed')} vehicleId={String(selectedVehicle.id)} vehicleRegistration={String(selectedVehicle.registration||selectedVehicle.name||'')} initialTripId={initialTripVehicleId===String(selectedVehicle.id)?initialTripId:''} isAdmin={user.role==='admin'} driverSelection={historyDriverSelection} isDriverSelectionCurrent={isHistoryPanelCurrent}/>:null}
     {!!error&&<Text style={styles.error}>{error}</Text>}
     </>}
   </ScrollView>
