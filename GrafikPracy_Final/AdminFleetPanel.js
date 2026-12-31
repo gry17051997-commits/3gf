@@ -1,4 +1,4 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {Alert,ScrollView,Text,TextInput,TouchableOpacity,View} from 'react-native';
 import {api} from './apiClient';
 import {phoneGpsPresentation} from './gpsDiagnosticPresentation.mjs';
@@ -9,24 +9,29 @@ const Input=({value,onChangeText,placeholder})=><TextInput value={value} onChang
 export default function AdminFleetPanel(){
  const [tab,setTab]=useState('vehicles'),[vehicles,setVehicles]=useState([]),[phones,setPhones]=useState([]),[users,setUsers]=useState([]),[assignments,setAssignments]=useState([]),[registration,setRegistration]=useState(''),[phoneName,setPhoneName]=useState(''),[newToken,setNewToken]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[success,setSuccess]=useState('');
  const [selectedPhone,setSelectedPhone]=useState({}),[selectedUser,setSelectedUser]=useState({});
+ const [phonesReadConfirmed,setPhonesReadConfirmed]=useState(false),phonesReadSequence=useRef(0);
 
  const load=async({preserveSuccess=false}={})=>{
+   const sequence=++phonesReadSequence.current;setPhonesReadConfirmed(false);
    try{
      const [v,p,u,a]=await Promise.all([api('/vehicles'),api('/phones'),api('/users'),api('/assignments')]);
      setVehicles(v.vehicles||[]);
-     setPhones(p.phones||[]);
+     if(sequence===phonesReadSequence.current&&Array.isArray(p?.phones)){
+       setPhones(p.phones);setPhonesReadConfirmed(true);
+     }
      setUsers((u.users||[]).filter(x=>!x.disabled));
      setAssignments(a.assignments||[]);
      setError('');
      if(!preserveSuccess)setSuccess('');
      return a.assignments||[];
    }catch(e){
+     if(sequence===phonesReadSequence.current)setPhonesReadConfirmed(false);
      setError(e.message||'Nie udało się pobrać floty.');
      throw e;
    }
  };
 
- useEffect(()=>{load().catch(()=>{});const t=setInterval(()=>load({preserveSuccess:true}).catch(()=>{}),5000);return()=>clearInterval(t);},[]);
+ useEffect(()=>{load().catch(()=>{});const t=setInterval(()=>load({preserveSuccess:true}).catch(()=>{}),5000);return()=>{phonesReadSequence.current++;clearInterval(t);};},[]);
 
  const addVehicle=async()=>{
    if(!registration.trim())return;
@@ -69,7 +74,7 @@ export default function AdminFleetPanel(){
   {!!error&&<Text style={{color:'#ff8a8a',marginBottom:8}}>⚠️ {error}</Text>}
   {!!success&&<Text style={{color:'#86efac',marginBottom:8}}>{success}</Text>}
   {tab==='vehicles'&&<><Input value={registration} onChangeText={setRegistration} placeholder="Numer rejestracyjny, np. DSW12345"/><Btn onPress={addVehicle} disabled={busy}>＋ DODAJ SAMOCHÓD</Btn>{vehicles.map(v=><View key={v.id} style={{backgroundColor:'#1c2029',borderRadius:12,padding:12,marginBottom:7,flexDirection:'row',alignItems:'center'}}><View style={{flex:1}}><Text style={{color:'#fff',fontWeight:'900'}}>{v.registration}</Text><Text style={{color:'#9299a8',fontSize:12}}>{v.active?'AKTYWNY':'NIEAKTYWNY'}</Text></View><TouchableOpacity onPress={()=>removeVehicle(v)}><Text style={{color:'#ff8a8a',fontWeight:'900'}}>🗑️</Text></TouchableOpacity></View>)}</>}
-  {tab==='phones'&&<><Input value={phoneName} onChangeText={setPhoneName} placeholder="Nazwa telefonu, np. Iveco 01"/><Btn onPress={addPhone} disabled={busy}>＋ DODAJ TELEFON</Btn>{!!newToken&&<View style={{backgroundColor:'#253b2f',borderRadius:12,padding:12,marginBottom:8}}><Text style={{color:'#b7f0c8',fontWeight:'900'}}>TOKEN URZĄDZENIA</Text><Text selectable style={{color:'#fff',fontSize:12,marginTop:6}}>{newToken}</Text><Text style={{color:'#9fc6aa',fontSize:11,marginTop:5}}>Zapisz go na służbowym telefonie. Token jest pokazany tylko po utworzeniu telefonu.</Text></View>}{phones.map(p=>{const gps=phoneGpsPresentation(p);return <View key={p.id} style={{backgroundColor:'#1c2029',borderRadius:12,padding:12,marginBottom:7}}><Text style={{color:'#fff',fontWeight:'900'}}>📱 {p.name}</Text><Text style={{color:gps.online?'#86efac':'#cbd5e1',fontSize:12,fontWeight:'800'}}>{gps.label} · ostatnio: {gps.lastSeen}</Text><TouchableOpacity disabled={busy} onPress={()=>removePhone(p)} style={{alignSelf:'flex-end',marginTop:7}}><Text style={{color:'#ff8a8a',fontWeight:'900'}}>🗑️ USUŃ TELEFON</Text></TouchableOpacity></View>;})}</>}
+  {tab==='phones'&&<><Input value={phoneName} onChangeText={setPhoneName} placeholder="Nazwa telefonu, np. Iveco 01"/><Btn onPress={addPhone} disabled={busy}>＋ DODAJ TELEFON</Btn>{!!newToken&&<View style={{backgroundColor:'#253b2f',borderRadius:12,padding:12,marginBottom:8}}><Text style={{color:'#b7f0c8',fontWeight:'900'}}>TOKEN URZĄDZENIA</Text><Text selectable style={{color:'#fff',fontSize:12,marginTop:6}}>{newToken}</Text><Text style={{color:'#9fc6aa',fontSize:11,marginTop:5}}>Zapisz go na służbowym telefonie. Token jest pokazany tylko po utworzeniu telefonu.</Text></View>}{phones.map(p=>{const gps=phoneGpsPresentation(p,Date.now(),phonesReadConfirmed);return <View key={p.id} style={{backgroundColor:'#1c2029',borderRadius:12,padding:12,marginBottom:7}}><Text style={{color:'#fff',fontWeight:'900'}}>📱 {p.name}</Text><Text style={{color:gps.recentContact?'#86efac':'#cbd5e1',fontSize:12,fontWeight:'800'}}>{gps.label} · ostatni zapis kontaktu: {gps.lastSeen}</Text><TouchableOpacity disabled={busy} onPress={()=>removePhone(p)} style={{alignSelf:'flex-end',marginTop:7}}><Text style={{color:'#ff8a8a',fontWeight:'900'}}>🗑️ USUŃ TELEFON</Text></TouchableOpacity></View>;})}</>}
   {tab==='assign'&&<>{vehicles.map(v=>{const current=assignments.find(a=>a.vehicle_id===v.id);const phoneId=selectedPhone[v.id]||current?.phone_id||'';const userId=selectedUser[v.id]||current?.user_id||'';return <View key={v.id} style={{backgroundColor:'#1c2029',borderRadius:12,padding:12,marginBottom:8}}>
     <Text style={{color:'#fff',fontWeight:'900'}}>🚗 {v.registration}</Text>
     <Text style={{color:'#9299a8',fontSize:12,marginBottom:6}}>{current?.phone_name?'📱 '+current.phone_name:'📱 Brak telefonu'}{current?.user_name?' · 📍 '+current.user_name:' · ⚠️ brak lokalizatora'}</Text>

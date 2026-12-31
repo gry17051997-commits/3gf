@@ -160,7 +160,8 @@ export default function TelematicsApp(){
   const latitude=Number(selectedVehicle?.latitude);
   const longitude=Number(selectedVehicle?.longitude);
   const hasPosition=selectedVehicle?.latitude!=null&&selectedVehicle?.longitude!=null&&selectedVehicle.latitude!==''&&selectedVehicle.longitude!==''&&Number.isFinite(latitude)&&Number.isFinite(longitude);
-  const observedAt=selectedVehicle?.observed_at||selectedVehicle?.updatedAt||null;
+  // The central /gps/vehicles response explicitly distinguishes observation from receipt.
+  const observedAt=selectedVehicle?.observed_at??null;
   const ageLabel=positionAgeLabel(observedAt);
 
 

@@ -13,13 +13,16 @@ export function positionAgeLabel(value,now=Date.now()){
   const {status,ageMinutes}=positionFreshness(value,now);
   return status==='unknown'?'czas pozycji nieznany':ageMinutes+' min temu'+(status==='stale'?' · pozycja nieaktualna':'');
 }
-export function phoneGpsPresentation(phone,now=Date.now()){
+export function phoneGpsPresentation(phone,now=Date.now(),confirmed=false){
   const {status}=positionFreshness(phone?.last_seen_at,now);
   const known=status!=='unknown';
   const date=known?new Date(phone.last_seen_at).toLocaleString('pl-PL'):'nieznany';
-  if(phone?.active===false)return {online:false,label:'🔴 TELEFON WYŁĄCZONY',lastSeen:date};
-  if(phone?.active!==true||!known)return {online:false,label:'⚪ STAN GPS NIEZNANY',lastSeen:date};
-  return {online:status==='fresh',label:status==='fresh'?'🟢 GPS ONLINE':'🟠 GPS NIEAKTYWNY',lastSeen:date};
+  if(confirmed!==true)return {recentContact:false,label:'⚪ KONTAKT NIEPOTWIERDZONY',lastSeen:date};
+  if(phone?.active===false)return {recentContact:false,label:'🔴 TELEFON WYŁĄCZONY',lastSeen:date};
+  if(phone?.active!==true||!known)return {recentContact:false,label:'⚪ CZAS KONTAKTU NIEZNANY',lastSeen:date};
+  // /phones.last_seen_at is server arrival receipt, including offline replay,
+  // not GPS fix observation or proof of a running transmitter.
+  return {recentContact:status==='fresh',label:status==='fresh'?'🟢 KONTAKT W OSTATNICH 3 MIN':'🟠 KONTAKT STARSZY NIŻ 3 MIN',lastSeen:date};
 }
 export function queueCountLabel(diagnostics){
   const count=diagnostics?.pendingGpsQueueLength;
