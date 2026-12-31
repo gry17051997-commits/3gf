@@ -32,7 +32,9 @@ function checkedHistoryRows(data,vehicleId,start){
   const ids=new Set();
   const unique=row=>validTimes(row)&&!ids.has(row.id)&&(ids.add(row.id),true);
   if(data.trips.some(row=>!unique(row)||String(row.vehicleId??'')!==String(vehicleId))||
-    data.warehouseStops.some(row=>!unique(row)||row.type!=='warehouse_stop'||
+    data.warehouseStops.some(row=>!unique(row)||row.type!=='warehouse_stop'||typeof row.warehouseName!=='string'||!row.warehouseName.trim()||
+      row.warehouseName.length>80||/[\u0000-\u001f\u007f-\u009f]/.test(row.warehouseName)||
+      !Number.isFinite(row.durationSeconds)||row.durationSeconds<0||
       (row.vehicleId!=null&&row.vehicleId!==''&&String(row.vehicleId)!==String(vehicleId))))throw new Error('HISTORY_INVALID_RESPONSE');
   return data.trips.map(t=>captureActivityEvidence(t,start));
 }
@@ -76,6 +78,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
   };
   const changeExportFilter=(setter,value)=>{exportFilterRevisionRef.current++;setter(value);};
   const [selected, setSelected] = useState(null);
+  const selectedContextRef=useRef(null);
   const [selectedPoint, setSelectedPoint] = useState(null);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -111,6 +114,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
     setTrips([]);
     setWarehouseStops([]);
     setSelected(null);
+    selectedContextRef.current=null;
     setSelectedPoint(null);
     setLoading(false);
     setMatchedSegments([]);
@@ -216,6 +220,7 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
       if(String(result?.vehicleId||'')!==requestedVehicle)throw new Error('HISTORY_VEHICLE_MISMATCH');
       const detail = result?.trip || result;
       if(String(detail?.vehicleId||'')!==requestedVehicle)throw new Error('HISTORY_VEHICLE_MISMATCH');
+      selectedContextRef.current=contextKey;
       setSelected(detail ? {...captureActivityEvidence(detail,start),stops:validTripStops(detail.stops)} : null);
       const segments = result?.matched === true && Array.isArray(result?.matchedSegments) ? result.matchedSegments : [];
       setMatchedSegments(segments);
@@ -388,12 +393,12 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
       <Text style={sub}>{historySummary(item,now,undefined,allowRecent)}</Text>
 {getTripWarehouseRoute(item, warehouseGeo).label ? <Text style={{color:'#fbbf24',fontSize:13,fontWeight:'800',marginTop:5}}>🏭 {getTripWarehouseRoute(item, warehouseGeo).label}</Text> : null}
     </TouchableOpacity>) : listCurrent?<Text style={sub}>{scopedTrips.length||scopedStops.length?'Brak przejazdów i postojów dla wybranych filtrów.':'Brak zapisanych przejazdów w tym zakresie.'}</Text>:null}
-    <Modal visible={listInScope&&!!selected} transparent animationType="slide" onRequestClose={() => setSelected(null)}>
+    <Modal visible={selectedContextRef.current===contextKey&&!!selected} transparent animationType="slide" onRequestClose={() => setSelected(null)}>
       <View style={{flex:1,backgroundColor:'rgba(0,0,0,0.78)',justifyContent:'center',padding:12}}>
         <View style={{backgroundColor:'#141922',borderRadius:18,padding:14,maxHeight:'94%',borderWidth:1,borderColor:'#303a4a'}}>
           <ScrollView>
             <Text style={title}>📍 SZCZEGÓŁY PRZEJAZDU</Text>
-            {listInScope&&selected ? <>
+            {selectedContextRef.current===contextKey&&selected ? <>
       <Text style={sub}>{formatTripPeriod(selected)}</Text>
       <Text style={sub}>{Number.isFinite(selected.distanceKm) && selected.distanceKm>=0 ? selected.distanceKm.toFixed(2)+' km' : 'Dystans niedostępny'}</Text>
       <Text style={sub}>{historySummary(selected,now,listTrip,allowRecent)}</Text>{getTripWarehouseRoute(selected, warehouseGeo).label ? <Text style={{color:'#fbbf24',fontSize:14,fontWeight:'900',marginTop:5}}>🏭 {getTripWarehouseRoute(selected, warehouseGeo).label}</Text> : <Text style={sub}>Nie rozpoznano magazynu początkowego lub końcowego. Sprawdź kalibrację stref GPS.</Text>}
@@ -412,11 +417,11 @@ export default function TripHistoryPanel({vehicleId,vehicleRegistration='',initi
         </View>
       </View>
     </Modal>
-    <Modal visible={listInScope&&!!selectedPoint} transparent animationType="fade" onRequestClose={() => setSelectedPoint(null)}>
+    <Modal visible={selectedContextRef.current===contextKey&&!!selectedPoint} transparent animationType="fade" onRequestClose={() => setSelectedPoint(null)}>
       <View style={{flex:1,backgroundColor:'rgba(0,0,0,0.78)',justifyContent:'center',padding:20}}>
         <View style={{backgroundColor:'#141922',borderRadius:16,padding:16}}>
           <Text style={title}>KONKRETNY POMIAR GPS</Text>
-          {listInScope&&selectedPoint ? <>
+          {selectedContextRef.current===contextKey&&selectedPoint ? <>
             <Text style={sub}>Godzina: {new Date(selectedPoint.observedAt).toLocaleString('pl-PL')}</Text>
             <Text style={{color:'#fff',fontSize:24,fontWeight:'900',marginTop:8}}>{selectedPoint.speedKmh == null ? 'Brak pomiaru prędkości' : Math.round(selectedPoint.speedKmh) + ' km/h'}</Text>
             <Text style={sub}>Dokładność GPS: ±{Math.round(selectedPoint.accuracy || 0)} m</Text>

@@ -33,7 +33,7 @@ export function historyDriverOptions(rows){
   }
   const options=[...names].sort(([a],[b])=>a===UNKNOWN_DRIVER?1:b===UNKNOWN_DRIVER?-1:a.localeCompare(b))
     .map(([key,labels])=>[key,key===UNKNOWN_DRIVER?'Nieprzypisany':labels.size===1?[...labels][0]:DRIVER_NAMES[key]||'Kierowca '+key]);
-  return options.map(([key,label])=>[key,key!==UNKNOWN_DRIVER&&options.some(([other,name])=>other!==key&&name.toLocaleLowerCase('pl-PL')===label.toLocaleLowerCase('pl-PL'))?label+' ('+key+')':label]);
+  return options.map(([key,label])=>[key,key!==UNKNOWN_DRIVER&&(label.toLocaleLowerCase('pl-PL')==='wszyscy'||options.some(([other,name])=>other!==key&&name.toLocaleLowerCase('pl-PL')===label.toLocaleLowerCase('pl-PL')))?label+' ('+key+')':label]);
 }
 
 const dateKey = value => {

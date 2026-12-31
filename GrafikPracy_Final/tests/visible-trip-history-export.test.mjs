@@ -199,3 +199,22 @@ test('actual list API decoder rejects absent/null/non-array trips and malformed 
   }
   payload={vehicleId:'A',trips:[]};assert.deepEqual(await out.apiGetGpsTrips('A'),{vehicleId:'A',registration:'',trips:[],warehouseStops:[]});
 });
+
+test('malformed warehouse stop cannot crash or become a confirmed empty history; valid stop remains rendered',async()=>{
+  const h=harness([]),tree0=await ready(h);assert.match(h.textOf(tree0),/Brak zapisanych przejazdów/);
+  const base={...trip('stop'),type:'warehouse_stop',warehouseName:'PNT A',durationSeconds:600};
+  for(const stop of [{...base,warehouseName:{invalid:true}},{...base,warehouseName:''},{...base,durationSeconds:-1},{...base,durationSeconds:null}]){
+    h.list(()=>({vehicleId:'A',trips:[],warehouseStops:[stop]}));await h.auto();
+    const tree=h.render();assert.match(h.textOf(tree),/nieprawidłową historię/);assert.doesNotMatch(h.textOf(tree),/Brak zapisanych przejazdów|POSTÓJ:/);
+  }
+  h.list(()=>({vehicleId:'A',trips:[],warehouseStops:[base]}));await h.auto();
+  assert.match(h.textOf(h.render()),/POSTÓJ: PNT A/);
+});
+
+test('driver named Wszyscy remains distinguishable from the all-drivers selection',async()=>{
+  const now=Date.now(),date={startedAt:new Date(now-60000).toISOString(),endedAt:new Date(now-1000).toISOString()};
+  const h=harness([trip('p','A',{...date,driverKey:'P',driverName:'Wszyscy'})]);const tree=await ready(h);
+  const labels=h.flatten(tree).filter(n=>n.type==='TouchableOpacity').map(h.textOf);
+  assert.equal(labels.filter(x=>x==='Wszyscy').length,2);
+  assert.equal(labels.filter(x=>x==='Wszyscy (P)').length,2);
+});
