@@ -384,3 +384,12 @@ test('admin neutral export proof requires exact bracket and remains current on u
  assert.equal(await lease.verifyExport(history),true);assert.equal(lease.current(history),true);
  assert.equal(f.calls.filter(([url])=>url.includes('/route-commands/capability?')).length,3);
 });
+
+test('WWW context invalidated in queued microtask after fresh guard resolves cannot click download anchor',async()=>{
+ const file=actualExport.formatVisibleTripHistoryCsv({rows:[route],vehicleId,filters:{historyRange:'recent',periodFilter:'all',driverFiltered:false,shiftFilter:''},exportedAtMs:Date.parse('2026-01-03T12:00:00Z')});
+ let current=true,checks=0,scheduled=false,clicks=0,removed=0,revoked=0;
+ const web={document:{body:{appendChild(){}},createElement:()=>({click:()=>clicks++,remove:()=>removed++})},URL:{createObjectURL:()=>'blob:fixture',revokeObjectURL:()=>revoked++},Blob:class{},setTimeout:fn=>fn()};
+ const authorize=()=>{if(checks===2&&!scheduled){scheduled=true;queueMicrotask(()=>{current=false;});}return current;};
+ const saved=await actualExport.saveVisibleTripHistoryFile({file,platform:'web',authorize,authorizeFresh:async()=>{checks++;return true;},web});
+ assert.equal(saved.status,'stale');assert.equal(clicks,0);assert.equal(removed,1);assert.equal(revoked,1);assert.equal(checks,2);
+});

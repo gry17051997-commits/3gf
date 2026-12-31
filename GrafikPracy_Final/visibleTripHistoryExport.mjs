@@ -89,7 +89,7 @@ export async function saveVisibleTripHistoryFile({file,platform,authorize,author
       let anchor;
       try{
         anchor=doc.createElement('a');anchor.href=href;anchor.download=file.fileName;doc.body.appendChild(anchor);
-        if(authorizeFresh?!await fresh():!authorize())return outcome('stale');
+        if(authorizeFresh?(!await fresh()||authorize()!==true):!authorize())return outcome('stale');
         anchor.click();
         return outcome('download-requested');
       }finally{
