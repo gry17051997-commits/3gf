@@ -468,7 +468,7 @@ export default function TelematicsApp(){
   const stopTracking=async()=>{
     setBusy(true);setError('');
     try{await stopVehicleLocationTracking();await refreshDiagnostics();}
-    catch(e){setError(String(e?.message||'Nie udało się zatrzymać GPS.'));}
+    catch(e){await refreshDiagnostics();setError(String(e?.message||'Nie udało się zatrzymać GPS.'));}
     finally{setBusy(false);}
   };
 
@@ -630,9 +630,9 @@ export default function TelematicsApp(){
       <TouchableOpacity style={[styles.button,styles.secondary]} disabled={busy} onPress={saveToken}><Text style={styles.buttonText}>{tokenSaved?'TOKEN ZAPISANY':'ZAPISZ TOKEN URZĄDZENIA'}</Text></TouchableOpacity>
       <View style={styles.row}>
         <TouchableOpacity style={[styles.button,{flex:1}]} disabled={busy||config.enabled===true} onPress={startTracking}><Text style={styles.buttonText}>{busy?'…':'URUCHOM GPS'}</Text></TouchableOpacity>
-        <TouchableOpacity style={[styles.button,styles.danger,{flex:1}]} disabled={busy||config.enabled!==true} onPress={stopTracking}><Text style={styles.buttonText}>ZATRZYMAJ</Text></TouchableOpacity>
+        <TouchableOpacity style={[styles.button,styles.danger,{flex:1}]} disabled={busy||(config.enabled!==true&&!config.stopUnconfirmed&&!config.consentUnconfirmed)} onPress={stopTracking}><Text style={styles.buttonText}>ZATRZYMAJ</Text></TouchableOpacity>
       </View>
-      <Text style={[styles.muted,config.enabled===true?styles.good:styles.warning]}>{config.enabled===true?'Śledzenie włączone':'Śledzenie wyłączone'}</Text>
+      <Text style={[styles.muted,config.enabled===true?styles.good:styles.warning]}>{config.stopUnconfirmed?'STOP_NOT_PERSISTED — ponów STOP':config.consentUnconfirmed?'Śledzenie wyłączone. Po pełnym restarcie lub utracie potwierdzenia naciśnij START.':config.enabled===true?'Śledzenie włączone':'Śledzenie wyłączone'}</Text>
       {Platform.OS==='android'&&permissionQuality==='coarse'&&<View>
         <Text accessibilityRole="alert" style={styles.warning}>Tylko przybliżona lokalizacja. Historia tras może być niepełna. W ustawieniach 3GF → Uprawnienia → Lokalizacja włącz „Używaj dokładnej lokalizacji”.</Text>
         <TouchableOpacity accessibilityRole="button" style={[styles.button,styles.secondary]} onPress={()=>Linking.openSettings().catch(()=>setError('Otwórz ustawienia 3GF ręcznie.'))}><Text style={styles.buttonText}>USTAWIENIA APLIKACJI</Text></TouchableOpacity>

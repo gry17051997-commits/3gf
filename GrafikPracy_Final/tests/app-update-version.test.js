@@ -19,16 +19,16 @@ test('isNewerVersion rejects equal, older and empty versions', () => {
   assert.equal(isNewerVersion('0.0.0', ''), false);
 });
 
-test('Historical PR179, PR178, PR177, PR168 and PR167 retain pinned official baselines and strict E4 gates', async () => {
+test('Historical PR180, PR179, PR178, PR177, PR168 and PR167 retain pinned official baselines and strict E4 gates', async () => {
   const fs = await import('node:fs/promises');
   const read = path => fs.readFile(new URL(path, import.meta.url), 'utf8');
   const pr = await read('../../.github/workflows/pr-validation.yml');
   const checksum='3e9f38921a9625c749852d672e271bc02f532d74c3405d2aaaa5d0d09ce53a76';
   const gates=pr.split('\n').filter(line => /(?:runs-on:|if:).*github\.event\.pull_request\.number == 166/.test(line));
   assert.equal(gates.length,7);
-  for(const line of gates)for(const number of [161,162,165,166,167,168,177,178,179])assert.ok(line.includes('github.event.pull_request.number == '+number));
+  for(const line of gates)for(const number of [161,162,165,166,167,168,177,178,179,180])assert.ok(line.includes('github.event.pull_request.number == '+number));
   assert.match(gates[0],/ubuntu-24\.04/);
-  assert.ok(pr.includes('case "$RELEASE_PR" in 161|162|165|166|167|168|177|178|179|180)'));
+  assert.ok(pr.includes('case "$RELEASE_PR" in 161|162|165|166|167|168|177|178|179|180|169)'));
   assert.ok(pr.includes('168) OLD_VERSION=1.4.22; OLD_CODE=63; OLD_SHA='+checksum+'; test "$CURRENT_VERSION" = 1.4.23; test "$CURRENT_VERSION_CODE" = 64 ;;'));
   assert.match(pr,/test "\$\{\{ steps\.web\.outcome \}\}" = success\s+test "\$\{\{ steps\.android\.outcome \}\}" = success/);
   assert.match(pr,/167\) OLD_VERSION=1\.4\.21; OLD_CODE=62; OLD_SHA=7371a1c45b07b5a216ebbfca7009f93e07d248e1850f2866d197544b3b32989d; test "\$CURRENT_VERSION" = 1\.4\.22; test "\$CURRENT_VERSION_CODE" = 63 ;;/);
@@ -44,38 +44,45 @@ test('Historical PR179, PR178, PR177, PR168 and PR167 retain pinned official bas
   assert.ok(pr.includes('179) OLD_VERSION=1.4.25; OLD_CODE=66; OLD_SHA=aeebad9793a61b4de32e64068b3efe7ebefc579493b39f1a9c1fa5eb01f7e7bc; test "$CURRENT_VERSION" = 1.4.26; test "$CURRENT_VERSION_CODE" = 67 ;;'));
   assert.match(await read('../../RELEASE_NOTES_v1.4.26.md'),/1\.4\.25 \(66\)/);
   assert.match(await read('../../RELEASE_NOTES_v1.4.26.md'),/Nie rozszerzono usuwania historii/);
+  assert.ok(pr.includes('180) OLD_VERSION=1.4.26; OLD_CODE=67; OLD_SHA=280be4c6a26651c87321744f6093dcfee380a3d41819d3d41526606d0bfe9a2c; test "$CURRENT_VERSION" = 1.4.27; test "$CURRENT_VERSION_CODE" = 68 ;;'));
+  assert.match(await read('../../RELEASE_NOTES_v1.4.27.md'),/1\.4\.26 \(67\)/);
+  assert.match(await read('../../RELEASE_NOTES_v1.4.27.md'),/Nie rozszerzono usuwania historii/);
 });
 
 
-test('3GF 1.4.27 PR180 uses the pinned official baseline and every strict E4 gate', async () => {
+test('3GF 1.4.28 PR169 uses the pinned official baseline and every strict E4 gate', async () => {
   const fs = await import('node:fs/promises');
   const read = path => fs.readFile(new URL(path, import.meta.url), 'utf8');
   const app = JSON.parse(await read('../app.json')).expo;
   const pr = await read('../../.github/workflows/pr-validation.yml');
   const release = await read('../../.github/workflows/build-apk.yml');
-  const checksum='280be4c6a26651c87321744f6093dcfee380a3d41819d3d41526606d0bfe9a2c';
-  assert.equal(app.version,'1.4.27');
-  assert.equal(app.android.versionCode,68);
+  const checksum='e49a4e82455f210273c5e658aea61cdce2f3d761e7ee87a5892844c370d4334b';
+  assert.equal(app.version,'1.4.28');
+  assert.equal(app.android.versionCode,69);
   assert.equal(app.android.package,'pl.grafikpracy.threegf');
-  assert.equal(isNewerVersion(app.version,'1.4.26'),true);
+  assert.equal(isNewerVersion(app.version,'1.4.27'),true);
   const gates=pr.split('\n').filter(line => /(?:runs-on:|if:).*github\.event\.pull_request\.number == 166/.test(line));
   assert.equal(gates.length,7);
-  for(const line of gates)assert.match(line,/github\.event\.pull_request\.number == 180/);
+  for(const line of gates)assert.match(line,/github\.event\.pull_request\.number == 169/);
   for(const line of gates)assert.match(line,/github\.event\.pull_request\.number == 167/);
   assert.match(gates[0],/ubuntu-24\.04/);
-  assert.ok(pr.includes('case "$RELEASE_PR" in 161|162|165|166|167|168|177|178|179|180)'));
-  assert.ok(pr.includes('180) OLD_VERSION=1.4.26; OLD_CODE=67; OLD_SHA='+checksum+'; test "$CURRENT_VERSION" = 1.4.27; test "$CURRENT_VERSION_CODE" = 68 ;;'));
+  assert.ok(pr.includes('case "$RELEASE_PR" in 161|162|165|166|167|168|177|178|179|180|169)'));
+  assert.ok(pr.includes('169) OLD_VERSION=1.4.27; OLD_CODE=68; OLD_SHA='+checksum+'; test "$CURRENT_VERSION" = 1.4.28; test "$CURRENT_VERSION_CODE" = 69 ;;'));
   assert.match(pr,/test "\$\{\{ steps\.web\.outcome \}\}" = success\s+test "\$\{\{ steps\.android\.outcome \}\}" = success/);
-  assert.match(release,/1\.4\.27\) RELEASE_PR=180 ;;/);
-  assert.match(release,/test "\$VERSION" = "1\.4\.27"/);
-  assert.match(release,/steps\.app_version\.outputs\.value \}\}" != "1\.4\.27" \] \|\|\s+\[ "\$\{\{ steps\.app_version\.outputs\.code \}\}" != "68" \] \|\| \[ "\$LATEST_TAG" != "v1\.4\.26" \]/);
-  assert.match(release,/\.number==180 and \.merged==true and \.merge_commit_sha==\$sha/);
-  assert.match(release,/issues\/180/);
+  assert.match(release,/1\.4\.28\) RELEASE_PR=169 ;;/);
+  assert.match(release,/test "\$VERSION" = "1\.4\.28"/);
+  assert.match(release,/steps\.app_version\.outputs\.value \}\}" != "1\.4\.28" \] \|\|\s+\[ "\$\{\{ steps\.app_version\.outputs\.code \}\}" != "69" \] \|\| \[ "\$LATEST_TAG" != "v1\.4\.27" \]/);
+  assert.match(release,/\.number==169 and \.merged==true and \.merge_commit_sha==\$sha/);
+  assert.match(release,/issues\/169/);
   assert.match(release,/\.created_at>\$merged and \.updated_at==\.created_at/);
-  assert.match(release,/test "\$OLD_VERSION" = "1\.4\.26"\s+test "\$OLD_CODE" = "67"/);
+  assert.match(release,/test "\$OLD_VERSION" = "1\.4\.27"\s+test "\$OLD_CODE" = "68"/);
   assert.ok(release.includes(checksum+'  $RUNNER_TEMP/app-release.apk'));
-  assert.match(release,/RELEASE_NOTES_v1\.4\.27\.md/);
+  assert.match(release,/RELEASE_NOTES_v1\.4\.28\.md/);
   assert.match(JSON.parse(await read('../package.json')).scripts.test,/tests\/visible-trip-history-export\.test\.mjs/);
-  assert.match(await read('../../RELEASE_NOTES_v1.4.27.md'),/1\.4\.26 \(67\)/);
-  assert.match(await read('../../RELEASE_NOTES_v1.4.27.md'),/Nie rozszerzono usuwania historii/);
+  assert.match(await read('../../RELEASE_NOTES_v1.4.28.md'),/1\.4\.27 \(68\)/);
+  assert.match(await read('../../RELEASE_NOTES_v1.4.28.md'),/Nie rozszerzono usuwania historii/);
+  const notes=await read('../../RELEASE_NOTES_v1.4.28.md');
+  assert.match(notes,/Żądanie dopuszczone jeszcze przed STOP może się zakończyć/);
+  assert.match(notes,/tylko w tym samym, nadal działającym procesie/);
+  assert.match(notes,/Po pełnym restarcie procesu aplikacji[^.]+musi świadomie nacisnąć START/);
 });

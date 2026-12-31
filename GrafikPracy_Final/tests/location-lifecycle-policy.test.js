@@ -72,13 +72,13 @@ function serviceWithPermission({accuracy,enabled}){
   const source=readFileSync(new URL('../LocationService.js',import.meta.url),'utf8')
     .replace(/^(import .*|export \{.*)$/gm,'').replace(/^export /gm,'');
   const state=new Map([
-    ['3gf-location-config-v2',JSON.stringify({enabled,optionsVersion:5,vehicleId:'SYNTH'})],
+    ['3gf-location-config-v2',JSON.stringify({trackingGeneration:'g1',enabled,optionsVersion:5,vehicleId:'SYNTH'})],
     ['3gf-location-device-token-v1','synthetic'],
     ['3gf-location-diagnostics-v1',JSON.stringify({lastTrackingStartedAt:Date.now()-10000,lastTaskAt:Date.now()-1000})]
   ]);
   const calls=[];
   const permission={status:'granted',android:{accuracy}};
-  const scope={
+  const scope={consent:{active:()=> 'g1',observationFloor:()=>Date.now()-10000,fence:()=> 'v1',invalidate:()=> 'stop',stop:()=>true,finishStop:()=>{},disarmIfCurrent:()=>{},beginOrphanCleanup:()=>null},
     AsyncStorage:{getItem:async k=>state.get(k)??null,setItem:async(k,v)=>{state.set(k,v);},removeItem:async k=>state.delete(k)},
     Platform:{OS:'android'},AppState:{currentState:'active'},TaskManager:{isTaskDefined:()=>true},
     Location:{
@@ -98,8 +98,8 @@ function serviceWithPermission({accuracy,enabled}){
     evaluateTrackingHealth:()=>({taskAgeMs:1000,uploadAgeMs:1000,taskStale:false,uploadStale:false,isStale:false,restartForStale:false}),
     setTimeout,clearTimeout,AbortController,createGpsHealthDiagnostics,confirmedGpsAckKind
   };
-  const service=new Function(...Object.keys(scope),source+'\nreturn {startVehicleLocationTracking,ensureVehicleLocationTracking,getLocationPermissionQuality};')(...Object.values(scope));
-  return {service,calls,state};
+  const service=new Function(...Object.keys(scope),source+'\nreturn {stopVehicleLocationTracking,startVehicleLocationTracking,ensureVehicleLocationTracking,getLocationPermissionQuality,getVehicleLocationConfig};')(...Object.values(scope));
+  return {service,calls,state,scope};
 }
 
 test('actual manual start refuses approximate grant before requesting background or writing consent',async()=>{
@@ -127,4 +127,112 @@ test('tracker panel wires the manual start result and exposes a deliberate setti
   assert.match(source,/accessibilityRole="alert"[^>]*>Tylko przybliżona lokalizacja/);
   assert.match(source,/onPress=\{\(\)=>Linking\.openSettings\(\)/);
   assert.match(source,/permissionQuality==='fine'\?'dokładna'/);
+});
+
+for(const operation of ['ensureVehicleLocationTracking','startVehicleLocationTracking']){
+  test('STOP wins during '+operation+' permission check',async()=>{
+    const {scope,service,calls,state}=serviceWithPermission({accuracy:'fine',enabled:true});
+    let epoch='first',release,signal;
+    const entered=new Promise(resolve=>{signal=resolve;});
+    scope.consent.fence=()=>epoch;
+    scope.consent.generation=()=> 'new';
+    scope.consent.invalidate=()=>{epoch='stop';calls.push('invalidate');return epoch;};
+    scope.Location[operation.startsWith('ensure')?'getForegroundPermissionsAsync':'requestForegroundPermissionsAsync']=()=>{
+      signal();
+      return new Promise(resolve=>{release=resolve;});
+    };
+    const pending=service[operation]();
+    await entered;
+    const stopping=service.stopVehicleLocationTracking();
+    assert.deepEqual(calls,['invalidate']);
+    await stopping;
+    release({status:'granted',android:{accuracy:'fine'}});
+    assert.equal((await pending).ok,false);
+    assert.deepEqual(calls.filter(c=>c==='start'||c==='stop'),['stop']);
+    assert.equal(JSON.parse(state.get('3gf-location-config-v2')).enabled,false);
+  });
+}
+
+test('same native process with current consent recovers missing task automatically',async()=>{
+  const {scope,service,calls}=serviceWithPermission({accuracy:'fine',enabled:true});
+  scope.Location.hasStartedLocationUpdatesAsync=async()=>false;
+  scope.Location.getCurrentPositionAsync=async()=>null;
+  assert.equal((await service.ensureVehicleLocationTracking()).ok,true);
+  assert.equal(calls.filter(c=>c==='start').length,1);
+});
+
+for(const mode of ['matching-old','legacy-no-generation','orphan-task'])test('cold process '+mode+' stays disabled until deliberate foreground START',async()=>{
+  const {scope,service,calls,state}=serviceWithPermission({accuracy:'fine',enabled:true});
+  const key='3gf-location-config-v2';
+  if(mode==='legacy-no-generation')state.set(key,JSON.stringify({enabled:true,optionsVersion:5,vehicleId:'SYNTH'}));
+  let admitted=null,epoch='cold',stopping=false,running=mode==='orphan-task',activations=0;
+  scope.consent.active=()=>admitted;
+  scope.consent.fence=()=>stopping?null:epoch;
+  scope.consent.beginOrphanCleanup=()=>{if(admitted||stopping)return null;stopping=true;return epoch='cleanup';};
+  scope.consent.finishOrphanCleanup=t=>{if(t===epoch)stopping=false;};
+  scope.consent.generation=()=> 'manual';
+  scope.consent.activate=async(t,id)=>{if(stopping||t!==epoch)return false;activations++;admitted=id;epoch=id;return true;};
+  scope.Location.hasStartedLocationUpdatesAsync=async()=>running;
+  scope.Location.startLocationUpdatesAsync=async()=>{running=true;calls.push('start');};
+  scope.Location.stopLocationUpdatesAsync=async()=>{running=false;calls.push('stop');};
+  scope.Location.getCurrentPositionAsync=async()=>null;
+  assert.equal((await service.ensureVehicleLocationTracking()).ok,false);
+  assert.equal((await service.getVehicleLocationConfig()).enabled,false);
+  assert.equal((await service.getVehicleLocationConfig()).consentUnconfirmed,true);
+  assert.equal(activations,0);
+  assert.equal(calls.filter(c=>c==='start').length,0);
+  assert.equal(calls.filter(c=>c==='stop').length,mode==='orphan-task'?1:0);
+  assert.equal((await service.startVehicleLocationTracking()).ok,true);
+  assert.equal(activations,1);
+  assert.equal(calls.filter(c=>c==='start').length,1);
+  assert.equal((await service.getVehicleLocationConfig()).enabled,true);
+  assert.equal(JSON.parse(state.get(key)).trackingGeneration,'manual');
+});
+
+test('orphan cancellation fences manual START even when STOP supersedes the cleanup',async()=>{
+  const {scope,service,calls}=serviceWithPermission({accuracy:'fine',enabled:true});
+  let admitted=null,epoch='cold',cleanup=null,stopping=false,running=true,checks=0,signal,release;
+  const entered=new Promise(r=>{signal=r;});
+  const gate=new Promise(r=>{release=r;});
+  scope.consent.active=()=>admitted;
+  scope.consent.fence=()=>stopping||cleanup?null:epoch;
+  scope.consent.beginOrphanCleanup=()=>{if(stopping||cleanup||admitted)return null;cleanup=epoch='cleanup';return cleanup;};
+  scope.consent.finishOrphanCleanup=t=>{if(cleanup===t)cleanup=null;};
+  scope.consent.invalidate=()=>{admitted=null;stopping=true;epoch='stop';return epoch;};
+  scope.consent.finishStop=t=>{if(t===epoch)stopping=false;};
+  scope.consent.generation=()=> 'manual';
+  scope.consent.activate=async(t,id)=>{if(stopping||cleanup||t!==epoch)return false;admitted=id;epoch=id;return true;};
+  scope.Location.hasStartedLocationUpdatesAsync=async()=>{if(++checks===2){signal();await gate;}return running;};
+  scope.Location.stopLocationUpdatesAsync=async()=>{calls.push('stop');running=false;};
+  scope.Location.startLocationUpdatesAsync=async()=>{calls.push('start');running=true;};
+  scope.Location.getCurrentPositionAsync=async()=>null;
+  const ensure=service.ensureVehicleLocationTracking();
+  await entered;
+  assert.equal((await service.startVehicleLocationTracking()).reason,'consent-unavailable');
+  const stop=service.stopVehicleLocationTracking();
+  assert.equal((await service.startVehicleLocationTracking()).reason,'consent-unavailable');
+  release();
+  await ensure;
+  await stop;
+  assert.equal(calls.filter(c=>c==='stop').length,1);
+  assert.equal(calls.filter(c=>c==='start').length,0);
+  assert.equal((await service.startVehicleLocationTracking()).ok,true);
+  assert.equal(calls.filter(c=>c==='start').length,1);
+});
+
+test('native process authority cannot be restored by a durable ID or delayed STOP ticket',()=>{
+  const k=readFileSync(new URL('../modules/gps-stop-store/android/src/main/java/expo/modules/gpsstopstore/GpsStopStoreModule.kt',import.meta.url),'utf8');
+  assert.match(k,/private var admittedGeneration: String\? = null/);
+  assert.match(k,/val id = admittedGeneration \?: return null/);
+  assert.match(k,/if \(read\(\) == id && clockValid\(\)\) return id[\s\S]*?disarm\(\)/);
+  assert.match(k,/private fun disarm\(\) \{\s*admittedGeneration = null\s+admittedAtMs = null\s+admittedElapsedMs = null/);
+  assert.match(k,/private fun clockValid\(\): Boolean/);
+  assert.match(k,/now >= floor && nowElapsed >= elapsed/);
+  assert.match(k,/if \(active\(\) == id\) admittedAtMs else null/);
+  assert.equal((k.match(/admittedGeneration = id/g)||[]).length,1);
+  assert.match(k,/if \(stopping \|\| orphanCleanup != null \|\| epoch != ticket\) false else[\s\S]*?!persist\(id\)[\s\S]*?admittedGeneration = id/);
+  assert.match(k,/private var orphanCleanup: String\? = null/);
+  assert.match(k,/if \(stopping \|\| orphanCleanup != null\) null else epoch/);
+  assert.match(k,/if \(orphanCleanup == ticket\) orphanCleanup = null/);
+  assert.match(k,/synchronized\(lock\) \{[\s\S]*?active\(\) == id[\s\S]*?call\.enqueue\(callback\)/);
 });
