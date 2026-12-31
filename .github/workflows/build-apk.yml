@@ -150,7 +150,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$VERSION" in
-            1.4.23) RELEASE_PR=168 ;;
+            1.4.24) RELEASE_PR=177 ;;
             *) echo "::error::Release version is not mapped to an approved PR; publication blocked."; exit 1 ;;
           esac
           if ! [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]] || [ "$GITHUB_REPOSITORY" != "gry17051997-commits/3gf" ]; then
@@ -257,15 +257,15 @@ jobs:
             echo "::error::Latest GitHub release is missing."
             exit 1
           fi
-          if [ "${{ steps.app_version.outputs.value }}" != "1.4.23" ] ||
-             [ "${{ steps.app_version.outputs.code }}" != "64" ] || [ "$LATEST_TAG" != "v1.4.22" ]; then
+          if [ "${{ steps.app_version.outputs.value }}" != "1.4.24" ] ||
+             [ "${{ steps.app_version.outputs.code }}" != "65" ] || [ "$LATEST_TAG" != "v1.4.23" ]; then
             echo "::error::Unexpected release version or latest baseline."
             exit 1
           fi
           echo "Using installed baseline $LATEST_TAG"
           gh release download "$LATEST_TAG" --pattern app-release.apk --dir "$RUNNER_TEMP"
           test -s "$RUNNER_TEMP/app-release.apk"
-          echo "3e9f38921a9625c749852d672e271bc02f532d74c3405d2aaaa5d0d09ce53a76  $RUNNER_TEMP/app-release.apk" | sha256sum --check
+          echo "3909f32255f7154f985792854f424d033c5a0d63b3cb1ba170895c3e30d1fb8f  $RUNNER_TEMP/app-release.apk" | sha256sum --check
           cp "$RUNNER_TEMP/app-release.apk" "$RUNNER_TEMP/latest-3gf.apk"
           OLD_APK="$RUNNER_TEMP/latest-3gf.apk"
           NEW_APK="android/app/build/outputs/apk/release/app-release.apk"
@@ -353,8 +353,8 @@ jobs:
             exit 1
           fi
           echo "$OLD_BADGING" | grep -q "package: name='pl.grafikpracy.threegf'"
-          test "$OLD_VERSION" = "1.4.22"
-          test "$OLD_CODE" = "63"
+          test "$OLD_VERSION" = "1.4.23"
+          test "$OLD_CODE" = "64"
           echo "$NEW_BADGING" | grep -q "package: name='pl.grafikpracy.threegf'"
           echo "$NEW_BADGING" | grep -q "versionCode='$CURRENT_CODE'"
           echo "$NEW_BADGING" | grep -q "versionName='$CURRENT_VERSION'"
@@ -419,19 +419,19 @@ jobs:
           MAIN_SHA="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
           test "$MAIN_SHA" = "$GITHUB_SHA"
           # Re-read the exact PR and the same independent marker just before publication.
-          test "$VERSION" = "1.4.23"
+          test "$VERSION" = "1.4.24"
           [[ "$MARKER_ID" =~ ^[1-9][0-9]*$ ]]
           test "$GITHUB_REPOSITORY" = "gry17051997-commits/3gf"
           [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
-          PR_JSON="$(curl --fail --silent --show-error --max-time 10 --proto '=https' "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/168")"
+          PR_JSON="$(curl --fail --silent --show-error --max-time 10 --proto '=https' "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/177")"
           MERGED_AT="$(jq -er --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
-            select(.number==168 and .merged==true and .merge_commit_sha==$sha and .base.ref=="main" and
+            select(.number==177 and .merged==true and .merge_commit_sha==$sha and .base.ref=="main" and
               .base.repo.full_name==$repo and (.merged_at | type=="string")) |
             .merged_at | select(test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))
           ' <<< "$PR_JSON")"
           MARKER_JSON="$(curl --fail --silent --show-error --max-time 10 --proto '=https' "https://api.github.com/repos/$GITHUB_REPOSITORY/issues/comments/$MARKER_ID")"
           jq -e --argjson id "$MARKER_ID" --arg expected "RELEASE-GATE $VERSION $GITHUB_SHA PASS" --arg merged "$MERGED_AT" \
-            --arg issue "https://api.github.com/repos/$GITHUB_REPOSITORY/issues/168" '
+            --arg issue "https://api.github.com/repos/$GITHUB_REPOSITORY/issues/177" '
               .id==$id and .issue_url==$issue and .user.login=="gry17051997-commits" and .user.id==320743144 and
               .body==$expected and (.created_at | type=="string") and
               (.created_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")) and
@@ -444,4 +444,4 @@ jobs:
           gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$RELEASE_TAG" -f sha="$GITHUB_SHA" >/dev/null
           TAG_SHA="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq '.object | select(.type=="commit") | .sha')"
           test "$TAG_SHA" = "$GITHUB_SHA"
-          gh release create "$RELEASE_TAG" "$APK" --verify-tag --title "3gf $RELEASE_TAG" --latest --notes-file "$GITHUB_WORKSPACE/RELEASE_NOTES_v1.4.23.md"
+          gh release create "$RELEASE_TAG" "$APK" --verify-tag --title "3gf $RELEASE_TAG" --latest --notes-file "$GITHUB_WORKSPACE/RELEASE_NOTES_v1.4.24.md"
