@@ -335,7 +335,14 @@ export default function TelematicsApp(){
       // apiGetMyGps pozostaje wyłącznie mechanizmem przypisania urządzenia GPS.
       const rows=await apiGetGps();
       if(!isCurrent())return;
-      if(!Array.isArray(rows)||rows.some(v=>!v||typeof v!=='object'||Array.isArray(v)))throw new Error('Nieprawidłowa odpowiedź listy pojazdów.');
+      // A malformed list must not replace the previous confirmed snapshot.
+      // Vehicle IDs are stable keys for selection, history and rendering;
+      // GPS fields may legitimately be absent or null.
+      const vehicleIds=new Set();
+      if(!Array.isArray(rows)||rows.some(v=>{
+        if(!v||typeof v!=='object'||Array.isArray(v)||typeof v.id!=='string'||!v.id||v.id!==v.id.trim()||vehicleIds.has(v.id))return true;
+        vehicleIds.add(v.id);return false;
+      }))throw new Error('Nieprawidłowa odpowiedź listy pojazdów.');
       if(historyPanelRef.current&&!rows.some(v=>String(v.id)===historyPanelRef.current?.vehicleId))historyPanelRef.current=null;
       setVehicles(rows);
       setSelectedVehicleId(current=>current&&rows.some(v=>String(v.id)===String(current))?current:String(rows[0]?.id||''));
