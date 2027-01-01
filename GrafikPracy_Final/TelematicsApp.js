@@ -79,7 +79,12 @@ export default function TelematicsApp(){
   const [gpsHealth,setGpsHealth]=useState(null);
   const [taskRegistration,setTaskRegistration]=useState(null);
   const [permissionQuality,setPermissionQuality]=useState('unknown');
-  const [loading,setLoading]=useState(false);
+  const [vehicleReadStatus,setVehicleReadStatus]=useState('loading');
+  const [vehicleReadError,setVehicleReadError]=useState('');
+  const loading=vehicleReadStatus==='loading';
+  const vehicleRefreshLabel=loading?'ODŚWIEŻANIE…':vehicleReadStatus==='error'?'PONÓW':'ODŚWIEŻ';
+  const vehicleReadMessage=loading?(vehicles.length?'Odświeżanie pojazdów… Poprzednie dane nie są jeszcze odświeżone.':'Pobieranie danych pojazdów…'):vehicleReadStatus==='error'?('Nie udało się odczytać pojazdów: '+vehicleReadError+(vehicles.length?' · Pokazuję poprzednie, nieodświeżone dane.':'')+' Ponów odczyt.'):vehicleReadStatus==='confirmed-empty'?'Brak dostępnych pojazdów (potwierdzony odczyt).':'';
+
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [sessionRetry,setSessionRetry]=useState(false);
@@ -116,7 +121,19 @@ export default function TelematicsApp(){
   // Only stable keys are retained in memory; no previous driver names or rows.
   const historyDriverOwnerRef=useRef(null),historyPanelRef=useRef(null),historyPanelSequence=useRef(0);
   const historyLogoutPendingRef=useRef(false),historyPinBlockedRef=useRef(true);
+  // A read belongs to the exact profile context that started it, not just
+  // a UID (A→B→A could otherwise admit the first A's late response).
+  const vehicleReadContextRef=useRef({user:null}),vehicleReadSequence=useRef(0),vehicleReadMountedRef=useRef(true);
+  const vehicleReadContext=vehicleReadContextRef.current;
   const setUser=next=>{
+    const previous=vehicleReadContextRef.current.user;
+    if(previous!==next){
+      vehicleReadContextRef.current={user:next};
+      vehicleReadSequence.current++;
+      const nextScope=historyDriverScopeFor(next);
+      if(!nextScope||historyDriverScopeFor(previous)!==nextScope)setVehicles([]);
+      setVehicleReadStatus('loading');setVehicleReadError('');
+    }
     if(!next||historyDriverOwnerRef.current?.scope!==historyDriverScopeFor(next)){
       historyDriverOwnerRef.current=null;historyPanelRef.current=null;
     }
@@ -303,20 +320,45 @@ export default function TelematicsApp(){
     }catch(e){setError(String(e?.message||'Nie udało się odczytać diagnostyki GPS.'));}
   },[user?.role]);
 
+  useEffect(()=>{
+    vehicleReadMountedRef.current=true;
+    return()=>{vehicleReadMountedRef.current=false;vehicleReadSequence.current++;};
+  },[]);
+
   const refreshVehicles=useCallback(async()=>{
-    if(!user)return;
-    setLoading(true);
+    if(!user||!vehicleReadMountedRef.current||vehicleReadContext.user!==user||vehicleReadContextRef.current!==vehicleReadContext)return;
+    const sequence=++vehicleReadSequence.current;
+    const isCurrent=()=>vehicleReadMountedRef.current&&vehicleReadContextRef.current===vehicleReadContext&&vehicleReadSequence.current===sequence;
+    setVehicleReadStatus('loading');setVehicleReadError('');
     try{
       // Każdy zalogowany użytkownik poza gościem widzi całą aktywną flotę.
       // apiGetMyGps pozostaje wyłącznie mechanizmem przypisania urządzenia GPS.
-      const rows=await apiGetGps()||[];
+      const rows=await apiGetGps();
+      if(!isCurrent())return;
+      // A malformed list must not replace the previous confirmed snapshot.
+      // Vehicle IDs are stable keys for selection, history and rendering;
+      // GPS fields may legitimately be absent or null.
+      const vehicleIds=new Set();
+      if(!Array.isArray(rows)||rows.some(v=>{
+        if(!v||typeof v!=='object'||Array.isArray(v)||typeof v.id!=='string'||!v.id||v.id!==v.id.trim()||vehicleIds.has(v.id))return true;
+        vehicleIds.add(v.id);return false;
+      }))throw new Error('Nieprawidłowa odpowiedź listy pojazdów.');
       if(historyPanelRef.current&&!rows.some(v=>String(v.id)===historyPanelRef.current?.vehicleId))historyPanelRef.current=null;
       setVehicles(rows);
       setSelectedVehicleId(current=>current&&rows.some(v=>String(v.id)===String(current))?current:String(rows[0]?.id||''));
+      setVehicleReadStatus(rows.length?'ready':'confirmed-empty');
       setError('');
-    }catch(e){setError(String(e?.message||'Nie udało się pobrać lokalizacji z API.'));}
-    finally{setLoading(false);}
-  },[user]);
+    }catch(e){
+      if(!isCurrent())return;
+      // An explicit session/access rejection is not an ordinary network
+      // failure; do not keep previously visible rows after it.
+      if(e?.status===401||e?.status===403){
+        historyPanelRef.current=null;setVehicles([]);setSelectedVehicleId('');
+      }
+      setVehicleReadError(String(e?.message||'Nie udało się pobrać lokalizacji z API.'));
+      setVehicleReadStatus('error');
+    }
+  },[user,vehicleReadContext]);
 
   const refreshAll=useCallback(async()=>{
     await Promise.all([refreshVehicles(),refreshDiagnostics()]);
@@ -640,12 +682,13 @@ export default function TelematicsApp(){
     </View>}
 
     <View style={styles.card}>
-      <View style={[styles.row,{flexWrap:'wrap'}]}><Text style={[styles.title,{marginBottom:0,flexGrow:1,flexShrink:1}]}>Lokalizacja na żywo</Text><TouchableOpacity accessibilityRole="button" accessibilityState={{disabled:loading,busy:loading}} onPress={refreshAll} disabled={loading} style={{minHeight:44,justifyContent:'center',paddingHorizontal:8,opacity:loading?0.65:1}}><Text style={{color:'#75a8ff',fontWeight:'800'}}>{loading?'ODŚWIEŻANIE…':'ODŚWIEŻ'}</Text></TouchableOpacity></View>
+      <View style={[styles.row,{flexWrap:'wrap'}]}><Text style={[styles.title,{marginBottom:0,flexGrow:1,flexShrink:1}]}>Lokalizacja na żywo</Text><TouchableOpacity accessibilityRole="button" accessibilityState={{disabled:loading,busy:loading}} onPress={refreshAll} disabled={loading} style={{minHeight:44,justifyContent:'center',paddingHorizontal:8,opacity:loading?0.65:1}}><Text style={{color:'#75a8ff',fontWeight:'800'}}>{vehicleRefreshLabel}</Text></TouchableOpacity></View>
+      {vehicleReadStatus!=='ready'&&<Text accessibilityLiveRegion="polite" style={[styles.muted,{marginTop:8},vehicleReadStatus==='error'&&styles.warning]}>{vehicleReadMessage}</Text>}
       {vehicles.length>0&&<View style={{flexDirection:'row',flexWrap:'wrap',marginTop:10}}>{vehicles.map(v=><TouchableOpacity key={v.id} accessibilityRole="button" accessibilityState={{selected:String(selectedVehicle?.id)===String(v.id)}} onPress={()=>setSelectedVehicleId(String(v.id))} style={[styles.pill,{minHeight:44,maxWidth:'100%',justifyContent:'center'},String(selectedVehicle?.id)===String(v.id)&&styles.selected]}><Text style={styles.buttonText}>{v.registration||v.name||v.id}</Text></TouchableOpacity>)}</View>}
       {selectedVehicle?<><Text style={styles.text}>{selectedVehicle.registration||selectedVehicle.name||'Pojazd'} · {selectedVehicle.speed==null?'brak prędkości':Math.round(Number(selectedVehicle.speed)*3.6)+' km/h'}</Text>
         <Text style={styles.muted}>{hasPosition?latitude.toFixed(5)+', '+longitude.toFixed(5):'Brak odebranej pozycji GPS'}{' · '+ageLabel}</Text>
         <View style={styles.map}>{Platform.OS==='web'?<WebLiveVehicleMap key={'web-vehicle-map-'+String(selectedVehicle.id)} html={MAP_HTML} latitude={selectedVehicle.latitude} longitude={selectedVehicle.longitude}/>:<WebView key={'vehicle-map-'+String(selectedVehicle.id)} ref={mapRef} originWhitelist={['*']} source={{html:MAP_HTML}} javaScriptEnabled domStorageEnabled onLoadEnd={()=>setMapReady(true)} onError={()=>setMapReady(false)} style={{flex:1,width:'100%',alignSelf:'stretch',backgroundColor:'#0d131d'}}/>}</View>
-      </>:<Text style={[styles.muted,{marginTop:8}]}>{loading?'Pobieranie danych pojazdów…':'Brak przypisanego pojazdu lub brak dostępu do lokalizacji. Możesz odświeżyć dane.'}</Text>}
+      </>:null}
     </View>
 
     <View style={styles.card}>
