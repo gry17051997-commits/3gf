@@ -213,3 +213,37 @@ test('refreshed same-scope user profile retires previous responses but preserves
  const newest=current();h.pending[2].resolve([{id:'current'}]);await newest;
  h.pending[1].resolve([]);await late;assert.deepEqual(h.state.vehicles,[{id:'current'}]);assert.equal(h.state.status,'ready');
 });
+
+for(const [label,malformed] of [
+ ['missing ID',[{}]],
+ ['empty ID',[{id:''}]],
+ ['whitespace-only ID',[{id:'   '}]],
+ ['padded ID',[{id:' valid '}]],
+ ['numeric ID',[{id:12}]],
+ ['null ID',[{id:null}]],
+ ['duplicate ID',[{id:'dupe'},{id:'dupe'}]],
+ ['mixed valid and missing ID',[{id:'valid'},{}]],
+ ['mixed valid and duplicated ID',[{id:'valid'},{id:'same'},{id:'same'}]]
+]){
+ test('malformed vehicle list rejects entire read and preserves last confirmed rows: '+label,async()=>{
+  const h=vehicleReadHarness();h.setUser(vehicleAccountA);const refresh=h.makeRefresh();
+  h.state.selected='two';
+  let work=refresh();h.pending[0].resolve(vehicleRows);await work;
+  assert.equal(h.state.status,'ready');
+  const panel={vehicleId:'two'};h.refs.historyPanelRef.current=panel;
+  work=refresh();h.pending[1].resolve(malformed);await work;
+  assert.equal(h.state.status,'error');assert.equal(h.state.loading,false);
+  assert.deepEqual(h.state.vehicles,vehicleRows);assert.equal(h.state.selected,'two');
+  assert.equal(h.refs.historyPanelRef.current,panel);
+  assert.match(h.renderMessage(),/poprzednie|nieaktualne|nieodświeżone/i);
+  assert.doesNotMatch(h.renderMessage(),/Brak dostępnych pojazdów/i);
+ });
+}
+test('valid non-UUID vehicle IDs remain eligible with absent or null GPS; only genuine empty array confirms no vehicles',async()=>{
+ const h=vehicleReadHarness();h.setUser(vehicleAccountA);const refresh=h.makeRefresh();
+ const rows=[{id:'plain-id'},{id:'other',latitude:null,longitude:null,speed:null,observed_at:null}];
+ let work=refresh();h.pending[0].resolve(rows);await work;
+ assert.equal(h.state.status,'ready');assert.deepEqual(h.state.vehicles,rows);assert.equal(h.state.selected,'plain-id');
+ work=refresh();h.pending[1].resolve([]);await work;
+ assert.equal(h.state.status,'confirmed-empty');assert.deepEqual(h.state.vehicles,[]);assert.equal(h.state.selected,'');
+});
