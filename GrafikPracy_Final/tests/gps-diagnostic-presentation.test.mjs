@@ -195,3 +195,21 @@ test('vehicle feedback and manual retry remain bound to the real GPS card',()=>{
  assert.match(app,/\{vehicleReadStatus!=='ready'&&<Text[^>]*accessibilityLiveRegion="polite"[^>]*>\{vehicleReadMessage\}<\/Text>/);
  assert.doesNotMatch(app,/Brak przypisanego pojazdu lub brak dostępu do lokalizacji/);
 });
+
+test('explicit session or access rejection does not display previous vehicle rows as current or confirmed empty',async()=>{
+ const h=vehicleReadHarness();h.setUser(vehicleAccountA);const refresh=h.makeRefresh();
+ for(const status of [401,403]){
+  let work=refresh();h.pending.at(-1).resolve(vehicleRows);await work;
+  work=refresh();h.pending.at(-1).reject(Object.assign(Error('rejected'),{status}));await work;
+  assert.equal(h.state.status,'error');assert.deepEqual(h.state.vehicles,[]);assert.equal(h.state.selected,'');
+  assert.match(h.renderMessage(),/Nie udało|Błąd/i);assert.doesNotMatch(h.renderMessage(),/Brak dostępnych pojazdów/i);
+ }
+});
+test('refreshed same-scope user profile retires previous responses but preserves stale list until confirmation',async()=>{
+ const h=vehicleReadHarness();h.setUser(vehicleAccountA);const old=h.makeRefresh();
+ let work=old();h.pending[0].resolve(vehicleRows);await work;
+ const late=old();h.setUser({...vehicleAccountA});const current=h.makeRefresh();
+ assert.deepEqual(h.state.vehicles,vehicleRows);assert.equal(h.state.status,'loading');assert.match(h.renderMessage(),/poprzednie|nieaktualne|nieodświeżone/i);
+ const newest=current();h.pending[2].resolve([{id:'current'}]);await newest;
+ h.pending[1].resolve([]);await late;assert.deepEqual(h.state.vehicles,[{id:'current'}]);assert.equal(h.state.status,'ready');
+});
